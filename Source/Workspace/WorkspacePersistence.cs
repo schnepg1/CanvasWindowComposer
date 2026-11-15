@@ -16,14 +16,16 @@ internal sealed class WorkspacePersistence
     private static readonly JsonSerializerOptions FingerprintOptions = new() { IncludeFields = true };
     private readonly IWorkspaceStore _store;
     private readonly bool _canSave;
+    private readonly Action<string>? _log;
     private string? _lastSaved;
     public WorkspaceDocument Document { get; }
     public string? LoadWarning { get; }
     public string? LastError { get; private set; }
 
-    public WorkspacePersistence(IWorkspaceStore store)
+    public WorkspacePersistence(IWorkspaceStore store, Action<string>? log = null)
     {
         _store = store;
+        _log = log;
         try
         {
             Document = store.Load(out var warning);
@@ -40,7 +42,9 @@ internal sealed class WorkspacePersistence
         }
     }
 
-    public bool Save()
+    public bool Save() => Save("change");
+
+    public bool Save(string reason)
     {
         if (!_canSave) return false;
         try
@@ -49,8 +53,12 @@ internal sealed class WorkspacePersistence
             string current = JsonSerializer.Serialize(saved, FingerprintOptions);
             if (current != _lastSaved)
             {
+                long started = System.Diagnostics.Stopwatch.GetTimestamp();
                 _store.Save(saved);
                 _lastSaved = current; // Advance only after a successful atomic save.
+                // Phase 0 diagnostic: one line per real write, silent for no-op saves.
+                long elapsedMs = (long)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                _log?.Invoke($"workspace saved reason={reason} items={saved.Items.Count} zones={saved.Zones.Count} bytes={current.Length} elapsedMs={elapsedMs}");
             }
             LastError = null;
             return true;
