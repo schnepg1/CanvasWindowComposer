@@ -18,9 +18,14 @@ internal sealed class WorkspacePersistence
     private readonly bool _canSave;
     private readonly Action<string>? _log;
     private string? _lastSaved;
+    private bool _failing;
     public WorkspaceDocument Document { get; }
     public string? LoadWarning { get; }
     public string? LastError { get; private set; }
+    public bool CanSave => _canSave;
+    public bool Failing => _failing;
+    /// <summary>Fires only when the failing state changes, never once per attempt.</summary>
+    public event Action? SaveStateChanged;
 
     public WorkspacePersistence(IWorkspaceStore store, Action<string>? log = null)
     {
@@ -46,7 +51,12 @@ internal sealed class WorkspacePersistence
 
     public bool Save(string reason)
     {
-        if (!_canSave) return false;
+        if (!_canSave)
+        {
+            // A failed load disables every write for the session; surface it once.
+            Report(true);
+            return false;
+        }
         try
         {
             var saved = SavedState(Document);
@@ -61,13 +71,23 @@ internal sealed class WorkspacePersistence
                 _log?.Invoke($"workspace saved reason={reason} items={saved.Items.Count} zones={saved.Zones.Count} bytes={current.Length} elapsedMs={elapsedMs}");
             }
             LastError = null;
+            Report(false);
             return true;
         }
         catch (Exception ex)
         {
             LastError = "Workspace could not be saved: " + ex.Message;
+            Report(true);
             return false;
         }
+    }
+
+    private void Report(bool failing)
+    {
+        if (_failing == failing) return;
+        _failing = failing;
+        _log?.Invoke(failing ? "workspace save failing: " + LastError : "workspace save recovered");
+        SaveStateChanged?.Invoke();
     }
 
     internal static WorkspaceDocument SavedState(WorkspaceDocument document)

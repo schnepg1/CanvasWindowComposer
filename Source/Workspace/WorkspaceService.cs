@@ -39,7 +39,9 @@ internal sealed partial class WorkspaceService : IWorkspaceCommands, IDisposable
     public WorkspaceItemView? GetItemView(Guid id) => Find(id) is { } item ? View(item) : null;
     public string? Status => _persistence.LastError ?? _status ?? _persistence.LoadWarning
         ?? (_ambiguous.Count > 0 ? "Some saved places need linking. Use 'Link window…' to choose the correct open window." : null);
+    public bool AutosaveFailing => !_persistence.CanSave || _persistence.Failing;
     public event Action? Changed;
+    public event Action? SaveStateChanged;
     public event Action<string>? LaunchFailed;
 
     public WorkspaceService(Canvas canvas, WindowManager wm, IWindowApi api,
@@ -53,6 +55,7 @@ internal sealed partial class WorkspaceService : IWorkspaceCommands, IDisposable
         _placeholderFactory = placeholders; _windowActions = windowActions;
         _log = log;
         _persistence = new WorkspacePersistence(store, log);
+        _persistence.SaveStateChanged += () => SaveStateChanged?.Invoke();
         _windowInspector = new(api, identity, Document);
         Zones = new ZoneService(Document, () => _desktop, () => Save("zones"));
         _wm.IsAutomaticMinimizationExcluded = IsAutomaticMinimizationExcluded;
