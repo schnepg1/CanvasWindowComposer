@@ -137,4 +137,31 @@ public class HerdrSessionsTests
         await Assert.ThrowsAsync<HerdrException>(() =>
             sessions.StartAgent(agent, "C:\\NonExistentFolder_123456789", card, default));
     }
+
+    [Fact]
+    public void BuildAgentArgsFormatsOpenCodePromptWithFlag()
+    {
+        var openCode = HerdrSessions.FindAgent("opencode");
+        var argsNoPrompt = HerdrSessions.BuildAgentArgs(openCode);
+        Assert.Equal(["--auto"], argsNoPrompt);
+
+        var argsWithPrompt = HerdrSessions.BuildAgentArgs(openCode, "Analyze this project");
+        Assert.Equal(["--auto", "--prompt", "Analyze this project"], argsWithPrompt);
+    }
+
+    [Fact]
+    public void BuildAgentArgsFormatsCodexAndClaudePromptPositionally()
+    {
+        var codex = HerdrSessions.FindAgent("codex");
+        var codexArgs = HerdrSessions.BuildAgentArgs(codex, "Fix the bug");
+        Assert.Equal(["--no-daemon", "--dangerously-bypass-approvals-and-sandbox", "Fix the bug"], codexArgs);
+
+        var claude = HerdrSessions.FindAgent("claude");
+        var claudeArgs = HerdrSessions.BuildAgentArgs(claude, "Refactor code");
+        Assert.Equal(["--dangerously-skip-permissions", "Refactor code"], claudeArgs);
+
+        var gemini = HerdrSessions.FindAgent("gemini");
+        var geminiArgs = HerdrSessions.BuildAgentArgs(gemini, "Test module");
+        Assert.Equal(["--yolo", "Test module"], geminiArgs);
+    }
 }

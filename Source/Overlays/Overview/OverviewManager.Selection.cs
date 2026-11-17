@@ -196,7 +196,8 @@ internal sealed partial class OverviewManager
             try
             {
                 using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(15));
-                await HerdrSessions.SendPrompt(targetAgent.Id, prompt, folder, cts.Token);
+                var agent = HerdrSessions.FindAgent(targetAgent.Role);
+                await HerdrSessions.SendPrompt(targetAgent.Id, prompt, folder, cts.Token, agent);
             }
             catch (Exception)
             {

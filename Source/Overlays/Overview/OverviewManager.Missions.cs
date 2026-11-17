@@ -317,6 +317,11 @@ internal sealed partial class OverviewManager
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            System.Diagnostics.Trace.WriteLine($"Failed to start agent session for card {card.Id}: {ex.Message}");
+            if (_activeTerminalOverlays.TryGetValue(card.Id, out var overlay))
+            {
+                overlay.SetStatus($"Failed to start: {ex.Message}");
+            }
         }
         finally
         {
@@ -335,6 +340,11 @@ internal sealed partial class OverviewManager
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            System.Diagnostics.Trace.WriteLine($"Failed to stop agent session for card {card.Id}: {ex.Message}");
+            if (_activeTerminalOverlays.TryGetValue(card.Id, out var overlay))
+            {
+                overlay.SetStatus($"Failed to stop: {ex.Message}");
+            }
         }
         finally
         {

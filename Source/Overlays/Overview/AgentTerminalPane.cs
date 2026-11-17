@@ -52,12 +52,13 @@ internal sealed class AgentTerminalPane : Grid, IDisposable
             await _ready.Task.WaitAsync(TimeSpan.FromSeconds(12), token);
             var terminal = await _herdr.Find(_card, token);
             if (terminal is not { IsLive: true }) throw new InvalidOperationException("This agent has no live terminal.");
-            int colsAtAttach = _cols, rowsAtAttach = _rows;
+            int colsAtAttach = Math.Clamp(_cols, 60, 500);
+            int rowsAtAttach = Math.Clamp(_rows, 15, 300);
             connection = await HerdrTerminalConnection.Connect(HerdrSessions.FindExecutable(), _card, observe, colsAtAttach, rowsAtAttach, token);
             token.ThrowIfCancellationRequested();
             _connection = connection;
             if (!observe && (_cols != colsAtAttach || _rows != rowsAtAttach))
-                await connection.Resize(_cols, _rows, token);
+                await connection.Resize(Math.Clamp(_cols, 60, 500), Math.Clamp(_rows, 15, 300), token);
             token.ThrowIfCancellationRequested();
             Post(new { type = "reset", control = !observe });
             StatusChanged?.Invoke(observe ? "Watching live" : "Terminal input enabled");
@@ -156,11 +157,16 @@ internal sealed class AgentTerminalPane : Grid, IDisposable
                 case "painted" when TryInt(root, "id", out int id) && id == _paintId:
                     _painted?.TrySetResult();
                     break;
-                case "size" when TryInt(root, "cols", out int cols) && TryInt(root, "rows", out int rows)
-                    && cols is >= 2 and <= 500 && rows is >= 2 and <= 300 && (cols != _cols || rows != _rows):
-                    _cols = cols;
-                    _rows = rows;
-                    if (connection is { IsObserver: false }) await connection.Resize(cols, rows, token);
+                case "size" when TryInt(root, "cols", out int rawCols) && TryInt(root, "rows", out int rawRows)
+                    && rawCols is >= 2 and <= 500 && rawRows is >= 2 and <= 300:
+                    var cols = Math.Clamp(rawCols, 60, 500);
+                    var rows = Math.Clamp(rawRows, 15, 300);
+                    if (cols != _cols || rows != _rows)
+                    {
+                        _cols = cols;
+                        _rows = rows;
+                        if (connection is { IsObserver: false }) await connection.Resize(cols, rows, token);
+                    }
                     break;
                 case "input" when connection is { IsObserver: false } && root.TryGetProperty("data", out var data)
                     && data.ValueKind == JsonValueKind.String:

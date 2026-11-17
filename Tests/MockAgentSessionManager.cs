@@ -33,7 +33,7 @@ internal sealed class MockAgentSessionManager : IAgentSessionManager
         return Task.CompletedTask;
     }
 
-    public Task SendPrompt(Guid card, string prompt, string? folder, CancellationToken cancellation)
+    public Task SendPrompt(Guid card, string prompt, string? folder, CancellationToken cancellation, AgentProfile? agent = null)
     {
         SentPrompts.Add((card, prompt, folder));
         return Task.CompletedTask;

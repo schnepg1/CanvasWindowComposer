@@ -39,6 +39,24 @@ internal sealed partial class HerdrSessions : IAgentSessionManager
     [GeneratedRegex(@"\At[0-9a-z]+\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     internal static partial Regex LocalAddress();
 
+    internal static List<string> BuildAgentArgs(AgentProfile agent, string? prompt = null)
+    {
+        var args = new List<string>(agent.DefaultArgs);
+        if (!string.IsNullOrWhiteSpace(prompt))
+        {
+            if (string.Equals(agent.Id, "opencode", StringComparison.OrdinalIgnoreCase))
+            {
+                args.Add("--prompt");
+                args.Add(prompt);
+            }
+            else
+            {
+                args.Add(prompt);
+            }
+        }
+        return args;
+    }
+
     public async Task<Terminal> StartAgent(AgentProfile agent, string folder, Guid card, CancellationToken cancellation, string? prompt = null)
     {
         if (!Path.IsPathFullyQualified(folder) || !Directory.Exists(folder))
@@ -53,8 +71,7 @@ internal sealed partial class HerdrSessions : IAgentSessionManager
             "--label", $"agent_type={agent.Id}",
             "--", executable
         };
-        args.AddRange(agent.DefaultArgs);
-        if (!string.IsNullOrWhiteSpace(prompt)) args.Add(prompt);
+        args.AddRange(BuildAgentArgs(agent, prompt));
         var reply = await Run(cancellation, [.. args]);
         using var json = JsonDocument.Parse(reply);
         return ReadTerminal(json.RootElement);
@@ -72,7 +89,7 @@ internal sealed partial class HerdrSessions : IAgentSessionManager
         }
     }
 
-    public async Task SendPrompt(Guid card, string prompt, string? folder, CancellationToken cancellation)
+    public async Task SendPrompt(Guid card, string prompt, string? folder, CancellationToken cancellation, AgentProfile? agent = null)
     {
         var terminal = await Find(card, cancellation);
         if (terminal is { IsLive: true })
@@ -82,7 +99,8 @@ internal sealed partial class HerdrSessions : IAgentSessionManager
         }
         if (!string.IsNullOrWhiteSpace(folder) && Directory.Exists(folder))
         {
-            await StartCodex(folder, card, cancellation, prompt);
+            agent ??= DefaultAgent;
+            await StartAgent(agent, folder, card, cancellation, prompt);
         }
     }
 
