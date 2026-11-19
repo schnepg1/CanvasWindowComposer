@@ -134,7 +134,7 @@ internal sealed class MissionControlWindow : FluentWindow
     }
 
     public void ShowMissions(IReadOnlyList<ZoneView> missions, Func<string, bool> create, Action<ZoneView> jump,
-        Action<ZoneView> inspect)
+        Action<ZoneView> inspect, Func<ZoneView, bool>? delete = null)
     {
         _body.Children.Clear();
 
@@ -204,9 +204,18 @@ internal sealed class MissionControlWindow : FluentWindow
                 var jumpBtn = ActionButton("Jump", () => jump(mission), SymbolRegular.Location20);
                 jumpBtn.Margin = new Thickness(0, 0, 4, 0);
                 var inspectBtn = ActionButton("Inspect", () => inspect(mission), SymbolRegular.ArrowUpRight20);
-                inspectBtn.Margin = new Thickness(0);
+                inspectBtn.Margin = new Thickness(0, 0, delete != null ? 4 : 0, 0);
                 actions.Children.Add(jumpBtn);
                 actions.Children.Add(inspectBtn);
+                if (delete != null)
+                {
+                    var deleteBtn = ActionButton("Delete", () =>
+                    {
+                        if (!delete(mission)) _feedback.Text = "Could not delete mission.";
+                    }, SymbolRegular.Delete20);
+                    deleteBtn.Margin = new Thickness(0);
+                    actions.Children.Add(deleteBtn);
+                }
 
                 Grid.SetColumn(actions, 2);
                 grid.Children.Add(actions);
@@ -223,9 +232,26 @@ internal sealed class MissionControlWindow : FluentWindow
     }
 
     public void ShowMission(ZoneView mission, IReadOnlyList<MissionAgentCard> cards, Action<MissionAgentCard> inspect,
-        Func<bool, bool> setLocked, Func<string, bool> addAgent)
+        Func<bool, bool> setLocked, Func<string, bool> addAgent, Func<bool>? deleteMission = null,
+        Action? backToMissions = null, Func<MissionAgentCard, bool>? deleteAgent = null)
     {
         _body.Children.Clear();
+
+        if (backToMissions != null)
+        {
+            var back = new Button
+            {
+                Content = "All Missions",
+                Icon = new SymbolIcon { Symbol = SymbolRegular.ArrowUndo20, FontSize = 14, Foreground = MissionControlTheme.TextMuted, Margin = new Thickness(0, 0, 6, 0) },
+                Appearance = ControlAppearance.Transparent,
+                Margin = new Thickness(0, 0, 0, 8),
+                Padding = new Thickness(8, 4, 10, 4),
+                FontSize = 12,
+                Foreground = MissionControlTheme.TextMuted
+            };
+            back.Click += (_, _) => backToMissions();
+            _body.Children.Add(back);
+        }
 
         var hero = new StackPanel();
         var titleRow = new Grid();
@@ -243,9 +269,20 @@ internal sealed class MissionControlWindow : FluentWindow
         Grid.SetColumn(titleText, 0);
         titleRow.Children.Add(titleText);
 
+        var headerActions = new StackPanel { Orientation = Orientation.Horizontal };
         var lockBtn = LockButton(mission.MissionPositionLocked, setLocked);
-        Grid.SetColumn(lockBtn, 1);
-        titleRow.Children.Add(lockBtn);
+        headerActions.Children.Add(lockBtn);
+        if (deleteMission != null)
+        {
+            var deleteBtn = ActionButton("Delete mission", () =>
+            {
+                if (!deleteMission()) _feedback.Text = "Could not delete mission.";
+            }, SymbolRegular.Delete20);
+            deleteBtn.Margin = new Thickness(6, 0, 0, 0);
+            headerActions.Children.Add(deleteBtn);
+        }
+        Grid.SetColumn(headerActions, 1);
+        titleRow.Children.Add(headerActions);
         hero.Children.Add(titleRow);
 
         var countText = new TextBlock
@@ -303,10 +340,23 @@ internal sealed class MissionControlWindow : FluentWindow
                 Grid.SetColumn(nameBlock, 1);
                 grid.Children.Add(nameBlock);
 
+                var actions = new StackPanel { Orientation = Orientation.Horizontal };
                 var inspectBtn = ActionButton("Inspect", () => inspect(card), SymbolRegular.ArrowUpRight20);
-                inspectBtn.Margin = new Thickness(0);
-                Grid.SetColumn(inspectBtn, 2);
-                grid.Children.Add(inspectBtn);
+                inspectBtn.Margin = new Thickness(0, 0, deleteAgent != null ? 4 : 0, 0);
+                actions.Children.Add(inspectBtn);
+
+                if (deleteAgent != null)
+                {
+                    var deleteBtn = ActionButton("Delete", () =>
+                    {
+                        if (!deleteAgent(card)) _feedback.Text = "Could not delete agent.";
+                    }, SymbolRegular.Delete20);
+                    deleteBtn.Margin = new Thickness(0);
+                    actions.Children.Add(deleteBtn);
+                }
+
+                Grid.SetColumn(actions, 2);
+                grid.Children.Add(actions);
 
                 row.Child = grid;
                 agentsStack.Children.Add(row);

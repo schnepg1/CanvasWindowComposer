@@ -204,18 +204,22 @@ public sealed class AnnotationDocument
         Remember(desktop); _items.RemoveAll(a => a.Id == id); NotifyChanged(desktop);
     }
     /// <summary>Deletes the items and every arrow anchored to one of them as one history step.</summary>
-    public bool DeleteWithConnectors(Guid desktop, IReadOnlyCollection<Guid> ids)
+    public bool DeleteWithConnectors(Guid desktop, IReadOnlyCollection<Guid> ids, Func<bool, bool>? replay = null)
     {
         var removed = ids.Where(id => _items.Any(a => a.Id == id && a.DesktopId == desktop)).ToHashSet();
-        if (removed.Count == 0) return false;
+        if (removed.Count == 0 && replay == null) return false;
         // Arrows are not connectable anchors, so one pass cannot cascade further.
         foreach (var arrow in _items.Where(a => a.DesktopId == desktop && a.Kind == AnnotationKind.Arrow).ToArray())
         {
             if ((arrow.SourceId is { } source && removed.Contains(source)) || (arrow.TargetId is { } target && removed.Contains(target)))
                 removed.Add(arrow.Id);
         }
-        Remember(desktop);
-        _items.RemoveAll(a => a.DesktopId == desktop && removed.Contains(a.Id));
+        if (replay?.Invoke(true) == false) return false;
+        Remember(desktop, replay);
+        if (removed.Count > 0)
+        {
+            _items.RemoveAll(a => a.DesktopId == desktop && removed.Contains(a.Id));
+        }
         NotifyChanged(desktop);
         return true;
     }

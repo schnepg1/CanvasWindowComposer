@@ -106,7 +106,15 @@ internal sealed partial class OverviewManager
         }, zone =>
         {
             if (FindMission(zone.Id) is { } current) { CloseMissionControl(); JumpToZone(current); }
-        }, ShowMission);
+        }, ShowMission, mission =>
+        {
+            if (DeleteMission(mission.Id))
+            {
+                ShowMissionIndex(anchor);
+                return true;
+            }
+            return false;
+        });
         window.Present();
     }
 
@@ -114,6 +122,36 @@ internal sealed partial class OverviewManager
 
     private WorkspaceZone? MissionFor(MissionAgentCard card) => _placeholderWorkspace?.Document.Zones
         .FirstOrDefault(z => z.IsMission && z.DesktopId == card.Layout.DesktopId && z.AgentTaskId == card.TaskId);
+
+    internal bool DeleteMission(Guid missionId)
+    {
+        if (_disposed || _teamPods == null) return false;
+        var mission = FindMission(missionId);
+        if (mission == null) return false;
+        var workspace = _placeholderWorkspace?.Document.Zones.FirstOrDefault(z => z.Id == missionId);
+        var taskId = workspace?.AgentTaskId ?? mission.AgentTaskId;
+        var cards = MissionCards().Where(c => c.TaskId == taskId).ToArray();
+        foreach (var card in cards)
+        {
+            CloseAgentTerminalOverlay(card.Id);
+            if (_terminalCard == card.Id) _terminalCard = null;
+        }
+        var desktop = _annotationDesktop();
+        var notesToDissolve = _annotationDocument?.Items
+            .Where(a => a.DesktopId == desktop && a.AgentTaskId == taskId)
+            .ToArray() ?? [];
+
+        if (!_teamPods.DeleteMission(missionId)) return false;
+
+        if (notesToDissolve.Length > 0)
+        {
+            SpawnDissolution(notesToDissolve);
+        }
+        _annotationStore?.Save();
+        Selection.Clear();
+        ReconcileVisuals();
+        return true;
+    }
 
     private void ShowMission(ZoneView mission)
     {
@@ -124,6 +162,22 @@ internal sealed partial class OverviewManager
             ShowMissionAgent, locked => _teamPods?.SetPositionLocked(current.Id, locked) == true, name =>
             {
                 if (_teamPods?.AddAgent(current.Id, name) != true) return false;
+                ShowMission(current);
+                return true;
+            },
+            () =>
+            {
+                if (DeleteMission(current.Id))
+                {
+                    ShowMissionIndex();
+                    return true;
+                }
+                return false;
+            },
+            () => ShowMissionIndex(),
+            card =>
+            {
+                DeleteAgentCard(card.Id);
                 ShowMission(current);
                 return true;
             });
