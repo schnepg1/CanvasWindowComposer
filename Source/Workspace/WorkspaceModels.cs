@@ -46,6 +46,7 @@ internal sealed class WorkspaceDocument
     public List<WorkspaceItem> Items { get; set; } = new();
     public Dictionary<Guid, WorkspaceCamera> Cameras { get; set; } = new();
     public List<WorkspaceZone> Zones { get; set; } = new();
+    public List<string> DismissedMissionTaskIds { get; set; } = new();
 }
 
 // Short-lived upgrade checkpoint, not a saved place or a native-action capability.

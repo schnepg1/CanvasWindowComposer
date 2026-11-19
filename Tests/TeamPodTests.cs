@@ -222,4 +222,125 @@ public class TeamPodTests
             var pixels = new byte[160 * 28 * 4]; bitmap.CopyPixels(pixels, 160 * 4, 0);
             Assert.Contains(pixels, p => p > 0);
         });
+
+    [Fact]
+    public void DeleteMissionRemovesZoneAndAnnotationsWithAtomicUndoRedo()
+    {
+        using var rig = new WorkspaceHarness();
+        var annotations = new AnnotationDocument();
+        var service = new TeamPodService(rig.Workspace, annotations);
+        var desktop = rig.Desktops.CurrentDesktopId;
+
+        var missionId = Assert.IsType<Guid>(service.CreateMission(desktop, "Test Mission", new(0, 0)));
+        Assert.True(service.AddAgent(missionId, "Agent 1"));
+        Assert.True(service.AddAgent(missionId, "Agent 2"));
+
+        var zone = Assert.Single(rig.Workspace.Document.Zones);
+        Assert.Equal(missionId, zone.Id);
+        var originalName = zone.Name;
+        var originalTaskId = zone.AgentTaskId;
+        var originalBounds = zone.Bounds;
+        var originalColor = zone.Color;
+
+        var cardAnnotations = annotations.Items.Where(a => a.AgentTaskId == originalTaskId).ToArray();
+        Assert.Equal(2, cardAnnotations.Length);
+
+        Assert.True(service.DeleteMission(missionId));
+        Assert.Empty(rig.Workspace.Document.Zones);
+        Assert.DoesNotContain(annotations.Items, a => a.AgentTaskId == originalTaskId);
+
+        // Undo deletion
+        Assert.True(annotations.Undo(desktop));
+        var restoredZone = Assert.Single(rig.Workspace.Document.Zones);
+        Assert.Equal(missionId, restoredZone.Id);
+        Assert.Equal(originalName, restoredZone.Name);
+        Assert.Equal(originalTaskId, restoredZone.AgentTaskId);
+        Assert.Equal(originalBounds, restoredZone.Bounds);
+        Assert.Equal(originalColor, restoredZone.Color);
+        Assert.Equal(2, annotations.Items.Count(a => a.AgentTaskId == originalTaskId));
+
+        // Redo deletion
+        Assert.True(annotations.Undo(desktop, redo: true));
+        Assert.Empty(rig.Workspace.Document.Zones);
+        Assert.DoesNotContain(annotations.Items, a => a.AgentTaskId == originalTaskId);
+    }
+
+    [Fact]
+    public void DeletedMissionIsNotResurrectedByTelemetryReconciliation()
+    {
+        using var rig = new WorkspaceHarness();
+        var annotations = new AnnotationDocument();
+        var service = new TeamPodService(rig.Workspace, annotations);
+        var desktop = rig.Desktops.CurrentDesktopId;
+        var snapshot = TeamTelemetryJson.Parse("""{"teams":{"feature":{"taskId":"feature","name":"Window linking","activeRole":"architect"}}}""");
+
+        service.Reconcile(snapshot, desktop);
+        var zone = Assert.Single(rig.Workspace.Document.Zones);
+        Assert.Equal("feature", zone.AgentTaskId);
+        var missionId = zone.Id;
+
+        Assert.True(service.DeleteMission(missionId));
+        Assert.Empty(rig.Workspace.Document.Zones);
+
+        // Re-reconcile telemetry: must NOT recreate the deleted mission!
+        service.Reconcile(snapshot, desktop);
+        Assert.Empty(rig.Workspace.Document.Zones);
+
+        // Undo deletion: restores mission
+        Assert.True(annotations.Undo(desktop));
+        Assert.Single(rig.Workspace.Document.Zones);
+
+        // Reconcile again: remains intact without duplicates
+        service.Reconcile(snapshot, desktop);
+        Assert.Single(rig.Workspace.Document.Zones);
+    }
+
+    [Fact]
+    public void DeleteEmptyMissionWithoutAnnotationsSucceedsAndUndosCleanly()
+    {
+        using var rig = new WorkspaceHarness();
+        var annotations = new AnnotationDocument();
+        var service = new TeamPodService(rig.Workspace, annotations);
+        var desktop = rig.Desktops.CurrentDesktopId;
+
+        var missionId = Assert.IsType<Guid>(service.CreateMission(desktop, "Empty Mission", new(0, 0)));
+        var zone = Assert.Single(rig.Workspace.Document.Zones);
+        Assert.DoesNotContain(annotations.Items, a => a.AgentTaskId == zone.AgentTaskId);
+
+        Assert.True(service.DeleteMission(missionId));
+        Assert.Empty(rig.Workspace.Document.Zones);
+
+        Assert.True(annotations.Undo(desktop));
+        var restored = Assert.Single(rig.Workspace.Document.Zones);
+        Assert.Equal(missionId, restored.Id);
+        Assert.Equal("Empty Mission", restored.Name);
+
+        Assert.True(annotations.Undo(desktop, redo: true));
+        Assert.Empty(rig.Workspace.Document.Zones);
+    }
+
+    [Fact]
+    public void DismissedMissionTaskIdsPersistAcrossWorkspaceReloads()
+    {
+        using var rig = new WorkspaceHarness();
+        var annotations = new AnnotationDocument();
+        var service = new TeamPodService(rig.Workspace, annotations);
+        var desktop = rig.Desktops.CurrentDesktopId;
+        var snapshot = TeamTelemetryJson.Parse("""{"teams":{"task1":{"taskId":"task1","name":"Task One"}}}""");
+
+        service.Reconcile(snapshot, desktop);
+        var zone = Assert.Single(rig.Workspace.Document.Zones);
+        Assert.True(service.DeleteMission(zone.Id));
+        Assert.Contains("task1", rig.Workspace.Document.DismissedMissionTaskIds);
+
+        var saved = WorkspacePersistence.SavedState(rig.Workspace.Document);
+        Assert.Contains("task1", saved.DismissedMissionTaskIds);
+
+        using var restarted = new WorkspaceHarness(saved);
+        Assert.Contains("task1", restarted.Workspace.Document.DismissedMissionTaskIds);
+        var reloadedAnnotations = new AnnotationDocument();
+        var restartedService = new TeamPodService(restarted.Workspace, reloadedAnnotations);
+        restartedService.Reconcile(snapshot, desktop);
+        Assert.Empty(restarted.Workspace.Document.Zones);
+    }
 }

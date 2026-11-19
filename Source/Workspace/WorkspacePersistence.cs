@@ -74,6 +74,7 @@ internal sealed class WorkspacePersistence
             InventoryHelpDismissed = document.InventoryHelpDismissed,
             PendingPlacementAdoptions = new(document.PendingPlacementAdoptions),
             TemporaryAreas = new(document.TemporaryAreas), Cameras = new(document.Cameras), Items = items,
+            DismissedMissionTaskIds = new(document.DismissedMissionTaskIds),
             Zones = document.Zones.Select(z => new WorkspaceZone { Id = z.Id, DesktopId = z.DesktopId,
                 Name = z.Name, Color = z.Color, Bounds = z.Bounds, IsTemporaryArea = z.IsTemporaryArea, AgentTaskId = z.AgentTaskId,
                 MissionPositionLocked = z.MissionPositionLocked,

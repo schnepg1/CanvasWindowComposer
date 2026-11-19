@@ -105,4 +105,123 @@ public class MissionControlWindowTests
             }
         });
     }
+
+    [Fact]
+    public void ShowMissionsRendersDeleteButtonAndInvokesCallback()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var herdr = new MockAgentSessionManager();
+            var window = new MissionControlWindow(IntPtr.Zero, herdr);
+            try
+            {
+                var zone = new ZoneView(Guid.NewGuid(), "AI Mission Control: Beta",
+                    "#3B82F6", new WorldRect { X = 0, Y = 0, W = 500, H = 500 }) { AgentTaskId = "task-beta" };
+                ZoneView? deletedMission = null;
+
+                window.ShowMissions([zone], _ => true, _ => { }, _ => { }, m =>
+                {
+                    deletedMission = m;
+                    return true;
+                });
+
+                var deleteButton = WorkspaceViewTests.Descendants(window)
+                    .OfType<Wpf.Ui.Controls.Button>()
+                    .Single(b => Equals(b.Content, "Delete"));
+
+                deleteButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+
+                Assert.Same(zone, deletedMission);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void ShowMissionRendersDeleteMissionAndBackButton()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var herdr = new MockAgentSessionManager();
+            var window = new MissionControlWindow(IntPtr.Zero, herdr);
+            try
+            {
+                var zone = new ZoneView(Guid.NewGuid(), "AI Mission Control: Gamma",
+                    "#3B82F6", new WorldRect { X = 0, Y = 0, W = 500, H = 500 }) { AgentTaskId = "task-gamma" };
+                bool deleteMissionCalled = false;
+                bool backCalled = false;
+
+                window.ShowMission(zone, [], _ => { }, _ => true, _ => true,
+                    deleteMission: () =>
+                    {
+                        deleteMissionCalled = true;
+                        return true;
+                    },
+                    backToMissions: () =>
+                    {
+                        backCalled = true;
+                    });
+
+                var buttons = WorkspaceViewTests.Descendants(window)
+                    .OfType<Wpf.Ui.Controls.Button>()
+                    .ToArray();
+
+                var deleteMissionButton = buttons.Single(b => Equals(b.Content, "Delete mission"));
+                var backButton = buttons.Single(b => Equals(b.Content, "All Missions"));
+
+                deleteMissionButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                Assert.True(deleteMissionCalled);
+
+                backButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                Assert.True(backCalled);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void ShowMissionRendersDeleteAgentButton()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var herdr = new MockAgentSessionManager();
+            var window = new MissionControlWindow(IntPtr.Zero, herdr);
+            try
+            {
+                var zone = new ZoneView(Guid.NewGuid(), "AI Mission Control: Delta",
+                    "#3B82F6", new WorldRect { X = 0, Y = 0, W = 500, H = 500 }) { AgentTaskId = "task-delta" };
+                var cardAnnotation = new CanvasAnnotation(Guid.NewGuid(), Guid.NewGuid(), AnnotationKind.Text,
+                    new(100, 100), new(340, 212), Text: "AgentDelta", AgentTaskId: "task-delta", AgentRole: "Programmer");
+                var card = new MissionAgentCard(cardAnnotation);
+
+                MissionAgentCard? deletedCard = null;
+
+                window.ShowMission(zone, [card], _ => { }, _ => true, _ => true,
+                    deleteAgent: c =>
+                    {
+                        deletedCard = c;
+                        return true;
+                    });
+
+                var deleteAgentButton = WorkspaceViewTests.Descendants(window)
+                    .OfType<Wpf.Ui.Controls.Button>()
+                    .Single(b => Equals(b.Content, "Delete"));
+
+                deleteAgentButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+
+                Assert.NotNull(deletedCard);
+                Assert.Equal(card.Id, deletedCard.Id);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
 }

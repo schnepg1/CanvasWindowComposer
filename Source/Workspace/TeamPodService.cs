@@ -13,6 +13,84 @@ internal sealed class TeamPodService(WorkspaceService workspace, AnnotationDocum
     private const double ModularWidth = 2 * (Margin + CardWidth) + CardGap;
     private const double ModularHeight = 2 * Margin + CardHeight;
     private readonly System.Collections.Generic.HashSet<Guid> _recovered = [];
+    private readonly System.Collections.Generic.HashSet<string> _dismissedTasks = new(StringComparer.OrdinalIgnoreCase);
+
+    public bool DeleteMission(Guid missionId)
+    {
+        var desktop = workspace.Zones.DesktopId;
+        var zone = workspace.Document.Zones.FirstOrDefault(z => z.Id == missionId && z.DesktopId == desktop && z.IsMission);
+        if (zone == null) return false;
+        var taskId = zone.AgentTaskId;
+        var missionItemIds = annotations.Items.Where(a => a.DesktopId == desktop && a.AgentTaskId == taskId)
+            .Select(a => a.Id).ToArray();
+
+        bool Unplace(bool redo)
+        {
+            if (workspace.Zones.DesktopId != desktop) return false;
+            bool addedToDoc = false;
+            if (redo)
+            {
+                if (!workspace.Document.Zones.Contains(zone)) return false;
+                workspace.Document.Zones.Remove(zone);
+                if (!string.IsNullOrEmpty(taskId))
+                {
+                    _dismissedTasks.Add(taskId);
+                    if (!workspace.Document.DismissedMissionTaskIds.Contains(taskId, StringComparer.OrdinalIgnoreCase))
+                    {
+                        workspace.Document.DismissedMissionTaskIds.Add(taskId);
+                        addedToDoc = true;
+                    }
+                }
+            }
+            else
+            {
+                if (workspace.Document.Zones.Any(z => z.Id == zone.Id)) return false;
+                workspace.Document.Zones.Add(zone);
+                if (!string.IsNullOrEmpty(taskId))
+                {
+                    _dismissedTasks.Remove(taskId);
+                    workspace.Document.DismissedMissionTaskIds.RemoveAll(id => string.Equals(id, taskId, StringComparison.OrdinalIgnoreCase));
+                }
+            }
+
+            if (!workspace.SaveNow())
+            {
+                if (redo)
+                {
+                    workspace.Document.Zones.Add(zone);
+                    if (!string.IsNullOrEmpty(taskId))
+                    {
+                        if (addedToDoc)
+                            workspace.Document.DismissedMissionTaskIds.RemoveAll(id => string.Equals(id, taskId, StringComparison.OrdinalIgnoreCase));
+                        _dismissedTasks.Remove(taskId);
+                    }
+                }
+                else
+                {
+                    workspace.Document.Zones.Remove(zone);
+                    if (!string.IsNullOrEmpty(taskId))
+                    {
+                        _dismissedTasks.Add(taskId);
+                        if (!workspace.Document.DismissedMissionTaskIds.Contains(taskId, StringComparer.OrdinalIgnoreCase))
+                            workspace.Document.DismissedMissionTaskIds.Add(taskId);
+                    }
+                }
+                return false;
+            }
+
+            workspace.Zones.NotifyDesktopChanged();
+            return true;
+        }
+
+        try
+        {
+            return annotations.DeleteWithConnectors(desktop, missionItemIds, Unplace);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
 
     public bool SetPositionLocked(Guid zoneId, bool locked)
     {
@@ -108,8 +186,11 @@ internal sealed class TeamPodService(WorkspaceService workspace, AnnotationDocum
     public void Reconcile(TeamTelemetrySnapshot snapshot, Guid desktop)
     {
         if (_recovered.Add(desktop)) RestoreLayout(desktop);
+        foreach (var task in workspace.Document.DismissedMissionTaskIds)
+            _dismissedTasks.Add(task);
         foreach (var team in snapshot.Teams.Values)
         {
+            if (_dismissedTasks.Contains(team.TaskId) || workspace.Document.DismissedMissionTaskIds.Any(id => string.Equals(id, team.TaskId, StringComparison.OrdinalIgnoreCase))) continue;
             if (workspace.Document.Zones.Any(z => z.AgentTaskId == team.TaskId)) continue;
             CreateTelemetryMission(desktop, team.TaskId, team.Name);
         }
