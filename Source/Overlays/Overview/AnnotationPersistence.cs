@@ -40,6 +40,7 @@ internal sealed class AnnotationPersistence
                 if(data is null || data.Version!=1 || data.Items is null) throw new InvalidDataException("Unsupported annotation format.");
                 // Version-1 files predate per-note text sizes; missing values deserialize as zero.
                 var items=data.Items.Select(item => item is { FontSize: 0 } ? item with { FontSize=AnnotationDocument.DefaultFontSize } : item).ToArray();
+                AnnotationDocument.RepairVersionOneDockingLinks(items);
                 var document=new AnnotationDocument(items);
                 if(path!=_path)
                 {

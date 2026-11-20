@@ -98,6 +98,7 @@ public sealed class AnnotationDocument
     public const double MinimumStroke = 1;
     public const double MaximumStroke = 64;
     private readonly List<CanvasAnnotation> _items = [];
+    private Dictionary<Guid, (Guid OwnerCardId, AgentPlugKind Kind)> _docked;
     private sealed record HistoryState(CanvasAnnotation[] Items, Func<bool, bool>? Replay, long Order);
     private readonly Dictionary<Guid, (List<HistoryState> Undo, List<HistoryState> Redo)> _history = [];
     public IReadOnlyList<CanvasAnnotation> Items => _items.AsReadOnly();
@@ -110,6 +111,57 @@ public sealed class AnnotationDocument
         var list = items?.ToArray() ?? [];
         Validate(list);
         _items.AddRange(list.Select(item => item.NormalizeCompactAgentPlugs()));
+        _docked = BuildDockingIndex(_items);
+    }
+
+    public bool IsDocked(Guid id) => _docked.ContainsKey(id);
+
+    public bool IsHiddenByPlugDocking(CanvasAnnotation item) => IsDocked(item.Id)
+        || (item.Kind == AnnotationKind.Arrow && (IsDocked(item.SourceId ?? Guid.Empty)
+            || IsDocked(item.TargetId ?? Guid.Empty)));
+
+    private static bool IsValidLink(CanvasAnnotation owner, AgentPlugKind kind, Guid id,
+        IReadOnlyDictionary<Guid, CanvasAnnotation> items) =>
+        AgentPlugDocking.AcceptsText(kind) && items.TryGetValue(id, out var target)
+        && target.DesktopId == owner.DesktopId && AgentPlugDocking.IsEligible(target);
+
+    private static Dictionary<Guid, (Guid OwnerCardId, AgentPlugKind Kind)> BuildDockingIndex(
+        IReadOnlyCollection<CanvasAnnotation> items)
+    {
+        Dictionary<Guid, (Guid, AgentPlugKind)> links = [];
+        var byId = items.ToDictionary(item => item.Id);
+        foreach (var owner in items)
+        {
+            foreach (var slot in owner.AgentPlugs?.Slots ?? [])
+            {
+                if (slot.DockedTextCardId is not { } id) continue;
+                if (!IsValidLink(owner, slot.Kind, id, byId) || !links.TryAdd(id, (owner.Id, slot.Kind)))
+                    throw new ArgumentException("Invalid or duplicate docked text card.");
+            }
+        }
+        return links;
+    }
+
+    public static void RepairVersionOneDockingLinks(CanvasAnnotation[] items)
+    {
+        Validate(items);
+        var byId = items.ToDictionary(item => item.Id);
+        var claimed = new HashSet<Guid>();
+        for (int i = 0; i < items.Length; i++)
+        {
+            var owner = items[i];
+            if (owner.AgentPlugs?.Slots is not { } slots) continue;
+            var invalid = slots.OrderBy(slot => slot.Kind)
+                .Where(slot => slot.DockedTextCardId is { } id
+                    && (!IsValidLink(owner, slot.Kind, id, byId) || !claimed.Add(id)))
+                .Select(slot => slot.Kind).ToHashSet();
+            if (invalid.Count != 0)
+                items[i] = owner with { AgentPlugs = owner.AgentPlugs with
+                {
+                    Slots = [.. slots.Select(slot => invalid.Contains(slot.Kind)
+                        ? slot with { DockedTextCardId = null } : slot)]
+                }};
+        }
     }
     public static void Validate(IEnumerable<CanvasAnnotation> items)
     {
@@ -153,7 +205,7 @@ public sealed class AnnotationDocument
     }
 
     private static bool IsFinite(CanvasPoint point) => double.IsFinite(point.X) && double.IsFinite(point.Y);
-    private static bool ValidPoint(CanvasPoint p) => double.IsFinite(p.X) && double.IsFinite(p.Y) && Math.Abs(p.X) <= 10000000 && Math.Abs(p.Y) <= 10000000;
+    public static bool ValidPoint(CanvasPoint p) => double.IsFinite(p.X) && double.IsFinite(p.Y) && Math.Abs(p.X) <= 10000000 && Math.Abs(p.Y) <= 10000000;
     public static bool ValidColor(string? s) => s is { Length: 7 } && s[0] == '#' && s.AsSpan(1).IndexOfAnyExcept("0123456789ABCDEFabcdef") < 0;
     private (List<HistoryState> Undo, List<HistoryState> Redo) History(Guid desktop)
     {
@@ -182,9 +234,10 @@ public sealed class AnnotationDocument
         var next = _items.Select(a => batch.FirstOrDefault(b => b.Id == a.Id) ?? a).ToList();
         next.AddRange(batch.Where(a => !_items.Any(b => b.Id == a.Id)));
         Validate(next);
+        var docking = BuildDockingIndex(next);
         if (_items.SequenceEqual(next) && replay == null) return false;
         if (replay?.Invoke(true)==false) throw new InvalidOperationException("The selected group changed. Select it again.");
-        Remember(desktop, replay); _items.Clear(); _items.AddRange(next); NotifyChanged(desktop); return true;
+        Remember(desktop, replay); _items.Clear(); _items.AddRange(next); _docked = docking; NotifyChanged(desktop); return true;
     }
 
     /// <summary>Pasting annotations is recorded as a single atomic history step.</summary>
@@ -216,7 +269,8 @@ public sealed class AnnotationDocument
             Validate(next);
         }
         if (_items.SequenceEqual(next)) return false;
-        _items.Clear(); _items.AddRange(next);
+        var docking = BuildDockingIndex(next);
+        _items.Clear(); _items.AddRange(next); _docked = docking;
         NotifyChanged(desktop);
         return true;
     }
@@ -228,14 +282,16 @@ public sealed class AnnotationDocument
         if (index >= 0 && _items[index].DesktopId != item.DesktopId) throw new ArgumentException("Cannot move an annotation between desktops.");
         if (index >= 0 && _items[index] == item) return;
         var next = _items.Where(a => a.Id != item.Id).Append(item).ToArray(); Validate(next);
+        var docking = BuildDockingIndex(next);
         Remember(item.DesktopId);
         if (index < 0) _items.Add(item); else _items[index] = item;
+        _docked = docking;
         NotifyChanged(item.DesktopId);
     }
     public void Delete(Guid desktop, Guid id)
     {
         if (!_items.Any(a => a.Id == id && a.DesktopId == desktop)) return;
-        Remember(desktop); _items.RemoveAll(a => a.Id == id); NotifyChanged(desktop);
+        DeleteItems(desktop, [id]);
     }
     /// <summary>Deletes the items and every arrow anchored to one of them as one history step.</summary>
     public bool DeleteWithConnectors(Guid desktop, IReadOnlyCollection<Guid> ids)
@@ -248,10 +304,27 @@ public sealed class AnnotationDocument
             if ((arrow.SourceId is { } source && removed.Contains(source)) || (arrow.TargetId is { } target && removed.Contains(target)))
                 removed.Add(arrow.Id);
         }
-        Remember(desktop);
-        _items.RemoveAll(a => a.DesktopId == desktop && removed.Contains(a.Id));
-        NotifyChanged(desktop);
+        DeleteItems(desktop, removed);
         return true;
+    }
+
+    private void DeleteItems(Guid desktop, HashSet<Guid> removed)
+    {
+        var owners = removed.Where(IsDocked).Select(id => _docked[id].OwnerCardId).ToHashSet();
+        var next = _items.Where(item => !removed.Contains(item.Id)).Select(item =>
+        {
+            if (!owners.Contains(item.Id)) return item;
+            var plugs = item.AgentPlugs!;
+            return item with { AgentPlugs = plugs with { Slots = [.. plugs.Slots!.Value.Select(slot =>
+                slot.DockedTextCardId is { } note && removed.Contains(note)
+                    ? slot with { DockedTextCardId = null } : slot)] }};
+        }).ToArray();
+        var docking = BuildDockingIndex(next);
+        Remember(desktop);
+        _items.Clear();
+        _items.AddRange(next);
+        _docked = docking;
+        NotifyChanged(desktop);
     }
     private CanvasAnnotation[] Snapshot(Guid desktop) => _items.Where(a => a.DesktopId == desktop).ToArray();
     private void Remember(Guid desktop, Func<bool, bool>? replay = null)
@@ -265,10 +338,14 @@ public sealed class AnnotationDocument
         if (from.Count == 0) return false;
         var snapshot = from[^1];
         if (_items.Count(a => a.DesktopId != desktop) + snapshot.Items.Length > MaximumItems) return false;
+        var next = _items.Where(a => a.DesktopId != desktop).Concat(snapshot.Items).ToArray();
+        if (next.Select(a => a.Id).Distinct().Count() != next.Length) return false;
+        var docking = BuildDockingIndex(next);
         // A companion validates all saved identities and positions before either half replays.
         if (snapshot.Replay?.Invoke(redo) == false) return false;
         to.Add(new(Snapshot(desktop), snapshot.Replay,snapshot.Order)); from.RemoveAt(from.Count - 1);
-        _items.RemoveAll(a => a.DesktopId == desktop); _items.AddRange(snapshot.Items); NotifyChanged(desktop,redo?AnnotationChangeKind.Redo:AnnotationChangeKind.Undo); return true;
+        _items.Clear(); _items.AddRange(next); _docked = docking;
+        NotifyChanged(desktop,redo?AnnotationChangeKind.Redo:AnnotationChangeKind.Undo); return true;
     }
 
     public bool Update(CanvasAnnotation item, ZOrderAction zOrder = ZOrderAction.None)
@@ -303,6 +380,7 @@ public sealed class AnnotationDocument
         }
         var next = _items.Select(a => a.Id == item.Id ? item : a).ToArray();
         Validate(next);
+        var docking = BuildDockingIndex(next);
 
         Remember(desktop);
         _items[index] = item;
@@ -340,6 +418,7 @@ public sealed class AnnotationDocument
             }
         }
 
+        _docked = docking;
         NotifyChanged(desktop);
         return true;
     }

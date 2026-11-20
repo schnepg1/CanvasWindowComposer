@@ -47,14 +47,15 @@ public sealed class AgentCableAndToolTests
     {
         var desktop = Guid.NewGuid();
         var card = AgentPlugStateTests.Card(desktop) with { AgentPlugs = new(true) };
-        var doc = new AnnotationDocument([card]);
+        var note = AgentPlugDockingDocumentTests.Note(desktop);
+        var doc = new AnnotationDocument([card, note]);
         var controller = AgentPlugStateTests.Controller(doc, desktop);
         AgentPlugDragSource Source() => controller.GetPlugDragSource(card.Id, AgentPlugKind.Context)!.Value;
         Assert.False(controller.TrySetPlugDeployment(Source(), null));
         Assert.True(controller.TrySetPlugDeployment(Source(), new(500, 200)));
         Assert.Equal(1, doc.Revision);
-        var saved = Source().Slot! with { DockedTextCardId = Guid.NewGuid(), ContextCenter = new(20, 30), ContextRadius = 95 };
-        var current = Assert.Single(doc.Items);
+        var saved = Source().Slot! with { DockedTextCardId = note.Id, ContextCenter = new(20, 30), ContextRadius = 95 };
+        var current = doc.Items[0];
         doc.Update(current with { AgentPlugs = new(true, [saved]) });
         var source = Source();
         Assert.True(controller.TrySetPlugDeployment(source, new(620, 90)));
@@ -70,7 +71,7 @@ public sealed class AgentCableAndToolTests
         Assert.Equal(saved, Source().Slot);
         Assert.True(doc.Undo(desktop, redo: true));
         Assert.Equal(moved, Source().Slot);
-        Assert.Single(Assert.Single(doc.Items).AgentPlugs!.Slots!.Value);
+        Assert.Single(doc.Items.Single(item => item.Id == card.Id).AgentPlugs!.Slots!.Value);
     }
 
     [Fact]

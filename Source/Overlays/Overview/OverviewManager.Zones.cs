@@ -59,7 +59,7 @@ internal sealed partial class OverviewManager
         workspace.TemporaryWindowsArrived += OnTemporaryWindowsArrived;
         AttachInventory(workspace);
         workspace.AdditionalPlacementObstacles = () => (_annotationDocument?.Items
-            .Where(a => a.DesktopId == _annotationDesktop() && !a.InInventory) ?? Enumerable.Empty<CanvasAnnotation>())
+            .Where(a => a.DesktopId == _annotationDesktop() && !a.InInventory && !HiddenByPlugDocking(a)) ?? Enumerable.Empty<CanvasAnnotation>())
             .Concat(CurrentTutorial is { Visible: true } notes ? notes.Layout.Items : Array.Empty<CanvasAnnotation>())
             .Select(a => new WorldRect { X = a.Bounds.X, Y = a.Bounds.Y, W = a.Bounds.Width, H = a.Bounds.Height }).ToArray();
         RefreshPlaceholderTitles();
@@ -294,6 +294,8 @@ internal sealed partial class OverviewManager
         SyncAgentPlugTargets(reduceMotion, timestamp);
         AdvanceAgentPlugTransitions(timestamp);
         UpdateAgentCablePoses(timestamp);
+        UpdateTrayDropPreview();
+        RefreshDockedTrayEditor();
         if (_composerWindow is { WaitingForBrowser: true })
         {
             if (_unifiedDock?.IsAlive == true) _unifiedDock.Present(false);
@@ -334,6 +336,7 @@ internal sealed partial class OverviewManager
                 motionActive: MotionActive, selectedZoneId: _zoneTool.SelectedZoneId)
                 with { BackgroundOccluders = BackgroundOccluders(camera), WindowStats = WindowStats(),
                     VisualAgentCardBounds = _visualAgentCardBounds, AgentCables = _cablePoses,
+                    DockedNotes = DockedNotesForFrame(), EditingDockedNote = _dockedTrayEdit?.Note.Id,
                     SimplifyWindowCardsDuringMotion = _appConfig.SimplifyWindowCardsDuringMotion,
                     MinimizationStatus = _appConfig.EnableAutomaticMinimization
                     ? "Auto-minimize: on" : "Auto-minimize: off" };
@@ -342,7 +345,8 @@ internal sealed partial class OverviewManager
                 {
                     Screen = new(b.X, b.Y, b.Width, b.Height),
                     ShowIntroTitle = p.Screen.Primary,
-                    AgentPlugHover = AgentPlugHoverForPass(p)
+                    AgentPlugHover = AgentPlugHoverForPass(p),
+                    AgentTrayHighlight = _trayDropIntent?.Pass == p ? _trayHighlight : null
                 });
                 firstPass ??= p;
             }

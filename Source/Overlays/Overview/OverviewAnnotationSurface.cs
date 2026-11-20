@@ -20,6 +20,10 @@ internal sealed record OverviewAnnotationSnapshot(
     public string MinimizationStatus { get; init; } = "Auto-minimize: off";
     public bool SimplifyWindowCardsDuringMotion { get; init; }
     public AgentPlugChromeHit? AgentPlugHover { get; init; }
+    public AgentCableKey? AgentTrayHighlight { get; init; }
+    public IReadOnlyDictionary<AgentCableKey, CanvasAnnotation> DockedNotes { get; init; } =
+        new Dictionary<AgentCableKey, CanvasAnnotation>();
+    public Guid? EditingDockedNote { get; init; }
     public IReadOnlyDictionary<Guid, CanvasRect> VisualAgentCardBounds { get; init; } = new Dictionary<Guid, CanvasRect>();
     public IReadOnlyList<AgentCablePose> AgentCables { get; init; } = [];
 
@@ -112,12 +116,13 @@ internal sealed class OverviewAnnotationSurface : FrameworkElement
     internal bool HasAnimatedFrameContent
         => Opacity > 0 && _frame is { ReduceMotion: false, MotionActive: false } frame
             && (frame.Placeholders.Any(p => (p.IsActiveWindow || p.IsMinimizedWindow) && p.Opacity >= 0.99)
-                || _drawingLayers.Any(layer => layer.HasAnimatedContent));
+                || frame.AgentTrayHighlight != null || _drawingLayers.Any(layer => layer.HasAnimatedContent));
 
-    internal void AdvanceAnimationFrame(long timestamp, IReadOnlyList<AgentCablePose>? cables = null)
+    internal void AdvanceAnimationFrame(long timestamp, IReadOnlyList<AgentCablePose>? cables = null,
+        AgentCableKey? trayHighlight = null)
     {
         if (_frame is not { } frame) return;
-        _frame = frame with { Timestamp = timestamp, AgentCables = cables ?? frame.AgentCables };
+        _frame = frame with { Timestamp = timestamp, AgentCables = cables ?? frame.AgentCables, AgentTrayHighlight = trayHighlight };
         InvalidateVisual();
     }
 

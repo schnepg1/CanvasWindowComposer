@@ -35,7 +35,8 @@ internal sealed class AgentCardController(
         Func<MissionAgentCard, long, AgentPlugAnimationSample> sample) => HitPlugTarget(pointer, now, sample).Chrome;
 
     public (AgentPlugChromeHit? Chrome, Guid? Body) HitPlugTarget(CanvasPointer pointer, long now,
-        Func<MissionAgentCard, long, AgentPlugAnimationSample> sample)
+        Func<MissionAgentCard, long, AgentPlugAnimationSample> sample,
+        Func<MissionAgentCard, CanvasRect>? visualBounds = null)
     {
         var local = pointer.View.LocalToDip(pointer.Position);
         var point = new Point(local.X, local.Y);
@@ -45,7 +46,7 @@ internal sealed class AgentCardController(
 
         foreach (var card in QueryCards().Reverse())
         {
-            var bounds = pointer.View.WorldToDip(card.Bounds);
+            var bounds = pointer.View.WorldToDip(visualBounds?.Invoke(card) ?? card.Bounds);
             if (!AgentCardLayout.IsVisible(bounds)) continue;
             var layout = AgentCardLayout.FromDip(bounds);
             if (!AgentCardLayout.IsCompact(card.Bounds) && layout.PlugGearRect is { } gear)
@@ -164,6 +165,66 @@ internal sealed class AgentCardController(
 
     internal static bool IsValidPlugAnchor(CanvasPoint point) =>
         Math.Abs(point.X) <= 10_000_000 && Math.Abs(point.Y) <= 10_000_000;
+
+    internal (CanvasAnnotation Owner, AgentPlugSlotState Slot)? ActiveTray(AgentCableKey key)
+    {
+        if (!AgentPlugDocking.AcceptsText(key.Kind)) return null;
+        var owner = QueryCards().FirstOrDefault(card => card.Id == key.CardId)?.Layout;
+        if (owner?.AgentPlugs is not { Expanded: true, Slots: { } slots } || AgentCardLayout.IsCompact(owner.Bounds))
+            return null;
+        var slot = slots.FirstOrDefault(slot => slot.Kind == key.Kind);
+        return slot is { Deployed: true } ? (owner, slot) : null;
+    }
+
+    public bool TryDockTextCard(AgentCableKey tray, CanvasAnnotation expectedTextCard)
+    {
+        if (getDocument() is not { } document || ActiveTray(tray) is not { } target
+            || target.Slot.DockedTextCardId != null || !AgentPlugDocking.IsEligible(expectedTextCard)
+            || expectedTextCard.DesktopId != target.Owner.DesktopId || document.IsDocked(expectedTextCard.Id)
+            || !document.Items.Contains(expectedTextCard)) return false;
+
+        return document.Update(WithDockedNote(target.Owner, target.Slot, expectedTextCard.Id));
+    }
+
+    public bool TryEjectDockedTextCard(AgentCableKey tray, Guid expectedNoteId, CanvasPoint freeOrigin,
+        Func<Guid, CanvasRect?>? resolveAnchor = null)
+    {
+        if (getDocument() is not { } document || ActiveTray(tray) is not { } target
+            || target.Slot.DockedTextCardId != expectedNoteId
+            || document.Items.FirstOrDefault(item => item.Id == expectedNoteId) is not { } note) return false;
+
+        var moved = note.Translate(freeOrigin.X - note.Bounds.X, freeOrigin.Y - note.Bounds.Y);
+        if (!AnnotationDocument.ValidPoint(moved.A) || !AnnotationDocument.ValidPoint(moved.B)) moved = note;
+        List<CanvasAnnotation> updates = [WithDockedNote(target.Owner, target.Slot, null), moved];
+        CanvasRect? Bounds(Guid? id) => id == note.Id ? moved.Bounds
+            : id is { } anchor ? resolveAnchor?.Invoke(anchor)
+                ?? document.Items.FirstOrDefault(a => a.Id == anchor && a.DesktopId == note.DesktopId && !a.InInventory)?.Bounds : null;
+        foreach (var arrow in document.Items.Where(item => item.DesktopId == note.DesktopId && item.Kind == AnnotationKind.Arrow
+            && (item.SourceId == note.Id || item.TargetId == note.Id)))
+        {
+            var other = arrow.SourceId == note.Id ? arrow.TargetId : arrow.SourceId;
+            if (other is { } id && id != note.Id && document.IsDocked(id)) continue;
+            var source = Bounds(arrow.SourceId);
+            var targetBounds = Bounds(arrow.TargetId);
+            var (a, b) = AnnotationGeometry.ComputePortAnchors(
+                source ?? new(arrow.A.X, arrow.A.Y, 0, 0), arrow.SourcePort,
+                targetBounds ?? new(arrow.B.X, arrow.B.Y, 0, 0), arrow.TargetPort);
+            if (source == null) a = arrow.A;
+            if (targetBounds == null) b = arrow.B;
+            if (AnnotationDocument.ValidPoint(a) && AnnotationDocument.ValidPoint(b)
+                && AnnotationGeometry.Distance(a, b) >= 1) updates.Add(arrow with { A = a, B = b });
+        }
+        return document.ApplyBatch(document.Revision, note.DesktopId, updates);
+    }
+
+    private static CanvasAnnotation WithDockedNote(CanvasAnnotation owner, AgentPlugSlotState slot, Guid? noteId)
+    {
+        var plugs = owner.AgentPlugs!;
+        return owner with { AgentPlugs = plugs with
+        {
+            Slots = plugs.Slots!.Value.Replace(slot, slot with { DockedTextCardId = noteId })
+        }};
+    }
 
     public bool ExpandAgentCard(Guid cardId)
     {

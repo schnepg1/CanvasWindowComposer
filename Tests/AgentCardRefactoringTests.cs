@@ -31,18 +31,19 @@ public sealed class AgentCardRefactoringTests
             Assert.True(store.Save());
             Assert.DoesNotContain("AgentPlugs", File.ReadAllText(path));
 
+            var note = AgentPlugDockingDocumentTests.Note(desktop);
             var updated = legacy with
             {
                 InInventory = true,
                 AgentPlugs = new(true,
                 [
-                    new(AgentPlugKind.Context, true, new(140, -45), Guid.NewGuid(), new(-120, 30), 100000),
+                    new(AgentPlugKind.Context, true, new(140, -45), note.Id, new(-120, 30), 100000),
                     new(AgentPlugKind.KnowledgeBrain, false, new(20, 30), SelectedBrainId: "project")
                 ])
             };
-            store.Document.Put(updated);
+            store.Document.ApplyBatch(store.Document.Revision, desktop, [updated, note]);
             Assert.True(store.Save());
-            Assert.Equal(updated, Assert.Single(new AnnotationPersistence(path).Document.Items));
+            Assert.Equal(new[] { updated, note }, new AnnotationPersistence(path).Document.Items);
             Assert.True(store.Save());
 
             var saved = JsonNode.Parse(File.ReadAllText(path))!;
@@ -51,7 +52,7 @@ public sealed class AgentCardRefactoringTests
             File.WriteAllText(path, saved.ToJsonString());
 
             var recovered = new AnnotationPersistence(path);
-            Assert.Equal(updated, Assert.Single(recovered.Document.Items));
+            Assert.Equal(new[] { updated, note }, recovered.Document.Items);
             Assert.Contains("Recovered", recovered.Status);
             Assert.Single(folder.GetFiles("*.corrupt-*"));
         }
@@ -109,18 +110,19 @@ public sealed class AgentCardRefactoringTests
     public void PlugEqualityAndDefensiveCopiesPreserveRevisionAndHistory()
     {
         var role = new AgentPlugSlotState(AgentPlugKind.Role, false, new(1, 2));
-        var rules = new AgentPlugSlotState(AgentPlugKind.Rules, true, new(-1, 2), Guid.NewGuid());
+        var note = AgentPlugDockingDocumentTests.Note(Guid.NewGuid());
+        var rules = new AgentPlugSlotState(AgentPlugKind.Rules, true, new(-1, 2), note.Id);
         AgentPlugSlotState[] buffer = [role, rules];
         var state = new AgentCardPlugsState(true, ImmutableCollectionsMarshal.AsImmutableArray(buffer));
         var equivalent = new AgentCardPlugsState(true, [rules with { }, role with { }]);
-        var before = Card(Guid.NewGuid()) with { AgentPlugs = state };
-        var document = new AnnotationDocument([before]);
+        var before = Card(note.DesktopId) with { AgentPlugs = state };
+        var document = new AnnotationDocument([before, note]);
         var after = before with { AgentPlugs = state with { Expanded = false } };
         document.Put(after);
         buffer[0] = role with { Deployed = true };
 
         Assert.True(document.Undo(before.DesktopId));
-        Assert.Equal(equivalent, Assert.Single(document.Items).AgentPlugs);
+        Assert.Equal(equivalent, document.Items[0].AgentPlugs);
         Assert.Equal(state.GetHashCode(), equivalent.GetHashCode());
         var revision = document.Revision;
         var equivalentCard = before with { AgentPlugs = equivalent };
@@ -130,7 +132,7 @@ public sealed class AgentCardRefactoringTests
         Assert.Equal(revision, document.Revision);
         Assert.False(document.Undo(before.DesktopId));
         Assert.True(document.Undo(before.DesktopId, redo: true));
-        Assert.Equal(after, Assert.Single(document.Items));
+        Assert.Equal(after, document.Items[0]);
     }
 
     [Fact]

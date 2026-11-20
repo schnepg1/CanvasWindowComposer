@@ -357,15 +357,18 @@ internal sealed class AnnotationTextEditor : Window, IDisposable
     }
 
     /// <summary>Project canvas units directly to physical screen pixels, independent of monitor DPI.</summary>
-    internal void SetPlacement(CanvasViewTransform view, System.Drawing.Rectangle workingArea)
+    private CanvasPoint? _visualAnchor;
+
+    internal void SetPlacement(CanvasViewTransform view, System.Drawing.Rectangle workingArea, CanvasPoint? visualAnchor = null)
     {
-        _view = view; _workingArea = workingArea; UpdateProjection();
+        if (_view == view && _workingArea == workingArea && _visualAnchor == visualAnchor) return;
+        _view = view; _workingArea = workingArea; _visualAnchor = visualAnchor; UpdateProjection();
     }
     private void UpdateProjection()
     {
         var dpi = IsVisible ? VisualTreeHelper.GetDpi(this) : new DpiScale(_view.DpiX, _view.DpiY);
         _card.LayoutTransform = new ScaleTransform(_view.Zoom / dpi.DpiScaleX, _view.Zoom / dpi.DpiScaleY);
-        var point = _view.WorldToVirtual(new CanvasPoint(CurrentItem.Bounds.X, CurrentItem.Bounds.Y));
+        var point = _view.WorldToVirtual(_visualAnchor ?? new CanvasPoint(CurrentItem.Bounds.X, CurrentItem.Bounds.Y));
         double cardWidth = CurrentItem.Bounds.Width * _view.Zoom;
         double cardHeight = CurrentItem.Bounds.Height * _view.Zoom;
         var area = _workingArea.IsEmpty

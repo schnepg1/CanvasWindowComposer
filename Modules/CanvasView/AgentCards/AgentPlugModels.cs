@@ -4,6 +4,16 @@ namespace CanvasDesktop.CanvasView;
 
 public enum AgentPlugKind { Role, Context, KnowledgeBrain, Rules }
 
+public static class AgentPlugDocking
+{
+    public static bool AcceptsText(AgentPlugKind kind) =>
+        kind is AgentPlugKind.Role or AgentPlugKind.Context or AgentPlugKind.Rules;
+
+    public static bool IsEligible(CanvasAnnotation item) =>
+        item.Kind == AnnotationKind.Text && item.AgentTaskId.Length == 0
+        && !item.InBackground && !item.InInventory;
+}
+
 public sealed record AgentPlugSlotState(
     AgentPlugKind Kind,
     bool Deployed,

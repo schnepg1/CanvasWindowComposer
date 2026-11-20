@@ -24,7 +24,8 @@ internal sealed partial class OverviewManager
         _selectionTool = new(Selection, SelectionItems, HitSelectionItem, () => _annotationTool?.Mode == AnnotationMode.Select);
         _selectionTool.MoveRequested += MoveSelection;
         _selectionLayer = new(Selection, () => _selectionRenderItems, _selectionTool, () => _proximityCircle,
-            () => CurrentMode == OverviewMode.Zooming && !IsStartupIntroActive && _annotationEditor == null, _connectionTool);
+            () => CurrentMode == OverviewMode.Zooming && !IsStartupIntroActive && _annotationEditor == null,
+            _connectionTool, HiddenByPlugDocking);
         Selection.Changed += () =>
         {
             if (!_isPasting) _annotationPasteOffsetCount = 0;
@@ -74,7 +75,8 @@ internal sealed partial class OverviewManager
         var result = new List<CanvasSelectionItem>();
         static CanvasRect Rect(WorldRect b) => new(b.X,b.Y,b.W,b.H);
         if (_annotationDocument != null)
-            result.AddRange(_annotationDocument.Items.Where(a => a.DesktopId == _annotationDesktop() && !a.InInventory)
+            result.AddRange(_annotationDocument.Items.Where(a => a.DesktopId == _annotationDesktop() && !a.InInventory
+                && !HiddenByPlugDocking(a))
                 .Select(a => new CanvasSelectionItem(new(CanvasItemKind.Annotation,a.Id),a.Bounds,a.Text,Annotation:a,
                     ExcludeFromSpatialGroups: a.AgentTaskId.Length > 0)));
         if (_placeholderWorkspace != null)
@@ -97,7 +99,7 @@ internal sealed partial class OverviewManager
             var currentDesktop = _annotationDesktop();
             var annotItems = _annotationDocument?.Items
                 .Where(a => a.DesktopId == currentDesktop && !a.InInventory && a.Kind != AnnotationKind.Arrow
-                    && !a.InBackground && a.AgentTaskId.Length == 0)
+                    && !a.InBackground && a.AgentTaskId.Length == 0 && !HiddenByPlugDocking(a))
                 .ToList() ?? [];
 
             result.AddRange(zones.Select(z =>
@@ -165,7 +167,7 @@ internal sealed partial class OverviewManager
 
     internal bool TryPromptAgentWithTextCard(CanvasAnnotation textCard, MissionAgentCard targetAgent)
     {
-        if (_annotationDocument == null) return false;
+        if (_annotationDocument == null || HiddenByPlugDocking(textCard)) return false;
         string initialPrompt = textCard.Text.Trim();
         if (string.IsNullOrWhiteSpace(initialPrompt)) return false;
 
@@ -213,16 +215,21 @@ internal sealed partial class OverviewManager
     {
         if (_annotationDocument == null || Selection.Desktop != _annotationDesktop()) return;
         var desktop=_annotationDesktop();
-        if (move.Before.Count == 1 && move.Before[0].Key.Kind == CanvasItemKind.Annotation)
+        var trayDrop = RouteTrayRelease(move);
+        ClearTrayDropIntent();
+        if (trayDrop.Kind is AgentTrayDropKind.Tray or AgentTrayDropKind.Blocked) return;
+        if (trayDrop.Kind != AgentTrayDropKind.PassiveNode
+            && move.Before.Count == 1 && move.Before[0].Key.Kind == CanvasItemKind.Annotation)
         {
             var textCard = _annotationDocument.Items.FirstOrDefault(a => a.Id == move.Before[0].Key.Id
-                && a.DesktopId == desktop && a.Kind == AnnotationKind.Text && a.AgentTaskId.Length == 0);
+                && a.DesktopId == desktop && AgentPlugDocking.IsEligible(a) && !HiddenByPlugDocking(a));
             if (textCard != null && !string.IsNullOrWhiteSpace(textCard.Text))
             {
                 var targetBounds = new CanvasRect(textCard.Bounds.X + move.Dx, textCard.Bounds.Y + move.Dy, textCard.Bounds.Width, textCard.Bounds.Height);
                 var targetCenter = CanvasSelection.Center(targetBounds);
                 var dropPoint = move.DropPoint ?? targetCenter;
-                var targetAgent = MissionCards().LastOrDefault(c =>
+                var targetAgent = trayDrop.Body is { } direct ? MissionCards().FirstOrDefault(c => c.Id == direct)
+                    : MissionCards().LastOrDefault(c =>
                     CanvasSelection.Contains(c.Bounds, dropPoint)
                     || CanvasSelection.Contains(c.Bounds, targetCenter)
                     || CanvasSelection.Intersects(targetBounds, c.Bounds));
@@ -257,7 +264,8 @@ internal sealed partial class OverviewManager
                 .Select(a => a.Translate(move.Dx,move.Dy)).ToList();
             var movedIds = move.Before.Select(i => i.Key.Id).ToHashSet();
             var connectedArrows = _annotationDocument.Items
-                .Where(a => a.DesktopId == desktop && a.Kind == AnnotationKind.Arrow && !moved.Any(m => m.Id == a.Id))
+                .Where(a => a.DesktopId == desktop && a.Kind == AnnotationKind.Arrow
+                    && !HiddenByPlugDocking(a) && !moved.Any(m => m.Id == a.Id))
                 .Where(a => (a.SourceId.HasValue && movedIds.Contains(a.SourceId.Value)) || (a.TargetId.HasValue && movedIds.Contains(a.TargetId.Value)))
                 .ToList();
             foreach (var arrow in connectedArrows)

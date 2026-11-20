@@ -564,6 +564,8 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
                     CancelAgentPlugDrag(pass);
                     RefreshToolPreview();
                 }
+                if (_tools.OwnsSurface(_passes.IndexOf(pass)) && TrayDragSource(_selectionTool?.MovePreview) != null)
+                    CancelInteraction();
                 ClearAgentPlugHover(pass);
                 CloseActiveMenus();
             };
