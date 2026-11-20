@@ -102,6 +102,7 @@ internal sealed partial class OverviewManager
         bool windowDrag = _tools.Kind == CanvasInteractionKind.Window;
         bool windowResize = _tools.Kind == CanvasInteractionKind.WindowResize;
         bool cancelled = CloseWindowPeek();
+        cancelled |= CloseAgentContext();
         cancelled |= EndWindowInteraction();
         cancelled |= CancelWebResourcePlacement();
         cancelled |= CancelAnnotationEdit();
@@ -124,6 +125,7 @@ internal sealed partial class OverviewManager
 
     public void HandleEscape()
     {
+        if (CloseAgentContext()) return;
         if (OwnsAgentPlugDrag)
         {
             CancelAgentPlugDrag();

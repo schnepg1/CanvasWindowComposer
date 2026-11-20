@@ -328,15 +328,19 @@ internal sealed partial class OverviewManager
 
     private bool HasVisibleTrayText(OverviewOverlay pass, CanvasViewTransform view, AgentPlugNodeLayout layout,
         AgentTrayDropZone[] zones, int index)
+        => HasExposedAgentNodeArea(pass, view, zones[index].Tray, zones, index, layout.Eject);
+
+    private bool HasExposedAgentNodeArea(OverviewOverlay pass, CanvasViewTransform view, Rect area,
+        AgentTrayDropZone[] zones, int index, Rect? excluded = null)
     {
-        var tray = zones[index].Tray;
+        if (area.IsEmpty) return false;
         var occluders = new GeometryGroup { FillRule = FillRule.Nonzero };
-        occluders.Children.Add(new RectangleGeometry(layout.Eject));
+        if (excluded is { } rect) occluders.Children.Add(new RectangleGeometry(rect));
         for (int i = index + 1; i < zones.Length; i++)
-            if (zones[i].Node.IntersectsWith(tray))
+            if (zones[i].Node.IntersectsWith(area))
                 occluders.Children.Add(new RectangleGeometry(zones[i].Node));
 
-        foreach (var geometry in _agentCardController.PlugTargetOccluders(view, tray, _gestureClock.TickCount64,
+        foreach (var geometry in _agentCardController.PlugTargetOccluders(view, area, _gestureClock.TickCount64,
             SampleAgentPlugs, VisualAgentCardBounds))
             occluders.Children.Add(geometry);
 
@@ -345,10 +349,11 @@ internal sealed partial class OverviewManager
             var dip = view.LocalToDip(new CanvasRect(cutout.X - view.Monitor.X, cutout.Y - view.Monitor.Y,
                 cutout.Width, cutout.Height));
             var bounds = new Rect(dip.X, dip.Y, dip.Width, dip.Height);
-            if (bounds.IntersectsWith(tray)) occluders.Children.Add(new RectangleGeometry(bounds));
+            if (bounds.IntersectsWith(area)) occluders.Children.Add(new RectangleGeometry(bounds));
         }
 
-        return Geometry.Combine(new RectangleGeometry(tray), occluders, GeometryCombineMode.Exclude, null).GetArea() > 0;
+        return occluders.Children.Count == 0
+            || Geometry.Combine(new RectangleGeometry(area), occluders, GeometryCombineMode.Exclude, null).GetArea() > 0;
     }
 
     private void RefreshDockedTrayEditor()

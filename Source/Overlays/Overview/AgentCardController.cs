@@ -210,6 +210,26 @@ internal sealed class AgentCardController(
         return slot is { Deployed: true } ? (owner, slot) : null;
     }
 
+    internal bool TryCommitFrozenContext(AgentCableKey key, AgentPlugSlotState expectedSlot, AgentContextSnapshot snapshot)
+    {
+        if (key.Kind != AgentPlugKind.Context || getDocument() is not { } document
+            || ActiveTray(key) is not { } target || target.Slot != expectedSlot
+            || target.Owner.DesktopId != snapshot.DesktopId) return false;
+
+        long revision = document.Revision;
+        var plugs = target.Owner.AgentPlugs!;
+        var updatedSlot = target.Slot with
+        {
+            ContextCenter = snapshot.Center.ToCanvasPoint(),
+            ContextRadius = snapshot.Radius,
+            FrozenContext = snapshot
+        };
+        var owner = target.Owner with { AgentPlugs = plugs with { Slots = plugs.Slots!.Value.Replace(target.Slot, updatedSlot) } };
+        AnnotationDocument.Validate([owner]);
+        AnnotationPersistence.SerializeWithinSizeLimit(document.Items.Select(item => item.Id == owner.Id ? owner : item));
+        return document.ApplyBatch(revision, owner.DesktopId, [owner]);
+    }
+
     public bool TryDockTextCard(AgentCableKey tray, CanvasAnnotation expectedTextCard)
     {
         if (getDocument() is not { } document || ActiveTray(tray) is not { } target

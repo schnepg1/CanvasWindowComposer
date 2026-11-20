@@ -28,6 +28,9 @@ internal sealed partial class OverviewManager
     private bool _peekClosing => _peekState == CanvasPeekState.Closing;
 
     private bool HasBlockingModalOrDropdownUi =>
+        _agentContextSession != null || HasOtherBlockingModalOrDropdownUi;
+
+    private bool HasOtherBlockingModalOrDropdownUi =>
         _controlsPopup?.Visible == true
         || _backpack?.Panel.IsOpen == true
         || _temporaryDrawer?.State.IsOpen == true

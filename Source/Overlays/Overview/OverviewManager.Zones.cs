@@ -296,6 +296,7 @@ internal sealed partial class OverviewManager
         UpdateAgentCablePoses(timestamp);
         UpdateTrayDropPreview();
         RefreshDockedTrayEditor();
+        ValidateAgentContext();
         if (_composerWindow is { WaitingForBrowser: true })
         {
             if (_unifiedDock?.IsAlive == true) _unifiedDock.Present(false);
@@ -324,6 +325,9 @@ internal sealed partial class OverviewManager
             }
         }
         OverviewAnnotationSnapshot? frame = null;
+        var contextHover = ContextHoverForFrame();
+        var contextCircles = ContextCirclesForFrame(contextHover);
+        var context = _agentContextSession;
         OverviewOverlay? firstPass = null;
         foreach (var p in _passes)
             if (p.Visible)
@@ -332,11 +336,15 @@ internal sealed partial class OverviewManager
                 frame ??= OverviewAnnotationSnapshot.Create(zones, camera.X, camera.Y, camera.Zoom, p.Screen.Bounds,
                 _zoneTool.Gesture.Kind == ZoneGestureKind.Draw ? _zoneTool.Gesture.Preview : null,
                 _zoneTool.Gesture.Armed || _zoneTool.Gesture.Kind == ZoneGestureKind.Draw, _zoneTool.Gesture.Ghosts, _annotationCards,
-                !IsStartupIntroActive, _startupIntroFrame, p.Screen.Primary, _interactionError ?? _annotationError, reduceMotion: reduceMotion, timestamp: timestamp,
+                !IsStartupIntroActive && context == null, _startupIntroFrame, p.Screen.Primary, _interactionError ?? _annotationError, reduceMotion: reduceMotion, timestamp: timestamp,
                 motionActive: MotionActive, selectedZoneId: _zoneTool.SelectedZoneId)
                 with { BackgroundOccluders = BackgroundOccluders(camera), WindowStats = WindowStats(),
                     VisualAgentCardBounds = _visualAgentCardBounds, AgentCables = _cablePoses,
                     DockedNotes = DockedNotesForFrame(), EditingDockedNote = _dockedTrayEdit?.Note.Id,
+                    AgentContextCircles = contextCircles,
+                    AgentContextDraft = context == null ? null : new(context.Center, context.Radius),
+                    AgentContextMessage = _agentContextError ?? (context?.OriginalSlot.DockedTextCardId != null
+                        ? "The tray note takes precedence over the saved radius." : null),
                     SimplifyWindowCardsDuringMotion = _appConfig.SimplifyWindowCardsDuringMotion,
                     MinimizationStatus = _appConfig.EnableAutomaticMinimization
                     ? "Auto-minimize: on" : "Auto-minimize: off" };
@@ -346,6 +354,8 @@ internal sealed partial class OverviewManager
                     Screen = new(b.X, b.Y, b.Width, b.Height),
                     ShowIntroTitle = p.Screen.Primary,
                     AgentPlugHover = AgentPlugHoverForPass(p),
+                    AgentContextHover = _agentContextHover?.Pass == p ? contextHover : null,
+                    AgentContextPanel = _agentContextOpeningPass == p ? ContextPanel(p, AgentPlugView(p, camera)) : null,
                     AgentTrayHighlight = _trayDropIntent?.Pass == p ? _trayHighlight : null
                 });
                 firstPass ??= p;

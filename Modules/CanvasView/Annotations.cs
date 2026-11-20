@@ -201,6 +201,11 @@ public sealed class AnnotationDocument
                 throw new ArgumentException("Agent card plug coordinates must be finite.");
             if (slot.ContextRadius is { } radius && (!double.IsFinite(radius) || radius <= 0 || radius > 100000))
                 throw new ArgumentException("Agent card plug radius must be positive and at most 100000.");
+            if (slot.FrozenContext is not { } context) continue;
+            if (slot.Kind != AgentPlugKind.Context || slot.ContextCenter != context.Center.ToCanvasPoint()
+                || slot.ContextRadius != context.Radius)
+                throw new ArgumentException("Frozen context must match its Context slot's center and radius.");
+            context.Validate(item.DesktopId);
         }
     }
 

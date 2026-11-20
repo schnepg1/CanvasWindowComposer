@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Linq;
 using System.Windows;
@@ -26,6 +27,11 @@ internal sealed record OverviewAnnotationSnapshot(
     public Guid? EditingDockedNote { get; init; }
     public IReadOnlyDictionary<Guid, CanvasRect> VisualAgentCardBounds { get; init; } = new Dictionary<Guid, CanvasRect>();
     public IReadOnlyList<AgentCablePose> AgentCables { get; init; } = [];
+    public ImmutableArray<AgentContextCircle> AgentContextCircles { get; init; } = [];
+    public (AgentCableKey Key, AgentContextHeader Header)? AgentContextHover { get; init; }
+    public AgentContextCircle? AgentContextDraft { get; init; }
+    public AgentContextPanelLayout? AgentContextPanel { get; init; }
+    public string? AgentContextMessage { get; init; }
 
     public static OverviewAnnotationSnapshot Create(IReadOnlyList<ZoneView> zones,
         double x, double y, double zoom, System.Drawing.Rectangle screen, WorldRect? preview, bool drawing,
@@ -119,10 +125,16 @@ internal sealed class OverviewAnnotationSurface : FrameworkElement
                 || frame.AgentTrayHighlight != null || _drawingLayers.Any(layer => layer.HasAnimatedContent));
 
     internal void AdvanceAnimationFrame(long timestamp, IReadOnlyList<AgentCablePose>? cables = null,
-        AgentCableKey? trayHighlight = null)
+        AgentCableKey? trayHighlight = null, ImmutableArray<AgentContextCircle>? contextCircles = null,
+        (AgentCableKey Key, AgentContextHeader Header)? contextHover = null)
     {
         if (_frame is not { } frame) return;
-        _frame = frame with { Timestamp = timestamp, AgentCables = cables ?? frame.AgentCables, AgentTrayHighlight = trayHighlight };
+        _frame = frame with
+        {
+            Timestamp = timestamp, AgentCables = cables ?? frame.AgentCables, AgentTrayHighlight = trayHighlight,
+            AgentContextCircles = contextCircles ?? frame.AgentContextCircles,
+            AgentContextHover = contextCircles.HasValue ? contextHover : frame.AgentContextHover
+        };
         InvalidateVisual();
     }
 
@@ -162,6 +174,7 @@ internal sealed class OverviewAnnotationSurface : FrameworkElement
         _zones.Draw(dc, context);
         foreach (var layer in _drawingLayers) layer.Draw(dc, context);
         _hud.Draw(dc, context);
+        AgentContextRadiusOverlay.DrawModal(dc, context);
         dc.Pop();
         if (tracing)
             trace.Operation("OverviewWpfDrawUi", started, Stopwatch.GetElapsedTime(started).TotalMilliseconds,

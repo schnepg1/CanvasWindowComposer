@@ -40,6 +40,7 @@ internal sealed class MissionCardLayer(
     {
         var items = cards().ToArray();
         _chrome.PruneTelemetry(items);
+        AgentContextRadiusOverlay.DrawPassive(dc, context);
         var viewport = new Rect(context.Size);
         var visibleCables = context.Frame.AgentCables.Where(pose => AgentCableRenderer.MeetsLod(context.View, pose.CardBounds)
             && AgentCableRenderer.ControlBounds(pose, context.View).IntersectsWith(viewport)).ToArray();
@@ -51,7 +52,8 @@ internal sealed class MissionCardLayer(
             context.Frame.DockedNotes.TryGetValue(pose.Key, out var note);
             AgentPlugNodeRenderer.Draw(dc, context, pose.Key.Kind, node.Anchor, pose.Trim, note,
                 note != null && context.Frame.EditingDockedNote == note.Id,
-                context.Frame.AgentTrayHighlight == pose.Key);
+                context.Frame.AgentTrayHighlight == pose.Key,
+                context.Frame.AgentContextHover is { } hover && hover.Key == pose.Key ? hover.Header : null);
         }
 
         (Rect Anchor, string Label)? tooltip = null;
