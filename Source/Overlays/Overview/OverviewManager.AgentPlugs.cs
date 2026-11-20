@@ -193,7 +193,7 @@ internal sealed partial class OverviewManager
             var track = GetCableTrack(key);
             var preview = track.Sample(key, drag.Source.Bounds, drop.World, 1, showNode: false, animate: true, now);
             // Changed publishes synchronously. The first frame after the return already needs this pose.
-            if (preview.VisibleLength > 0) _cableRetractions[key] = new(preview, preview.Path.Curve.Start, now, 120);
+            if (preview.VisibleLength > 0) _cableRetractions[key] = new(preview, now);
         }
         if (!_agentCardController.TrySetPlugDeployment(drag.Source, null)) _cableRetractions.Remove(key);
     }
@@ -259,7 +259,7 @@ internal sealed partial class OverviewManager
                 {
                     if (animate && !_cableRetractions.ContainsKey(key) && slot is { Deployed: true }
                         && previous.TryGetValue(key, out var last) && last.ShowNode)
-                        _cableRetractions.Add(key, new(last, new(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2), now, 240));
+                        _cableRetractions.Add(key, new(last, now, new(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2)));
                     AddRetraction(key, views, now, next, liveRetractions);
                     continue;
                 }
@@ -406,25 +406,33 @@ internal sealed class AgentCableTrack
     }
 }
 
-internal sealed record AgentCableRetraction(AgentCablePose Initial, CanvasPoint TargetStart, long Started, int Duration)
+internal sealed record AgentCableRetraction(AgentCablePose Initial, long Started, CanvasPoint? PillCenter = null)
 {
+    private const double ReturnDurationMs = 120;
+    private const double PillDurationMs = 240;
+
     public AgentCablePose? Sample(long now)
     {
-        double t = Math.Clamp((now - Started) / (double)Duration, 0, 1);
+        double duration = PillCenter.HasValue ? PillDurationMs : ReturnDurationMs;
+        double t = Math.Clamp((now - Started) / duration, 0, 1);
         if (t >= 1) return null;
         double progress = t * t * (3 - 2 * t);
-        var curve = Initial.Path.Curve;
-        double dx = (TargetStart.X - curve.Start.X) * progress, dy = (TargetStart.Y - curve.Start.Y) * progress;
-        CanvasPoint Shift(CanvasPoint point, double scale) => new(point.X + scale * dx, point.Y + scale * dy);
-        var path = dx == 0 && dy == 0 ? Initial.Path
-            : new AgentCablePath(new(Shift(curve.Start, 1), Shift(curve.Control1, 2.0 / 3), Shift(curve.Control2, 1.0 / 3), curve.End));
         return Initial with
         {
-            Path = path,
+            Path = PillCenter is { } center ? MoveSourceToPill(center, progress) : Initial.Path,
             Trim = Initial.Trim * (1 - progress),
-            SocketCorrection = Initial.SocketCorrection * (1 - progress),
+            SocketCorrection = Initial.SocketCorrection * (PillCenter.HasValue ? 1 - progress : 1),
             Animated = true,
             PulseStart = Initial.PulseStart ?? Started
         };
+    }
+
+    private AgentCablePath MoveSourceToPill(CanvasPoint center, double progress)
+    {
+        if (progress == 0) return Initial.Path;
+        var curve = Initial.Path.Curve;
+        double dx = (center.X - curve.Start.X) * progress, dy = (center.Y - curve.Start.Y) * progress;
+        CanvasPoint Shift(CanvasPoint point, double scale) => new(point.X + scale * dx, point.Y + scale * dy);
+        return new(new(Shift(curve.Start, 1), Shift(curve.Control1, 2.0 / 3), Shift(curve.Control2, 1.0 / 3), curve.End));
     }
 }

@@ -76,7 +76,7 @@ public sealed class AgentCablePresentationTests
         var track = new AgentCableTrack();
         var pose = track.Sample(Key, Bounds, End, 0.8, true, true, 100);
         var pill = new CanvasPoint(194, 128);
-        var closing = new AgentCableRetraction(pose, pill, 100, 240);
+        var closing = new AgentCableRetraction(pose, 100, pill);
         Assert.Same(pose.Path, closing.Sample(100)!.Path);
         var mid = closing.Sample(220)!;
         Assert.Equal(0.4, mid.Trim);
@@ -87,8 +87,15 @@ public sealed class AgentCablePresentationTests
         Assert.NotNull(closing.Sample(339));
         Assert.Null(closing.Sample(340));
 
-        var preview = pose with { ShowNode = false };
-        var returned = new AgentCableRetraction(preview, pose.Path.Curve.Start, 100, 120);
+        var preview = track.Sample(Key, Bounds, End, 1, false, true, 100);
+        var returned = new AgentCableRetraction(preview, 100);
+        var halfway = returned.Sample(160)!;
+        var view = new CanvasViewTransform(0, 0, 1, new(0, 0, 700, 600), 1.5, 1.5);
+        var card = AgentCardLayout.FromDip(view.WorldToDip(Bounds));
+        var socket = AgentCardLayout.PlugSockets[(int)Key.Kind];
+        Assert.Equal(card.SocketCenter(socket, 1), AgentCableRenderer.ProjectDistance(halfway, view, 0));
+        Assert.Equal(preview.VisibleLength / 2, halfway.VisibleLength);
+        Assert.Same(preview.Path, halfway.Path);
         Assert.False(returned.Sample(219)!.ShowNode);
         Assert.Null(returned.Sample(220));
     }

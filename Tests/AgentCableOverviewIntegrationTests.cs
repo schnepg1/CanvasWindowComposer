@@ -14,6 +14,7 @@ namespace CanvasDesktop.Tests;
 public sealed class AgentCableOverviewIntegrationTests
 {
     private const BindingFlags PrivateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+    private const uint LeftButtonDown = 0x201, LeftButtonUp = 0x202, MouseMove = 0x200;
 
     [Fact]
     [Trait("Category", "NativeRendering")]
@@ -75,9 +76,9 @@ public sealed class AgentCableOverviewIntegrationTests
                     var controller = Field<CanvasToolController>(overview, "_tools");
                     var tool = Field<AgentPlugCanvasTool>(overview, "_agentPlugTool");
 
-                    void Down(MouseEventArgs e) => RaiseMouse(pass, "OnMouseDown", e);
-                    void Move(MouseEventArgs e) => RaiseMouse(pass, "OnMouseMove", e);
-                    void Up(MouseEventArgs e) => RaiseMouse(pass, "OnMouseUp", e);
+                    void Down(MouseEventArgs e) => SendPrimaryMouse(pass, LeftButtonDown, e);
+                    void Move(MouseEventArgs e) => SendPrimaryMouse(pass, MouseMove, e);
+                    void Up(MouseEventArgs e) => SendPrimaryMouse(pass, LeftButtonUp, e);
                     void CheckDrag()
                     {
                         Assert.True(pass.Capture);
@@ -89,6 +90,12 @@ public sealed class AgentCableOverviewIntegrationTests
                     var target = At(new(-300, 240));
                     Down(press);
                     CheckDrag();
+                    var seam = At(new(0, target.Y));
+                    Assert.Equal(second.Screen.Bounds.Right, pass.OriginX);
+                    Move(seam);
+                    CheckDrag();
+                    Assert.Equal(view.LocalToWorld(new(seam.X, seam.Y)), Cable().Path.Curve.End);
+                    Assert.Equal(revision, document.Revision);
                     Move(target);
                     var preview = Cable();
                     Assert.False(preview.ShowNode);
@@ -98,7 +105,6 @@ public sealed class AgentCableOverviewIntegrationTests
                     PInvoke.SendMessage((HWND)pass.Handle, 0x205, default, default); // WM_RBUTTONUP
                     CheckDrag();
                     pass.OnWheel!(pass, target.X, target.Y, -120, false, false, false);
-                    RaiseMouse(second, "OnMouseUp", target);
                     CheckDrag();
                     Up(target);
                     Assert.False(pass.Capture);
@@ -109,6 +115,17 @@ public sealed class AgentCableOverviewIntegrationTests
                     Assert.True(Cable().ShowNode);
                     Assert.Equal(new(Cable().Path.Curve.End.X - card.Bounds.X, Cable().Path.Curve.End.Y - card.Bounds.Y), offset);
                     Assert.Equal(preview.Path.Curve.End, Cable().Path.Curve.End);
+
+                    var outside = At(new(0, passes.Min(p => p.Screen.Bounds.Top) - pass.OriginY - 24));
+                    Assert.DoesNotContain(passes, p => p.Screen.Bounds.Contains(pass.OriginX + outside.X, pass.OriginY + outside.Y));
+                    Down(press);
+                    Move(outside);
+                    CheckDrag();
+                    Up(outside);
+                    Assert.False(pass.Capture);
+                    Assert.False(controller.Active);
+                    Assert.Equal(revision + 1, document.Revision);
+                    Assert.Equal(offset, Slot().RelativeOffset);
 
                     // A captured release can hit a different socket at the destination DPI.
                     Down(press);
@@ -121,10 +138,10 @@ public sealed class AgentCableOverviewIntegrationTests
                     Assert.Equal(revision + 1, document.Revision);
                     Assert.Equal(offset, Slot().RelativeOffset);
 
-                    // Native capture also delivers releases inside a taskbar preview cutout.
-                    pass.SetTaskbarPreviews([new(pass.OriginX + 95, pass.OriginY + 80, 100, 65)]);
+                    // The seam belongs to the primary pass. Its preview cutout must reject that exact pixel.
+                    pass.SetTaskbarPreviews([new(pass.OriginX, pass.OriginY + 80, 145, 65)]);
                     pass.SetTaskbarVisible(true);
-                    var clippedRelease = At(new(120, 110));
+                    var clippedRelease = At(new(0, 110));
                     Assert.True(pass.IsOutsideTaskbarRegion(pass.OriginX + clippedRelease.X, pass.OriginY + clippedRelease.Y));
                     Down(press);
                     Move(clippedRelease);
@@ -208,7 +225,12 @@ public sealed class AgentCableOverviewIntegrationTests
                     Assert.False(Slot().Deployed);
                     Assert.Equal(offset, Slot().RelativeOffset);
                     Assert.False(Cable().ShowNode);
-                    clock.Advance(120);
+                    clock.Advance(60);
+                    Tick(overview);
+                    var returning = Cable();
+                    Assert.Equal(atReturn.VisibleLength / 2, returning.VisibleLength);
+                    Assert.Equal(movedContact, AgentCableRenderer.ProjectDistance(returning, view, 0));
+                    clock.Advance(60);
                     Tick(overview);
                     Assert.Empty(Frame(pass).AgentCables);
                     var timer = Field<DispatcherTimer>(overview, "_annotationAnimationTimer");
@@ -272,8 +294,8 @@ public sealed class AgentCableOverviewIntegrationTests
                 var end = At(new(start.X + 70, start.Y + 35));
                 CanvasRect Preview()
                 {
-                    RaiseMouse(pass, "OnMouseDown", start);
-                    RaiseMouse(pass, "OnMouseMove", end);
+                    SendPrimaryMouse(pass, LeftButtonDown, start);
+                    SendPrimaryMouse(pass, MouseMove, end);
                     var frame = Frame(pass);
                     var missionCards = document.Items.Where(item => item.DesktopId == mission.DesktopId && !item.InInventory
                         && item.IsAgentCard() && item.AgentTaskId == mission.AgentTaskId).Select(item => item.Id);
@@ -293,7 +315,7 @@ public sealed class AgentCableOverviewIntegrationTests
                 Assert.Equal(AgentCardLayout.SocketWorldAnchor(card.Bounds, AgentPlugKind.Context), Assert.Single(Frame(pass).AgentCables).Path.Curve.Start);
 
                 Assert.Equal(expected, Preview());
-                RaiseMouse(pass, "OnMouseUp", end);
+                SendPrimaryMouse(pass, LeftButtonUp, end);
                 var saved = document.Items.Single(item => item.Id == card.Id);
                 Assert.Equal(expected, saved.Bounds);
                 Assert.Equal(offset, Assert.Single(saved.AgentPlugs!.Slots!.Value).RelativeOffset);
@@ -323,8 +345,13 @@ public sealed class AgentCableOverviewIntegrationTests
     private static void Tick(OverviewManager overview) =>
         typeof(OverviewManager).GetMethod("TickAnnotationAnimation", PrivateInstance)!.Invoke(overview, null);
 
-    private static void RaiseMouse(OverviewOverlay pass, string name, MouseEventArgs e) =>
-        typeof(Control).GetMethod(name, PrivateInstance)!.Invoke(pass, [e]);
+    private static void SendPrimaryMouse(OverviewOverlay pass, uint message, MouseEventArgs e)
+    {
+        // Win32 truncates and sign-extends each coordinate independently, including captured negative positions.
+        uint packed = unchecked((ushort)checked((short)e.X)) | ((uint)unchecked((ushort)checked((short)e.Y)) << 16);
+        nuint buttons = message == LeftButtonUp ? 0u : 1u; // MK_LBUTTON
+        PInvoke.SendMessage((HWND)pass.Handle, message, (WPARAM)buttons, (LPARAM)(nint)packed);
+    }
 
     private static Screen ScreenWithBounds(Screen original, Rectangle bounds)
     {
