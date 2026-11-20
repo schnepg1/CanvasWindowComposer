@@ -130,6 +130,7 @@ internal sealed partial class OverviewManager
     }
     private void OnAnnotationsChanged()
     {
+        ValidateAgentPlugDrag();
         SyncAgentPlugTargets(ReduceOverviewMotion, _gestureClock.TickCount64, retarget: true);
         ObserveTourNotes();
         _annotationStore?.Save();

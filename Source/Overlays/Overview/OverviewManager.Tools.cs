@@ -57,6 +57,12 @@ internal sealed partial class OverviewManager
     private IReadOnlyList<WorldRect> ZoneMoveMembers(Guid id)
         => _zones?.MoveMembers(id) ?? Array.Empty<WorldRect>();
 
+    private static IEnumerable<CanvasSelectionItem> SelectionZoneMembers(Guid id, IReadOnlyList<CanvasSelectionItem> all)
+    {
+        var group = CanvasSelection.Expand([new(CanvasItemKind.Project, id)], all);
+        return all.Where(item => group.Contains(item.Key));
+    }
+
     private void OnZoneToolCompleted(ZoneGestureResult result)
     {
         ApplyPointerCapture();
@@ -65,9 +71,7 @@ internal sealed partial class OverviewManager
         {
             if (_annotationDocument != null && _placeholderWorkspace != null)
             {
-                var all = SelectionItems();
-                var group = CanvasSelection.Expand([new(CanvasItemKind.Project, result.ZoneId)], all);
-                MoveSelection(new(all.Where(i => group.Contains(i.Key)).ToArray(), result.Dx, result.Dy));
+                MoveSelection(new(SelectionZoneMembers(result.ZoneId, SelectionItems()).ToArray(), result.Dx, result.Dy));
             }
             else ZoneMoveRequested?.Invoke(result.ZoneId, result.Dx, result.Dy);
         }
@@ -119,6 +123,12 @@ internal sealed partial class OverviewManager
 
     public void HandleEscape()
     {
+        if (OwnsAgentPlugDrag)
+        {
+            CancelAgentPlugDrag();
+            RefreshToolPreview();
+            return;
+        }
         if (TryOpenDesktopHandoffRecovery()) return;
         if (BackgroundEditorVisible) return;
         if (_disposed || TrySkipStartupIntro() || CurrentMode != OverviewMode.Zooming || PeekWorking) return;

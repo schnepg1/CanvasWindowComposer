@@ -19,6 +19,7 @@ internal sealed class OverviewOverlay : Form
     public int OriginY { get { return Screen.Bounds.Y; } }
     internal int MonitorDpi => _monitorDpi ?? DeviceDpi;
     internal event Action? MonitorDpiChanged;
+    internal Func<bool>? IgnoreSecondaryPointerButtons;
 
     public GridRenderer? Grid { get; private set; }
     private OverviewAnnotationWindow? _annotations;
@@ -293,6 +294,13 @@ internal sealed class OverviewOverlay : Form
 
     protected override void WndProc(ref Message m)
     {
+        // WinForms releases native capture after any mouse-up, including a secondary button.
+        if (m.Msg is (>= 0x204 and <= 0x209) or (>= 0x20B and <= 0x20D)
+            && IgnoreSecondaryPointerButtons?.Invoke() == true)
+        {
+            m.Result = IntPtr.Zero;
+            return;
+        }
         if (m.Msg == CanvasZOrder.WM_WINDOWPOSCHANGING)
             CanvasZOrder.ClampWindowPosChanging(Handle, m.LParam, _showTaskbar);
         if (WindowInteractionActive && m.Msg == 0x21) // WM_MOUSEACTIVATE

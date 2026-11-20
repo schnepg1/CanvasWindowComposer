@@ -262,13 +262,38 @@ internal sealed partial class OverviewManager
 
     private IReadOnlyList<PlaceholderAnnotation> _annotationCards = Array.Empty<PlaceholderAnnotation>();
 
+    private IReadOnlyDictionary<Guid, CanvasRect> CurrentAgentCardPreviewBounds()
+    {
+        var moved = new Dictionary<Guid, CanvasRect>();
+        if (_selectionTool is { } selection && selection.Offset != default)
+            AddCards(selection.Ghosts, selection.Offset);
+        var gesture = _zoneTool.Gesture;
+        if (gesture.Kind == ZoneGestureKind.Move && gesture.MovingId is { } zone && gesture.Preview != null)
+            AddCards(SelectionZoneMembers(zone, SelectionItems()), new(gesture.Dx, gesture.Dy));
+        return moved;
+
+        void AddCards(IEnumerable<CanvasSelectionItem> members, CanvasPoint offset)
+        {
+            var cardIds = MissionCards().Select(card => card.Id).ToHashSet();
+            foreach (var item in members)
+            {
+                if (item.Key.Kind != CanvasItemKind.Annotation || !cardIds.Contains(item.Key.Id)) continue;
+                var bounds = item.Bounds;
+                moved[item.Key.Id] = bounds with { X = bounds.X + offset.X, Y = bounds.Y + offset.Y };
+            }
+        }
+    }
+
     private void RefreshToolPreview()
     {
         if (_disposed || CurrentMode == OverviewMode.Hidden) return;
         bool reduceMotion = ReduceOverviewMotion;
         long timestamp = _gestureClock.TickCount64;
+        ValidateAgentPlugDrag();
+        _visualAgentCardBounds = CurrentAgentCardPreviewBounds();
         SyncAgentPlugTargets(reduceMotion, timestamp);
         AdvanceAgentPlugTransitions(timestamp);
+        UpdateAgentCablePoses(timestamp);
         if (_composerWindow is { WaitingForBrowser: true })
         {
             if (_unifiedDock?.IsAlive == true) _unifiedDock.Present(false);
@@ -308,6 +333,7 @@ internal sealed partial class OverviewManager
                 !IsStartupIntroActive, _startupIntroFrame, p.Screen.Primary, _interactionError ?? _annotationError, reduceMotion: reduceMotion, timestamp: timestamp,
                 motionActive: MotionActive, selectedZoneId: _zoneTool.SelectedZoneId)
                 with { BackgroundOccluders = BackgroundOccluders(camera), WindowStats = WindowStats(),
+                    VisualAgentCardBounds = _visualAgentCardBounds, AgentCables = _cablePoses,
                     SimplifyWindowCardsDuringMotion = _appConfig.SimplifyWindowCardsDuringMotion,
                     MinimizationStatus = _appConfig.EnableAutomaticMinimization
                     ? "Auto-minimize: on" : "Auto-minimize: off" };

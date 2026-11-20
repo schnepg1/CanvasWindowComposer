@@ -33,6 +33,13 @@ public sealed class AgentPlugAnimationState(bool expanded = false)
 
     public bool IsAnimating(long now) => _end is { } end && now < end;
 
+    public bool IsSocketAnimating(AgentPlugKind kind, long now)
+    {
+        var socket = _sockets[(int)kind];
+        return IsAnimating(now) && socket.From != (_expanded ? 1 : 0)
+            && now < socket.Start + SegmentDuration;
+    }
+
     public void Retarget(bool expanded, long now, bool animate)
     {
         if (!animate)

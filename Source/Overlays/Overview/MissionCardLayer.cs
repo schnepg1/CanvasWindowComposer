@@ -41,10 +41,23 @@ internal sealed class MissionCardLayer(
         var items = cards().ToArray();
         _chrome.PruneTelemetry(items);
         var viewport = new Rect(context.Size);
+        var visibleCables = context.Frame.AgentCables.Where(pose => AgentCableRenderer.MeetsLod(context.View, pose.CardBounds)
+            && AgentCableRenderer.ControlBounds(pose, context.View).IntersectsWith(viewport)).ToArray();
+        foreach (var pose in visibleCables)
+            AgentCableRenderer.Draw(dc, context, pose);
+        foreach (var pose in visibleCables)
+        {
+            if (!pose.ShowNode) continue;
+            var anchor = AgentCableRenderer.VisibleEnd(pose, context.View);
+            if (AgentPlugNodeRenderer.Bounds(anchor).IntersectsWith(viewport))
+                AgentPlugNodeRenderer.Draw(dc, context, pose.Key.Kind, anchor, pose.Trim);
+        }
+
         (Rect Anchor, string Label)? tooltip = null;
         foreach (var card in items)
         {
-            var bounds = context.View.WorldToDip(card.Bounds);
+            var world = context.Frame.VisualAgentCardBounds.TryGetValue(card.Id, out var moved) ? moved : card.Bounds;
+            var bounds = context.View.WorldToDip(world);
             if (!AgentCardLayout.IsVisible(bounds)) continue;
 
             var layout = AgentCardLayout.FromDip(bounds);

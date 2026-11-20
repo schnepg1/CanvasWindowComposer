@@ -9,6 +9,7 @@ internal sealed partial class OverviewManager
 {
     private void HandleMouseDown(OverviewOverlay pass, MouseEventArgs e)
     {
+        if (OwnsAgentPlugDrag) return;
         bool allowPlugToggle = e.Button == MouseButtons.Left && CanUseAgentPlugChrome;
         ClearAgentPlugHover();
         if (DesktopHandoffPending) { StopDesktopPanWithClick(pass, e); return; }
@@ -70,6 +71,13 @@ internal sealed partial class OverviewManager
             BeginPan();
             return;
         }
+        if (e.Clicks <= 1 && !_tools.Active && _tools.TryBeginTool(pointer, _agentPlugTool))
+        {
+            ApplyPointerCapture();
+            RefreshToolPreview();
+            return;
+        }
+        if (e.Button == MouseButtons.Left && HitAgentPlugChrome(pointer, _gestureClock.TickCount64) is { IsGear: false }) return;
         if (TryInspectMission(pointer, e.Clicks, allowPlugToggle)) return;
         if (_tools.TryBeginTool(pointer)) { ApplyPointerCapture(); RefreshToolPreview(); return; }
         if (e.Button == MouseButtons.Left)
@@ -126,6 +134,13 @@ internal sealed partial class OverviewManager
     private void HandleMouseMove(OverviewOverlay pass, MouseEventArgs e)
     {
         var pointer = Pointer(pass, e);
+        if (OwnsAgentPlugDrag)
+        {
+            ValidateAgentPlugDrag();
+            if (_tools.MoveTool(pointer) && _tools.OwnsSurface(pointer.SurfaceId)) pass.Cursor = Cursors.SizeAll;
+            RefreshToolPreview();
+            return;
+        }
         bool plugHit = ObserveAgentPlugHover(pass, pointer);
         if (DesktopHandoffPending) return;
         if (PeekWorking && RoutePeekMouse(new(new(e.X + pass.OriginX, e.Y + pass.OriginY), MouseButtons.None, false, false,
@@ -249,6 +264,12 @@ internal sealed partial class OverviewManager
 
     private void HandleMouseUp(OverviewOverlay pass, MouseEventArgs e)
     {
+        if (OwnsAgentPlugDrag)
+        {
+            try { _tools.CompleteTool(Pointer(pass, e)); }
+            finally { ApplyPointerCapture(); RefreshToolPreview(); }
+            return;
+        }
         if (DesktopHandoffPending) { CompleteDesktopStoppingClick(pass, e); return; }
         if (PeekWorking && RoutePeekMouse(new(new(e.X + pass.OriginX, e.Y + pass.OriginY), e.Button, false, true,
             Modifiers: InteractionKeys))) return;
@@ -302,6 +323,7 @@ internal sealed partial class OverviewManager
 
     private void HandleMouseWheel(OverviewOverlay pass, int x, int y, int delta, bool horizontal, bool control, bool shift, bool isTouchpad = false)
     {
+        if (OwnsAgentPlugDrag) return;
         ClearAgentPlugHover();
         if (DesktopHandoffPending) return;
         if (PeekWorking && RoutePeekMouse(new(new(x + pass.OriginX, y + pass.OriginY), MouseButtons.None, false, false,
@@ -328,6 +350,7 @@ internal sealed partial class OverviewManager
 
     private void HandleGestureZoom(OverviewOverlay pass, int x, int y, double notches)
     {
+        if (OwnsAgentPlugDrag) return;
         ClearAgentPlugHover();
         if (DesktopHandoffPending) return;
         if (PeekWorking) CloseWindowPeek();
@@ -386,10 +409,11 @@ internal sealed partial class OverviewManager
 
     private void HandleDoubleClick(OverviewOverlay pass, MouseEventArgs e)
     {
+        if (OwnsAgentPlugDrag) return;
         if (DesktopHandoffPending) return;
         if (PlacingWebResource) return;
-        bool gearHit = e.Button == MouseButtons.Left
-            && HitAgentPlugChrome(Pointer(pass, e), _gestureClock.TickCount64) is { IsGear: true };
+        bool plugHit = e.Button == MouseButtons.Left
+            && HitAgentPlugChrome(Pointer(pass, e), _gestureClock.TickCount64) != null;
         CancelSmoothZoom();
         _visualFrames.RequestAndFlush();
         if (CloseActiveMenus()) return;
@@ -416,7 +440,7 @@ internal sealed partial class OverviewManager
             return;
         }
         if (_composerWindow != null || ((_dispatchInteractionKeys ?? Control.ModifierKeys) & Keys.Control) != 0) return;
-        if (gearHit) return;
+        if (plugHit) return;
         if (e.Button == MouseButtons.Left && HitMissionCard(Pointer(pass, e)) is { } missionCard)
         {
             ExpandAndFlyToAgentCard(missionCard);

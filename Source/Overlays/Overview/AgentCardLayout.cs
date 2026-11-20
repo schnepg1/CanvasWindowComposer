@@ -32,6 +32,12 @@ internal readonly record struct AgentCardLayout(Rect Card)
         Card.Left + Card.Width * (1 + socket.Normal.X) / 2,
         Card.Top + Card.Height * (1 + socket.Normal.Y) / 2);
 
+    public static CanvasPoint SocketWorldAnchor(CanvasRect card, AgentPlugKind kind)
+    {
+        var normal = PlugSockets[(int)kind].Normal;
+        return new(card.X + card.Width * (1 + normal.X) / 2, card.Y + card.Height * (1 + normal.Y) / 2);
+    }
+
     public Point SocketCenter(AgentPlugSocket socket, double progress) =>
         SocketAnchor(socket) + socket.Normal * (SocketTravel * progress);
 

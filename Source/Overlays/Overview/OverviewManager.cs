@@ -358,6 +358,7 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
         _visualFrames = new OverviewFrameScheduler(ScheduleVisualFrame, DrawVisualFrame);
         _agentCardController = new(() => _annotationDocument, () => _annotationDesktop(), () => CurrentMode,
             () => IsStartupIntroActive, GetPlacementObstacles, GetContainerZoneForCard, () => HerdrSessions);
+        _agentPlugTool = new(ProbeAgentPlugDrag, ClassifyAgentPlugDrop, CommitAgentPlugDrop);
         _zoneTool = new ZoneCanvasTool(() => _zones != null,
             () => _zones?.Items ?? Array.Empty<ZoneView>(), ZoneMoveMembers);
         _zoneTool.Completed += OnZoneToolCompleted;
@@ -558,6 +559,11 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
             pass.OnSettingsRequested = (owner, zoomOnly) => ShowSettings(zoomOnly, owner);
             pass.Deactivate += (_, _) =>
             {
+                if (OwnsAgentPlugDrag && _tools.OwnsSurface(_passes.IndexOf(pass)))
+                {
+                    CancelAgentPlugDrag(pass);
+                    RefreshToolPreview();
+                }
                 ClearAgentPlugHover(pass);
                 CloseActiveMenus();
             };
@@ -581,6 +587,7 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
                 }
             };
             pass.OnMouseButtonUp = HandleMouseUp;
+            pass.IgnoreSecondaryPointerButtons = () => OwnsAgentPlugDrag;
 
             pass.OnWheel = HandleMouseWheel;
             pass.OnGestureZoom = HandleGestureZoom;
