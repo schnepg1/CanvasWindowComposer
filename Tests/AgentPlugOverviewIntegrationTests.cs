@@ -160,7 +160,7 @@ public sealed class AgentPlugOverviewIntegrationTests
                 }
 
                 pass.OnMouseButtonDown!(pass, EventAt(role.X, role.Y, MouseButtons.Left, 1));
-                Assert.True(pass.Capture); // No plug gesture owns the input. Canvas pan took the empty point.
+                Assert.True(pass.Capture); // A settled socket owns the press even when it ends as a click.
                 pass.OnMouseButtonUp!(pass, EventAt(role.X, role.Y, MouseButtons.Left, 1));
                 Assert.Equal(rev + 1, document.Revision);
                 pass.OnMouseButtonDown!(pass, avatarEvent);

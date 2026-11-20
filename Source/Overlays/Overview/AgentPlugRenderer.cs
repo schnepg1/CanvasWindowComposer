@@ -95,7 +95,7 @@ internal static class AgentPlugRenderer
         });
     }
 
-    private static T Freeze<T>(T resource) where T : Freezable
+    internal static T Freeze<T>(T resource) where T : Freezable
     {
         resource.Freeze();
         return resource;

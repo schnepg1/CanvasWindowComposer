@@ -20,6 +20,9 @@ internal sealed class OverviewTaskbarRegion
         return new(area.X - bounds.X, area.Y - bounds.Y, area.Width, area.Height);
     }
 
+    public bool ContainsLocalPoint(int x, int y) => _region is not { } clip
+        || (clip.Contains(x, y) && !_previews.Any(hole => hole.Contains(x, y)));
+
     public void Apply(IntPtr window, Rectangle bounds, Rectangle workingArea, bool visible,
         IReadOnlyList<Rectangle>? previews = null)
     {

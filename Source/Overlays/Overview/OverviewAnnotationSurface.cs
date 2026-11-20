@@ -20,6 +20,8 @@ internal sealed record OverviewAnnotationSnapshot(
     public string MinimizationStatus { get; init; } = "Auto-minimize: off";
     public bool SimplifyWindowCardsDuringMotion { get; init; }
     public AgentPlugChromeHit? AgentPlugHover { get; init; }
+    public IReadOnlyDictionary<Guid, CanvasRect> VisualAgentCardBounds { get; init; } = new Dictionary<Guid, CanvasRect>();
+    public IReadOnlyList<AgentCablePose> AgentCables { get; init; } = [];
 
     public static OverviewAnnotationSnapshot Create(IReadOnlyList<ZoneView> zones,
         double x, double y, double zoom, System.Drawing.Rectangle screen, WorldRect? preview, bool drawing,
@@ -112,10 +114,10 @@ internal sealed class OverviewAnnotationSurface : FrameworkElement
             && (frame.Placeholders.Any(p => (p.IsActiveWindow || p.IsMinimizedWindow) && p.Opacity >= 0.99)
                 || _drawingLayers.Any(layer => layer.HasAnimatedContent));
 
-    internal void AdvanceAnimationFrame(long timestamp)
+    internal void AdvanceAnimationFrame(long timestamp, IReadOnlyList<AgentCablePose>? cables = null)
     {
         if (_frame is not { } frame) return;
-        _frame = frame with { Timestamp = timestamp };
+        _frame = frame with { Timestamp = timestamp, AgentCables = cables ?? frame.AgentCables };
         InvalidateVisual();
     }
 

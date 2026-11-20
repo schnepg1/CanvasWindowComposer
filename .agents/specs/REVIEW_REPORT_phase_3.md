@@ -1,0 +1,56 @@
+# Phase 3 Code Review
+
+| Field | Result |
+| --- | --- |
+| Task | Agent Card cables and drag-to-spawn satellites |
+| Branch | `agent/phase3-cables-physics` |
+| Base | `agent_card_plugs_refactoring` at `ffbe3f2` |
+| Reviewed commits | `172b969`, `3007561` and `56bc12fa2f5ce5ac8142e936266ebae8a9815b64` |
+| Review iteration | 2, final disposition after Architect acceptance |
+| Verdict | **`APPROVED`** |
+
+Iteration 2 resolves the return-animation and native-coverage findings. The Architect granted Phase 3 merge clearance for `56bc12f` and accepted the five exact native failure signatures reproduced on `ffbe3f2`. The focused and non-native suites passed, and the final native run meets the amended §3.4 criteria. The formal approval and plan amendment are recorded in the target worktree, `agent_card_plugs_refactoring`. [Phase 3 Architect clearance](../../../agent_card_plugs_refactoring/.agents/specs/ARCHITECT_REVIEW_phase_3.md#implementation-and-merge-clearance) · [Phase 3 baseline exception in §3.4](../../../agent_card_plugs_refactoring/.agents/specs/ARCHITECTURE_PLAN_agent_card_plugs.md#phase-3-mergefreigabe-und-native-baseline-ausnahme)
+
+## Findings
+
+| Severity | Location | Iteration 2 disposition | Status |
+| --- | --- | --- | --- |
+| **Blocker, resolved** | [Branch native TRX](../../TestResults/run-20261120-142236-48716/native/ESCEHA_DESKTOP-MROPOJ2_2026-11-20_14_23_24_net10.0.trx) · [Baseline native TRX](../../TestResults/baseline-ffbe3f2-20261120-141857/native/ESCEHA_DESKTOP-MROPOJ2_2026-11-20_14_19_38_net10.0.trx) | All five additional cases from Iteration 1 passed on the branch and baseline reruns. Each of the five remaining failures matches `ffbe3f2` by test case, exact message and first test-source frame. The Architect accepted those five signatures for Phase 3. [Phase 3 exception](../../../agent_card_plugs_refactoring/.agents/specs/ARCHITECTURE_PLAN_agent_card_plugs.md#phase-3-mergefreigabe-und-native-baseline-ausnahme) | Complete. |
+| **Major, resolved** | [Retraction sampler](../../Source/Overlays/Overview/OverviewManager.AgentPlugs.cs#L409) · [Presentation regression](../../Tests/AgentCablePresentationTests.cs#L89) · [Native regression](../../Tests/AgentCableOverviewIntegrationTests.cs#L228) | The 120 ms return keeps the path and socket correction while easing trim to zero. The 240 ms pill transition still moves the source toward the pill center and fades the correction. Both tests check that at 60 ms the return has half its original visible length and starts at the visible socket center. | Complete. |
+| **Major, resolved** | [Native gesture assertions](../../Tests/AgentCableOverviewIntegrationTests.cs#L78) · [WinForms message helper](../../Tests/AgentCableOverviewIntegrationTests.cs#L348) | The tests send primary down, move and up through the WinForms HWND with independently packed signed coordinates. The mixed-DPI case crosses the seam and checks a single document revision, rejection outside all passes, rejection at the primary pass's clipped seam pixel, and capture cleanup. The mission-frame test also uses the HWND route. | Complete for the specified deterministic monitor setup. |
+
+## Section 7 checklist
+
+| Step | Review result | Evidence |
+| --- | --- | --- |
+| 1. Physics and curve sampling | **Meets the contract.** | The solver uses the specified catenary approximation and semi-implicit 1/120 s steps, with an eight-step catch-up cap, displacement and velocity caps, and four-step settling. The Bézier retains both endpoints and its simulated midpoint. The 32-segment cumulative world lengths support trim and pulses. Managed tests cover rest shapes, coincident anchors, both moving endpoints, repeated timestamps and settling. [Solver](../../Modules/CanvasView/AgentCards/AgentCablePhysics.cs#L54) · [Physics tests](../../Tests/AgentCablePhysicsTests.cs#L7) |
+| 2. Deployment and tool | **Meets the contract.** | The tool measures the 4-DIP threshold at initiating DPI. The controller keeps one surface/button owner and clears it before the commit callback. Destination-pass classification uses half-open monitor bounds, taskbar cutouts and topmost card geometry. Source revalidation precedes one document update. Managed tests cover relocation, no-ops, invalid anchors, stale and independent edits, field preservation, history and version-1 round-trip. The new HWND-driven coverage exercises destination classification and release cleanup. [Tool](../../Modules/CanvasView/AgentCards/AgentPlugCanvasTool.cs#L14) · [Drop classification](../../Source/Overlays/Overview/OverviewManager.AgentPlugs.cs#L153) · [Document update](../../Source/Overlays/Overview/AgentCardController.cs#L139) · [Tool tests](../../Tests/AgentCableAndToolTests.cs#L7) |
+| 3. Cable and satellite painters | **Meets the contract.** | The rounded 10/7/5/2.5-DIP layers use the specified shadow offset, `#161821` sheath, socket glow and core. Travel pulses use world arc length and a common phase. The four passive 228×84-DIP plaques share their port with the trimmed endpoint. STA tests cover the endpoints at two DPI scales, render order, palette, pulse direction, passivity and offscreen-card culling. [Cable painter](../../Source/Overlays/Overview/AgentCableRenderer.cs#L18) · [Node painter](../../Source/Overlays/Overview/AgentPlugNodeRenderer.cs#L10) · [Layer order](../../Source/Overlays/Overview/MissionCardLayer.cs#L43) · [STA tests](../../Tests/AgentCableRenderingTests.cs#L9) |
+| 4. Pointer routing, follow and retraction | **Meets the contract.** | Selection and mission previews publish shared card bounds. Gear trim uses socket progress, pill retraction retains the last visible node pose, and the return cable stays attached to the open socket. The dispatcher stamps the final shared pose before evaluating timer demand. Tests cover reduced motion, follow, Undo, finite pulses and idle timer shutdown. [Shared preview](../../Source/Overlays/Overview/OverviewManager.Zones.cs#L265) · [Mission membership](../../Source/Overlays/Overview/OverviewManager.Tools.cs#L60) · [Frame clock](../../Source/Overlays/Overview/OverviewManager.Frames.cs#L34) · [Presentation tests](../../Tests/AgentCablePresentationTests.cs#L5) |
+| 5. Native integration and Release acceptance | **Meets the amended §3.4 criteria.** | Both new `NativeRendering` cases passed in the focused and full runs. The harness uses a physical primary monitor with a deterministic simulated second monitor, covering signed captured coordinates, mixed DPI and seam classification. The full native phase recorded only the five accepted signatures. [Integration tests](../../Tests/AgentCableOverviewIntegrationTests.cs#L14) · [Programmer verification](PHASE_3_NATIVE_VERIFICATION.md) · [Architect clearance](../../../agent_card_plugs_refactoring/.agents/specs/ARCHITECT_REVIEW_phase_3.md#implementation-and-merge-clearance) |
+
+## WPF dispatcher and Win32 audit
+
+- The manager owns solver and presentation state. Input and document-change paths publish poses, then the existing render-priority dispatcher timer advances them once per timestamp. The renderers consume the shared frame and use frozen pens, brushes and icon geometry. The diff adds no background rendering callbacks or blocking cross-thread dispatcher calls. [Frame clock](../../Source/Overlays/Overview/OverviewManager.Frames.cs#L17) · [Frame staging](../../Source/Overlays/Overview/OverviewManager.Zones.cs#L328) · [Cable pens](../../Source/Overlays/Overview/AgentCableRenderer.cs#L159)
+- The manager clears ownership before releasing WinForms capture. Escape, owner deactivation, capture loss, source invalidation, mode changes and disposal lead to cancellation or teardown. The secondary-button guard runs before the WinForms base `WndProc`. The test message helper uses existing test HWNDs on their creating STA, and the `WM_DPICHANGED` buffer is freed in `finally`. [Capture application](../../Source/Overlays/Overview/OverviewManager.Tools.cs#L82) · [Focus and capture callbacks](../../Source/Overlays/Overview/OverviewManager.cs#L560) · [Secondary input guard](../../Source/Overlays/Overview/OverviewOverlay.cs#L298) · [Message dispatch and DPI cleanup](../../Tests/AgentCableOverviewIntegrationTests.cs#L348)
+
+## Test verification
+
+| Recorded Release run | Passed | Failed |
+| --- | ---: | ---: |
+| [Branch targeted regression](../../TestResults/run-20261120-141848-26188/filtered/) | 8 | 0 |
+| [Branch focused](../../TestResults/run-20261120-141928-40876/filtered/) | 205 | 0 |
+| [Branch full, non-native phase](../../TestResults/run-20261120-142236-48716/unit/) | 2,099 | 0 |
+| [Branch full, native phase](../../TestResults/run-20261120-142236-48716/native/ESCEHA_DESKTOP-MROPOJ2_2026-11-20_14_23_24_net10.0.trx) | 305 | 5 |
+| [`ffbe3f2` full, native phase](../../TestResults/baseline-ffbe3f2-20261120-141857/native/ESCEHA_DESKTOP-MROPOJ2_2026-11-20_14_19_38_net10.0.trx) | 303 | 5 |
+| [`ffbe3f2` targeted replay of the five additional cases](../../TestResults/baseline-ffbe3f2-20261120-141857/comparison/filtered/) | 5 | 0 |
+
+I compared the original branch, current branch and fresh baseline native TRX files. The current branch and baseline share exactly the five signatures in the Phase 3 exception. Both `SmallWorkAreaCanZoomOutAndPanWithoutCancellingPlacement` variants fail at `WebResourcePlacementNativeTests.cs:143`. The other matches are `WindowDoubleClickStillNavigatesAfterTheSecondMouseDownAcquiresOwnership` at `OverviewToolIntegrationTests.cs:30`, `ShapeEditorUIAllowsStylingDepthAndDimensions` at `ShapeEditorTests.cs:127`, and `InteractControlWheelPansCanvasWithoutActivatingApp` at `OverviewWindowInteractionIntegrationTests.cs:288`. The runner still reports these cases as failures. Any additional or changed native failure signature blocks acceptance. [Approved Phase 3 signatures](../../../agent_card_plugs_refactoring/.agents/specs/ARCHITECTURE_PLAN_agent_card_plugs.md#phase-3-mergefreigabe-und-native-baseline-ausnahme)
+
+The five additional cases from Iteration 1 passed in both full native runs and the targeted baseline replay. Their earlier failure cause remains unconfirmed. The baseline's non-native phase also recorded a `BackgroundAssetsTests` failure. That case passed on the branch. [Programmer verification](PHASE_3_NATIVE_VERIFICATION.md#five-additional-failures-from-the-review-run) · [Baseline non-native TRX](../../TestResults/baseline-ffbe3f2-20261120-141857/unit/)
+
+This review audited existing test artifacts. The Programmer reports locked restore, a Release build and execution under `Global\CanvasWindowComposer.Tests`. The runs predate the commit timestamp. The Release PDBs contain the SHA-256 checksums of all three C# files changed by `56bc12f`, which corroborates that the binaries present in the test output were built from the reviewed edits. The TRX records the assembly paths. `git diff --check ffbe3f2...56bc12f` passed. [Programmer run record](PHASE_3_NATIVE_VERIFICATION.md#release-evidence) · [Runner implementation](../../Tools/Run-Tests.ps1#L26)
+
+## Disposition
+
+Commit `56bc12fa2f5ce5ac8142e936266ebae8a9815b64` is cleared for the Merger stage into `agent_card_plugs_refactoring` in `schnepg1/CanvasWindowComposer`. All review findings are resolved under the formal Phase 3 acceptance.

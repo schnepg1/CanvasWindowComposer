@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using System.Windows;
 using CanvasDesktop.CanvasView;
@@ -31,13 +32,16 @@ internal sealed class AgentCardController(
             && CanvasSelection.Contains(card.Bounds, pointer.World));
 
     public AgentPlugChromeHit? HitPlugChrome(CanvasPointer pointer, long now,
+        Func<MissionAgentCard, long, AgentPlugAnimationSample> sample) => HitPlugTarget(pointer, now, sample).Chrome;
+
+    public (AgentPlugChromeHit? Chrome, Guid? Body) HitPlugTarget(CanvasPointer pointer, long now,
         Func<MissionAgentCard, long, AgentPlugAnimationSample> sample)
     {
         var local = pointer.View.LocalToDip(pointer.Position);
         var point = new Point(local.X, local.Y);
         var viewport = pointer.View.LocalToDip(new CanvasRect(0, 0,
             pointer.View.Monitor.Width, pointer.View.Monitor.Height));
-        if (point.X < 0 || point.Y < 0 || point.X >= viewport.Width || point.Y >= viewport.Height) return null;
+        if (point.X < 0 || point.Y < 0 || point.X >= viewport.Width || point.Y >= viewport.Height) return default;
 
         foreach (var card in QueryCards().Reverse())
         {
@@ -46,7 +50,7 @@ internal sealed class AgentCardController(
             var layout = AgentCardLayout.FromDip(bounds);
             if (!AgentCardLayout.IsCompact(card.Bounds) && layout.PlugGearRect is { } gear)
             {
-                if (gear.Contains(point)) return new(card.Id, null);
+                if (gear.Contains(point)) return (new(card.Id, null), null);
                 var progress = sample(card, now);
                 foreach (var socket in AgentCardLayout.PlugSockets)
                 {
@@ -54,12 +58,12 @@ internal sealed class AgentCardController(
                     if (value <= 0) continue;
                     var offset = point - layout.SocketCenter(socket, value);
                     if (offset.LengthSquared <= AgentCardLayout.SocketRadius * AgentCardLayout.SocketRadius)
-                        return new(card.Id, socket.Kind);
+                        return (new(card.Id, socket.Kind), null);
                 }
             }
-            if (layout.Card.Contains(point)) return null;
+            if (layout.Card.Contains(point)) return (null, card.Id);
         }
-        return null;
+        return default;
     }
 
     public bool TryHandleControlClick(CanvasPointer pointer, MissionAgentCard card, Action onProfileCycle,
@@ -122,6 +126,44 @@ internal sealed class AgentCardController(
             AgentPlugs = (current.AgentPlugs ?? new()) with { Expanded = expanded }
         });
     }
+
+    public AgentPlugDragSource? GetPlugDragSource(Guid cardId, AgentPlugKind kind)
+    {
+        var card = QueryCards().FirstOrDefault(card => card.Id == cardId);
+        if (card?.Layout.AgentPlugs is not { Expanded: true } plugs || AgentCardLayout.IsCompact(card.Bounds))
+            return null;
+        var slot = (plugs.Slots ?? []).FirstOrDefault(slot => slot.Kind == kind);
+        return new(card.Layout.DesktopId, cardId, kind, card.Bounds, slot);
+    }
+
+    public bool TrySetPlugDeployment(AgentPlugDragSource source, CanvasPoint? dropWorld)
+    {
+        if (!Enum.IsDefined(source.Kind) || GetPlugDragSource(source.CardId, source.Kind) != source
+            || getDocument() is not { } document || FindCard(document, source.CardId) is not { AgentPlugs: { } plugs } card)
+            return false;
+
+        AgentPlugSlotState next;
+        if (dropWorld is { } drop)
+        {
+            if (!IsValidPlugAnchor(drop)) return false;
+            var offset = new CanvasPoint(drop.X - card.Bounds.X, drop.Y - card.Bounds.Y);
+            if (!IsValidPlugAnchor(new(card.Bounds.X + offset.X, card.Bounds.Y + offset.Y))) return false;
+            next = (source.Slot ?? new(source.Kind, false, default)) with { Deployed = true, RelativeOffset = offset };
+        }
+        else
+        {
+            if (source.Slot is not { Deployed: true } slot) return false;
+            next = slot with { Deployed = false };
+        }
+
+        if (next == source.Slot) return false;
+        ImmutableArray<AgentPlugSlotState> slots = plugs.Slots ?? [];
+        slots = source.Slot is { } previous ? slots.Replace(previous, next) : slots.Add(next);
+        return document.Update(card with { AgentPlugs = plugs with { Slots = slots } });
+    }
+
+    internal static bool IsValidPlugAnchor(CanvasPoint point) =>
+        Math.Abs(point.X) <= 10_000_000 && Math.Abs(point.Y) <= 10_000_000;
 
     public bool ExpandAgentCard(Guid cardId)
     {

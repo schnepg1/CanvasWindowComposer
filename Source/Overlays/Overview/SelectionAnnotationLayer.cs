@@ -29,14 +29,16 @@ internal sealed class SelectionAnnotationLayer(CanvasSelection selection, Func<I
         {
             bool isSelected = selected.Contains(item.Key);
 
-            if (isSelected) dc.DrawRectangle(null, pen, Project(item.Bounds));
+            var bounds = item.Key.Kind == CanvasItemKind.Annotation
+                && context.Frame.VisualAgentCardBounds.TryGetValue(item.Key.Id, out var moved) ? moved : item.Bounds;
+            if (isSelected) dc.DrawRectangle(null, pen, Project(bounds));
 
             // Only the focused item exposes ports; notes and shapes anchor like cards.
             if (ConnectionCanvasTool.IsConnectable(item) && isSelected)
             {
                 foreach (var port in ports)
                 {
-                    var portWorld = AnnotationGeometry.PortPosition(item.Bounds, port);
+                    var portWorld = AnnotationGeometry.PortPosition(bounds, port);
                     var dip = context.View.LocalToDip(context.View.WorldToLocal(portWorld));
                     bool isPortHovered = hoveredTarget != null && hoveredTarget.Item.Key == item.Key && hoveredTarget.Port == port;
 
@@ -66,8 +68,11 @@ internal sealed class SelectionAnnotationLayer(CanvasSelection selection, Func<I
             dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(35,0,191,255)),new Pen(Brushes.DeepSkyBlue,1),Project(marquee));
         if (tool.Offset != default)
             foreach (var item in tool.Ghosts)
+            {
+                if (item.Key.Kind == CanvasItemKind.Annotation && context.Frame.VisualAgentCardBounds.ContainsKey(item.Key.Id)) continue;
                 dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(45,0,191,255)),new Pen(Brushes.White,1) { DashStyle=DashStyles.Dash },
                     Project(item.Bounds with { X=item.Bounds.X+tool.Offset.X,Y=item.Bounds.Y+tool.Offset.Y }));
+            }
         if (circle() is {} proximity)
         {
             var p=context.View.LocalToDip(context.View.WorldToLocal(proximity.Center));

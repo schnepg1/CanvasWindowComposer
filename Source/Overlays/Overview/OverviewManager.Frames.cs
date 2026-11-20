@@ -42,10 +42,12 @@ internal sealed partial class OverviewManager
         }
 
         long timestamp = _gestureClock.TickCount64;
+        bool advanceCables = HasAnimatedAgentPlugs();
         AdvanceAgentPlugTransitions(timestamp);
+        if (advanceCables) UpdateAgentCablePoses(timestamp);
         // Stamp every viewport before the dispatcher can render any of them, including the final frame.
         foreach (var pass in _passes)
-            if (pass.Visible) pass.AnnotationSurface?.AdvanceAnimationFrame(timestamp);
+            if (pass.Visible) pass.AnnotationSurface?.AdvanceAnimationFrame(timestamp, _cablePoses);
         UpdateAnnotationAnimationTimer();
     }
 
