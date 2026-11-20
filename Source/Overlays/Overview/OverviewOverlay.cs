@@ -112,8 +112,11 @@ internal sealed class OverviewOverlay : Form
         FlushAnnotations();
     }
 
+    internal AgentRuntimePass? AgentRuntimeFrame { get; private set; }
+
     public void StageAnnotations(OverviewAnnotationSnapshot frame)
     {
+        AgentRuntimeFrame = frame.AgentRuntime;
         if (_annotations == null)
         {
             _annotations = new OverviewAnnotationWindow(Handle, useSharedAnimationClock: _useSharedAnnotationClock);
@@ -155,6 +158,7 @@ internal sealed class OverviewOverlay : Form
 
     public void HideZones()
     {
+        AgentRuntimeFrame = null;
         _zoomControls?.Hide();
         _annotations?.Clear();
         _annotations?.Hide();

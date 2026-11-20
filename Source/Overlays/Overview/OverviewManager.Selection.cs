@@ -180,7 +180,7 @@ internal sealed partial class OverviewManager
             prompt = prompt.Substring(0, AnnotationDocument.MaximumTextLength);
         }
 
-        var currentAgent = _annotationDocument.Items.FirstOrDefault(a => a.Id == targetAgent.Id);
+        var currentAgent = ResolveRuntimeCard(targetAgent.Id, targetAgent.Layout.DesktopId);
         if (currentAgent != null)
         {
             var updatedAgent = currentAgent with { AgentPrompt = prompt };
@@ -188,25 +188,7 @@ internal sealed partial class OverviewManager
             _annotationStore?.Save();
         }
 
-        var data = MissionFor(targetAgent);
-        var mission = data == null ? null : FindMission(data.Id);
-        var project = AgentCardContext.ProjectAt(_placeholderWorkspace?.Document.Zones ?? [], targetAgent.Layout);
-        var folder = AgentCardContext.ResolveWorkingFolder(targetAgent.Layout, _telemetryProvider, data?.MissionWorkingFolder, project?.ProjectFolderPath);
-
-        var sessions = HerdrSessions;
-        var agentProfile = sessions.FindAgent(targetAgent.Role);
-
-        _ = System.Threading.Tasks.Task.Run(async () =>
-        {
-            try
-            {
-                using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(15));
-                await sessions.SendPrompt(targetAgent.Id, prompt, folder, cts.Token, agentProfile);
-            }
-            catch (Exception)
-            {
-            }
-        });
+        if (currentAgent != null) _ = SubmitAgentTaskAsync(currentAgent.Id, prompt);
 
         return true;
     }

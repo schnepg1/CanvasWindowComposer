@@ -8,6 +8,7 @@ namespace CanvasDesktop;
 
 internal static class AgentPlugNodeRenderer
 {
+    private static readonly KnowledgeBrainDescription DefaultBrain = new NullKnowledgeBrainProvider().Describe(null);
     public const double Width = AgentPlugNodeLayout.Width, Height = AgentPlugNodeLayout.Height;
     private static readonly Brush Fill = Freeze(new SolidColorBrush(Color.FromRgb(25, 28, 39)));
     private static readonly Brush Text = Freeze(new SolidColorBrush(Color.FromRgb(225, 231, 243)));
@@ -31,7 +32,7 @@ internal static class AgentPlugNodeRenderer
 
     public static void Draw(DrawingContext dc, OverviewAnnotationContext context, AgentPlugKind kind, Point anchor,
         double opacity, CanvasAnnotation? note = null, bool editing = false, bool highlight = false,
-        AgentContextHeader? contextHover = null)
+        AgentContextHeader? contextHover = null, KnowledgeBrainDescription? brain = null)
     {
         if (opacity <= 0) return;
         var accent = Accents[(int)kind];
@@ -57,8 +58,13 @@ internal static class AgentPlugNodeRenderer
         var tile = layout.Tray;
         if (kind == AgentPlugKind.KnowledgeBrain)
         {
+            brain ??= DefaultBrain;
+            var label = context.Text(brain.StatusText, 11, brain.IsAvailable ? Text : Disabled);
+            label.MaxTextWidth = tile.Width - 32;
+            label.MaxLineCount = 1;
+            label.Trimming = TextTrimming.CharacterEllipsis;
             dc.DrawRoundedRectangle(null, Outline, tile, 4, 4);
-            dc.DrawText(context.Text("Knowledge Brain — Modul folgt", 11, Disabled), new Point(22, 48));
+            dc.DrawText(label, new Point(22, 48));
             DrawIcon(dc, Chevron, Outline, 199, 55);
         }
         else

@@ -33,7 +33,7 @@ internal sealed class AgentCardChromeRenderer(
     }
 
     public void Draw(DrawingContext dc, OverviewAnnotationContext context, MissionAgentCard card,
-        AgentCardLayout layout, AgentProfile agent, Color accent)
+        AgentCardLayout layout, AgentProfile agent, Color accent, AgentRuntimeView? runtime = null, Rect? resend = null)
     {
         var rect = layout.Card;
         var border = FrozenPen(accent, 1.5);
@@ -58,8 +58,10 @@ internal sealed class AgentCardChromeRenderer(
         {
             bool live = isLive?.Invoke(card.Id) ?? false;
             DrawHeader(dc, context, card, layout, agent, accent, live);
-            if (layout.TelemetryRect is { } telemetry)
-                DrawTelemetry(dc, context, card, telemetry);
+            if (resend is { } action && runtime != null)
+                DrawContextAction(dc, context, card, action, runtime);
+            else if (layout.TelemetryRect is { } telemetry)
+                DrawTelemetry(dc, context, card, telemetry, runtime?.Feedback);
             else
             {
                 var state = status(card)?.State ?? AgentExecutionState.Idle;
@@ -109,11 +111,25 @@ internal sealed class AgentCardChromeRenderer(
             new Point(close.X + inset, close.Bottom - inset));
     }
 
-    private void DrawTelemetry(DrawingContext dc, OverviewAnnotationContext context, MissionAgentCard card, Rect rect)
+    private void DrawContextAction(DrawingContext dc, OverviewAnnotationContext context, MissionAgentCard card,
+        Rect rect, AgentRuntimeView runtime)
+    {
+        dc.DrawRoundedRectangle(CardRowBg, BorderSubtle, rect, 6, 6);
+        var state = status(card)?.State ?? AgentExecutionState.Idle;
+        dc.DrawEllipse(Frozen(TelemetryStatusPill.ColorFor(state)), null, new Point(rect.X + 10, rect.Y + 12), 3, 3);
+        var text = context.Text(runtime.ActionLabel, 11,
+            runtime.Action == AgentContextAction.Pending ? Brushes.White : TextMuted);
+        text.MaxTextWidth = rect.Width - 24;
+        text.MaxLineCount = 1;
+        text.Trimming = TextTrimming.CharacterEllipsis;
+        dc.DrawText(text, new Point(rect.X + 19, rect.Y + (rect.Height - text.Height) / 2));
+    }
+
+    private void DrawTelemetry(DrawingContext dc, OverviewAnnotationContext context, MissionAgentCard card, Rect rect, string? feedback)
     {
         var reported = status(card);
         var report = reported ?? new(card.Role, AgentExecutionState.Idle);
-        var state = stateOverride(card.Id) ?? (reported == null ? "No status reported" : null);
+        var state = feedback ?? stateOverride(card.Id) ?? (reported == null ? "No status reported" : null);
         try
         {
             // Bucket the badge's layout width so smooth zoom does not rebuild its WPF template every frame.

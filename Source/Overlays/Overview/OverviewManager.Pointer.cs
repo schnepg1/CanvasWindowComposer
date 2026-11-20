@@ -15,6 +15,7 @@ internal sealed partial class OverviewManager
         _lastTrayClick = null;
         bool allowPlugToggle = e.Button == MouseButtons.Left && CanUseAgentPlugChrome;
         ClearAgentPlugHover();
+        ClearContextResendHover();
         ClearAgentContextHover();
         if (DesktopHandoffPending) { StopDesktopPanWithClick(pass, e); return; }
         if (PeekWorking && RoutePeekMouse(new(new(e.X + pass.OriginX, e.Y + pass.OriginY), e.Button, true, false,
@@ -154,7 +155,9 @@ internal sealed partial class OverviewManager
             pass.Cursor = _agentContextHover?.Header == AgentContextHeader.Search ? Cursors.Hand : Cursors.Default;
             return;
         }
-        bool plugHit = ObserveAgentPlugHover(pass, pointer);
+        bool resendHit = ObserveContextResendHover(pointer);
+        if (resendHit) ClearAgentPlugHover();
+        bool plugHit = resendHit || ObserveAgentPlugHover(pass, pointer);
         if (DesktopHandoffPending) return;
         if (PeekWorking && RoutePeekMouse(new(new(e.X + pass.OriginX, e.Y + pass.OriginY), MouseButtons.None, false, false,
             Modifiers: InteractionKeys))) return;
@@ -204,6 +207,11 @@ internal sealed partial class OverviewManager
         if (plugHit) ResetPeekHover();
         else ObserveWindowPeek(pass, new(vx, vy));
         if (RouteCanvasWindowPointer(pass, e)) return;
+        if (resendHit)
+        {
+            pass.Cursor = Cursors.Hand;
+            return;
+        }
 
         if (_tools.MoveTool(pointer)) { RefreshToolPreview(); return; }
         if (_tools.Active && !_tools.OwnsSurface(pointer.SurfaceId)) return;
@@ -477,6 +485,9 @@ internal sealed partial class OverviewManager
         }
         if (_composerWindow != null || ((_dispatchInteractionKeys ?? Control.ModifierKeys) & Keys.Control) != 0) return;
         if (plugHit) return;
+        var doubleClick = Pointer(pass, e);
+        if (doubleClick.Button == CanvasPointerButton.Left && doubleClick.Modifiers == CanvasModifiers.None
+            && (IsRepeatedContextResend(doubleClick) || (CanUseContextResend && HitContextResend(doubleClick) != null))) return;
         if (e.Button == MouseButtons.Left && HitMissionCard(Pointer(pass, e)) is { } missionCard)
         {
             ExpandAndFlyToAgentCard(missionCard);

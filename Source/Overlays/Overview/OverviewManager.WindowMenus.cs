@@ -219,7 +219,8 @@ internal sealed partial class OverviewManager
                                 DeleteAgentCard(note.Id);
                             }
                         }),
-                        onToggleExpandCollapse: () => pass.BeginInvoke(() => { if (!_disposed) ToggleAgentCardSize(note.Id); }));
+                        onToggleExpandCollapse: () => pass.BeginInvoke(() => { if (!_disposed) ToggleAgentCardSize(note.Id); }),
+                        onInspect: () => pass.BeginInvoke(() => ShowMissionAgent(card)));
                 }
                 else
                 {

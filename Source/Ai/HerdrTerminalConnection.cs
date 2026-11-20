@@ -13,7 +13,7 @@ namespace CanvasDesktop;
 internal sealed class HerdrTerminalConnection : IDisposable
 {
     private const int HeaderLength = 9;
-    private const int MaximumPayload = 16 * 1024 * 1024;
+    internal const int MaximumPayload = 16 * 1024 * 1024;
     private const int MaximumHello = 64 * 1024;
     private const byte Data = 0;
     private const byte Credit = 1;
@@ -46,18 +46,7 @@ internal sealed class HerdrTerminalConnection : IDisposable
     {
         ValidateGrid(cols, rows);
         cancellation.ThrowIfCancellationRequested();
-        var start = new ProcessStartInfo(executable)
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
-        };
-        start.ArgumentList.Add("connect");
-        var bridge = Process.Start(start) ?? throw new IOException("Could not connect to Herdr Core.");
-        var connection = new HerdrTerminalConnection(bridge, observe);
+        var connection = new HerdrTerminalConnection(StartBridge(executable), observe);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         timeout.CancelAfter(TimeSpan.FromSeconds(12));
         try
@@ -75,6 +64,21 @@ internal sealed class HerdrTerminalConnection : IDisposable
             connection.Dispose();
             throw;
         }
+    }
+
+    internal static Process StartBridge(string executable)
+    {
+        var start = new ProcessStartInfo(executable)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
+        };
+        start.ArgumentList.Add("connect");
+        return Process.Start(start) ?? throw new IOException("Could not connect to Herdr Core.");
     }
 
     private async Task Attach(Guid card, int cols, int rows, CancellationToken cancellation)
@@ -189,7 +193,7 @@ internal sealed class HerdrTerminalConnection : IDisposable
             throw new IOException("Invalid terminal size.");
     }
 
-    private static byte[] Request(int id, string method, object parameters)
+    internal static byte[] Request(int id, string method, object parameters)
         => JsonSerializer.SerializeToUtf8Bytes(new { jsonrpc = "2.0", id, method, @params = parameters });
 
     private static JsonElement Result(JsonElement reply, int id)
@@ -254,7 +258,7 @@ internal sealed class HerdrTerminalConnection : IDisposable
         finally { _writeGate.Release(); }
     }
 
-    private static async Task DrainErrors(Stream errors)
+    internal static async Task DrainErrors(Stream errors)
     {
         try { await errors.CopyToAsync(Stream.Null).ConfigureAwait(false); }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
@@ -263,10 +267,89 @@ internal sealed class HerdrTerminalConnection : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-        try { if (!_bridge.HasExited) _bridge.Kill(); }
-        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception) { }
-        _bridge.Dispose();
+        CloseBridge(_bridge);
         _input.Dispose();
         _output.Dispose();
     }
+
+    internal static void CloseBridge(Process bridge)
+    {
+        try { if (!bridge.HasExited) bridge.Kill(); }
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception) { }
+        bridge.Dispose();
+    }
 }
+
+/// <summary>A single sequential, unframed RPC client. It never attaches to a PTY.</summary>
+internal sealed class HerdrLineRpc(Stream input, Stream output, Action? closeBridge = null) : IDisposable
+{
+    private readonly byte[] _readBuffer = new byte[8192];
+    private int _readStart;
+    private int _readEnd;
+    private int _requestId;
+
+    public static HerdrLineRpc Open(string executable)
+    {
+        var bridge = HerdrTerminalConnection.StartBridge(executable);
+        try
+        {
+            _ = HerdrTerminalConnection.DrainErrors(bridge.StandardError.BaseStream);
+            return new(bridge.StandardInput.BaseStream, bridge.StandardOutput.BaseStream,
+                () => HerdrTerminalConnection.CloseBridge(bridge));
+        }
+        catch
+        {
+            HerdrTerminalConnection.CloseBridge(bridge);
+            throw;
+        }
+    }
+
+    public async Task<JsonElement> Call(string method, object parameters, CancellationToken cancellation)
+    {
+        int id = ++_requestId;
+        byte[] bytes = HerdrTerminalConnection.Request(id, method, parameters);
+        if (bytes.Length >= HerdrTerminalConnection.MaximumPayload)
+            throw new IOException("Herdr request exceeds the transport limit.");
+        await input.WriteAsync(bytes, cancellation).ConfigureAwait(false);
+        await input.WriteAsync("\n"u8.ToArray(), cancellation).ConfigureAwait(false);
+        await input.FlushAsync(cancellation).ConfigureAwait(false);
+
+        using var line = new MemoryStream();
+        while (true)
+        {
+            if (_readStart == _readEnd)
+            {
+                _readEnd = await output.ReadAsync(_readBuffer, cancellation).ConfigureAwait(false);
+                _readStart = 0;
+                if (_readEnd == 0) throw new EndOfStreamException("Herdr closed the RPC connection.");
+            }
+            int newline = Array.IndexOf(_readBuffer, (byte)'\n', _readStart, _readEnd - _readStart);
+            int count = (newline < 0 ? _readEnd : newline) - _readStart;
+            if (line.Length + count >= HerdrTerminalConnection.MaximumPayload)
+                throw new IOException("Herdr response exceeds the transport limit.");
+            line.Write(_readBuffer, _readStart, count);
+            _readStart += count;
+            if (newline >= 0) { _readStart++; break; }
+        }
+
+        using var response = JsonDocument.Parse(line.ToArray());
+        var root = response.RootElement;
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("id", out var received)
+            || received.ValueKind != JsonValueKind.Number || !received.TryGetInt32(out int number) || number != id)
+            throw new IOException("Herdr Core returned an invalid response ID.");
+        if (root.TryGetProperty("result", out var result)) return result.Clone();
+        if (root.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object
+            && error.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.Number)
+            throw new HerdrRpcRejection();
+        throw new IOException("Herdr Core returned an invalid response.");
+    }
+
+    public void Dispose()
+    {
+        closeBridge?.Invoke();
+        input.Dispose();
+        output.Dispose();
+    }
+}
+
+internal sealed class HerdrRpcRejection() : IOException("Herdr Core declined the request.");

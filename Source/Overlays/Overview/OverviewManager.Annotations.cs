@@ -103,6 +103,7 @@ internal sealed partial class OverviewManager
         _annotationTool.EditTextRequested+=QueueAnnotationTextEdit;
         if (_annotationDesktopState != null) _annotationDesktopState.AfterStateLoaded += OnAnnotationDesktopChanged;
         else desktops.DesktopChanged += OnAnnotationDesktopChanged;
+        AgentRuntimeDocumentChanged();
         AfterModeChanged += OnTeamTelemetryModeChanged;
         RefreshTeamTelemetry();
     }
@@ -131,6 +132,7 @@ internal sealed partial class OverviewManager
     }
     private void OnAnnotationsChanged()
     {
+        AgentRuntimeDocumentChanged();
         ValidateAgentPlugDrag();
         ValidateAgentContext();
         SyncAgentPlugTargets(ReduceOverviewMotion, _gestureClock.TickCount64, retarget: true);
@@ -153,6 +155,7 @@ internal sealed partial class OverviewManager
     }
     private void OnAnnotationDesktopChanged()
     {
+        ResetAgentRuntime();
         ResetAgentPlugs();
         PauseGuidedTutorial();
         CancelCanvasComposer(); CancelInteraction(); Selection.SwitchDesktop(_annotationDesktop()); CloseMissionControl(); _proximityCircle=null; _annotationTool?.ClearSelection(); _annotationTool?.SetMode(AnnotationMode.Select);

@@ -32,6 +32,18 @@ internal sealed class AgentCardController(
             AgentCardLayout.IsVisible(pointer.View.WorldToDip(card.Bounds))
             && CanvasSelection.Contains(card.Bounds, pointer.World));
 
+    public Guid? HitContextResend(CanvasPointer pointer, AgentRuntimePass frame)
+    {
+        var local = pointer.View.LocalToDip(pointer.Position);
+        var point = new Point(local.X, local.Y);
+        foreach (var (card, body) in frame.CardBodies)
+        {
+            if (!body.Contains(point)) continue;
+            return frame.ResendRects.TryGetValue(card, out var rect) && rect.Contains(point) ? card : null;
+        }
+        return null;
+    }
+
     public AgentPlugChromeHit? HitPlugChrome(CanvasPointer pointer, long now,
         Func<MissionAgentCard, long, AgentPlugAnimationSample> sample) => HitPlugTarget(pointer, now, sample).Chrome;
 

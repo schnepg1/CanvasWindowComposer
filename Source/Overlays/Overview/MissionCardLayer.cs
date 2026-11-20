@@ -39,6 +39,7 @@ internal sealed class MissionCardLayer(
     public void Draw(DrawingContext dc, OverviewAnnotationContext context)
     {
         var items = cards().ToArray();
+        var runtime = context.Frame.AgentRuntime;
         _chrome.PruneTelemetry(items);
         AgentContextRadiusOverlay.DrawPassive(dc, context);
         var viewport = new Rect(context.Size);
@@ -53,7 +54,8 @@ internal sealed class MissionCardLayer(
             AgentPlugNodeRenderer.Draw(dc, context, pose.Key.Kind, node.Anchor, pose.Trim, note,
                 note != null && context.Frame.EditingDockedNote == note.Id,
                 context.Frame.AgentTrayHighlight == pose.Key,
-                context.Frame.AgentContextHover is { } hover && hover.Key == pose.Key ? hover.Header : null);
+                context.Frame.AgentContextHover is { } hover && hover.Key == pose.Key ? hover.Header : null,
+                runtime?.Cards.GetValueOrDefault(pose.Key.CardId)?.Brain);
         }
 
         (Rect Anchor, string Label)? tooltip = null;
@@ -74,17 +76,24 @@ internal sealed class MissionCardLayer(
 
             var agent = findProfile?.Invoke(card.Role) ?? HerdrSessions.FindAgent(card.Role);
             var accent = (Color)ColorConverter.ConvertFromString(agent.AccentColorHex);
+            var model = runtime?.Cards.GetValueOrDefault(card.Id);
+            Rect? resend = runtime != null && runtime.ResendRects.TryGetValue(card.Id, out var action) ? action : null;
             if (layout.Card.IntersectsWith(viewport))
             {
                 if (compact) _satellite.Draw(dc, context, card, layout.Card, agent, accent);
-                else _chrome.Draw(dc, context, card, layout, agent, accent);
+                else _chrome.Draw(dc, context, card, layout, agent, accent, model, resend);
             }
+            if (resend is { } actionRect && model != null && runtime?.HoveredResend == card.Id)
+                tooltip = (actionRect, model.Feedback is { } feedback ? $"{model.ActionLabel}\n{feedback}" : model.ActionLabel);
             if (gear is not { } gearRect) continue;
 
             AgentPlugRenderer.Draw(dc, layout, gearRect, sample);
             if (context.Frame.AgentPlugHover is not { } hover || hover.CardId != card.Id) continue;
             if (hover.IsGear)
-                tooltip = (gearRect, expanded ? "Hide plugs" : "Show plugs");
+            {
+                var label = expanded ? "Hide plugs" : "Show plugs";
+                tooltip = (gearRect, model == null ? label : $"{label}\n{model.PlugSummary}");
+            }
             else if (!sample.IsAnimating && hover.Socket is { } kind && sample.Socket(kind) > 0)
             {
                 var socket = AgentCardLayout.PlugSockets[(int)kind];

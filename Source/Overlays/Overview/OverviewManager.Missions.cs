@@ -48,33 +48,52 @@ internal sealed partial class OverviewManager
 
     private void UpdateMissionStatusTimer()
     {
-        if (CurrentMode != OverviewMode.Zooming || _teamPods == null) return;
+        if (_disposed) return;
         if (_missionStatusTimer == null)
         {
             _missionStatusTimer = new() { Interval = 5000 };
             _missionStatusTimer.Tick += (_, _) => RefreshMissionTerminals();
         }
-        _missionStatusTimer.Start();
-        RefreshMissionTerminals();
+        _missionStatusTimer.Enabled = CurrentMode == OverviewMode.Zooming || _terminalCard.HasValue;
+        if (_missionStatusTimer.Enabled) RefreshMissionTerminals();
     }
 
-    private async void RefreshMissionTerminals()
+    private bool NeedsMissionStatus => _terminalCard.HasValue || (CurrentMode == OverviewMode.Zooming && MissionCards().Any());
+
+    private void RefreshMissionTerminals()
     {
-        if (_disposed || CurrentMode != OverviewMode.Zooming || _missionStatusRequest != null || !MissionCards().Any()) return;
-        using var request = new CancellationTokenSource();
+        if (_disposed || _missionStatusRequest != null || !NeedsMissionStatus) return;
+        var request = new CancellationTokenSource();
         _missionStatusRequest = request;
+        _ = _agentRuntimeDispatcher.InvokeAsync(() => PollMissionTerminals(request));
+    }
+
+    private async System.Threading.Tasks.Task PollMissionTerminals(CancellationTokenSource request)
+    {
+        long generation = _agentRuntime.Generation;
+        Dictionary<Guid, HerdrSessions.Terminal>? observed = null;
         try
         {
-            _missionTerminals = await HerdrSessions.Snapshot(request.Token);
-            _herdrDisconnected = false;
+            request.Token.ThrowIfCancellationRequested();
+            var sessions = HerdrSessions;
+            observed = await System.Threading.Tasks.Task.Run(() => sessions.Snapshot(request.Token), request.Token);
         }
         catch (OperationCanceledException) { return; }
-        catch (Exception)
+        catch (Exception) { }
+        finally
         {
-            _herdrDisconnected = true;
+            _missionStatusRequest = null;
+            request.Dispose();
         }
-        finally { _missionStatusRequest = null; }
-        if (!_disposed && CurrentMode == OverviewMode.Zooming) _visualFrames.Request();
+        if (_disposed || !NeedsMissionStatus) return;
+        if (generation != _agentRuntime.Generation)
+        {
+            RefreshMissionTerminals();
+            return;
+        }
+        if (observed != null) _missionTerminals = observed;
+        _herdrDisconnected = observed == null;
+        ObserveMissionTerminals(observed != null);
     }
 
     public void ToggleAiTeams(CanvasPoint? anchor = null)
@@ -126,8 +145,10 @@ internal sealed partial class OverviewManager
         window.Present();
     }
 
-    private void ShowMissionAgent(MissionAgentCard card)
+    internal void ShowMissionAgent(MissionAgentCard card)
     {
+        if (_disposed || ResolveRuntimeCard(card.Id, _annotationDesktop()) is not { } currentCard) return;
+        card = new(currentCard);
         var data = MissionFor(card);
         var mission = data == null ? null : FindMission(data.Id);
         var project = AgentCardContext.ProjectAt(_placeholderWorkspace?.Document.Zones ?? [], card.Layout);
@@ -143,10 +164,15 @@ internal sealed partial class OverviewManager
                 if (current == null) return false;
                 _annotationDocument!.Put(current with { AgentWorkingFolder = directory });
                 return true;
-            }, () => { if (mission != null) ShowMission(mission); });
+            }, () => { if (mission != null) ShowMission(mission); },
+            (profile, directory, token) => StartCardRuntimeAsync(card.Id, profile, directory, token),
+            token => ResendAgentContextAsync(card.Id, token), RefreshMissionTerminals);
         _terminalCard = card.Id;
+        if (_agentRuntimeViews.TryGetValue(card.Id, out var runtime)) window.UpdateAgentRuntime(runtime);
+        window.UpdateObservedTerminal(GetAgentTerminal(card.Id), !_herdrDisconnected);
         window.TerminalLayoutChanged += () => PositionAgentTerminal(SceneCamera, layoutChanged: true);
         window.Present();
+        UpdateMissionStatusTimer();
     }
 
     private MissionControlWindow NewMissionControl()
@@ -156,7 +182,6 @@ internal sealed partial class OverviewManager
         CanvasZOrder.AttachWpfClampHook(window, () => ShouldClampCanvasPanelsBelowTaskbar);
         _missionControl = window;
         _isAiTeamsActive = true;
-        window.TerminalChanged += RefreshMissionTerminals;
         window.ExternalTerminalOpened += () => TransitionTo(OverviewMode.Hidden, syncCameraOnClose: false);
         window.Closed += (_, _) =>
         {
@@ -165,6 +190,7 @@ internal sealed partial class OverviewManager
             _terminalWasAnchored = false;
             _isAiTeamsActive = false;
             _unifiedDock?.Panel.SetAiTeamsActive(false);
+            if (CurrentMode != OverviewMode.Zooming) _missionStatusTimer?.Stop();
         };
         _unifiedDock?.Panel.SetAiTeamsActive(true);
         return window;
@@ -229,6 +255,7 @@ internal sealed partial class OverviewManager
         _missionStatusRequest?.Cancel();
         _missionStatusTimer?.Dispose();
         _missionStatusTimer = null;
+        _agentRuntime.Dispose();
     }
 
     internal void CloseMissions()
@@ -271,59 +298,19 @@ internal sealed partial class OverviewManager
             StartAgentSession(card);
     }
 
-    internal async void StartAgentSession(MissionAgentCard card)
+    internal void StartAgentSession(MissionAgentCard card) => _ = StartCardRuntimeAsync(card.Id);
+
+    internal void StopAgentSession(MissionAgentCard card)
     {
         if (_disposed) return;
-        var agent = HerdrSessions.FindAgent(card.Role);
-        var folder = ResolveCardFolder(card);
-        if (string.IsNullOrWhiteSpace(folder) || !System.IO.Directory.Exists(folder))
+        _ = RunAgentCardCommand(card.Id, default, async (_, _) =>
         {
-            folder = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        }
-
-        try
-        {
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            var terminal = await HerdrSessions.StartAgent(agent, folder, card.Id, cts.Token, card.Prompt);
-            _missionTerminals[card.Id] = terminal;
-            _herdrDisconnected = false;
-            if (_activeTerminalOverlays.TryGetValue(card.Id, out var overlay))
-            {
-                _ = overlay.Attach(observe: false);
-            }
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception)
-        {
-        }
-        finally
-        {
-            RefreshMissionTerminals();
-            _visualFrames.Request();
-        }
-    }
-
-    internal async void StopAgentSession(MissionAgentCard card)
-    {
-        if (_disposed) return;
-        if (_activeTerminalOverlays.TryGetValue(card.Id, out var overlay))
-        {
-            overlay.TerminalPane.Disconnect();
-        }
-        try
-        {
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            await HerdrSessions.StopAgent(card.Id, cts.Token);
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception)
-        {
-        }
-        finally
-        {
-            RefreshMissionTerminals();
-            _visualFrames.Request();
-        }
+            var stop = _agentRuntime.StopAsync(card.Id);
+            if (_activeTerminalOverlays.TryGetValue(card.Id, out var overlay)) overlay.TerminalPane.Disconnect();
+            var result = await stop;
+            if (result.Delivery.Status == AgentDeliveryStatus.Accepted) _missionTerminals.Remove(card.Id);
+            return result;
+        });
     }
 
     private void PromptChangeWorkingFolder(MissionAgentCard card)
@@ -656,6 +643,7 @@ internal sealed partial class OverviewManager
         if (pointer.Button != CanvasPointerButton.Left || pointer.Modifiers != CanvasModifiers.None || _tools.Active
             || _annotationTool?.Mode is not (AnnotationMode.Select or AnnotationMode.Navigate)
             || _backgroundTool?.SelectedId != null || _zoneTool.Gesture.Armed) return false;
+        if (TryUseContextResend(pointer, clicks)) return true;
         if (allowPlugToggle && TryToggleAgentPlugs(pointer, clicks)) return true;
         var header = (_zones?.Items ?? []).LastOrDefault(z => z.IsMission
             && ZoneLabelLayout.Get(z.Bounds, pointer.View) is { } label

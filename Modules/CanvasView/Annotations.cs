@@ -116,6 +116,13 @@ public sealed class AnnotationDocument
 
     public bool IsDocked(Guid id) => _docked.ContainsKey(id);
 
+    public CanvasAnnotation? FindDockedNote(Guid ownerCardId, AgentPlugKind kind, Guid? noteId)
+    {
+        if (noteId is not { } id || !_docked.TryGetValue(id, out var link) || link != (ownerCardId, kind))
+            return null;
+        return _items.FirstOrDefault(item => item.Id == id);
+    }
+
     public bool IsHiddenByPlugDocking(CanvasAnnotation item) => IsDocked(item.Id)
         || (item.Kind == AnnotationKind.Arrow && (IsDocked(item.SourceId ?? Guid.Empty)
             || IsDocked(item.TargetId ?? Guid.Empty)));

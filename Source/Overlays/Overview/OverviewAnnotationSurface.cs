@@ -9,6 +9,12 @@ using System.Windows.Media;
 
 namespace CanvasDesktop;
 
+internal sealed record AgentRuntimePass(
+    IReadOnlyList<(Guid Card, Rect Bounds)> CardBodies,
+    IReadOnlyDictionary<Guid, AgentRuntimeView> Cards,
+    IReadOnlyDictionary<Guid, Rect> ResendRects,
+    Guid? HoveredResend);
+
 /// <summary>Detached scene data. Images are borrowed immutable snapshots, never owned by painters.</summary>
 internal sealed record OverviewAnnotationSnapshot(
     IReadOnlyList<ZoneView> Zones, double CameraX, double CameraY, double Zoom, ScreenRect Screen,
@@ -32,6 +38,7 @@ internal sealed record OverviewAnnotationSnapshot(
     public AgentContextCircle? AgentContextDraft { get; init; }
     public AgentContextPanelLayout? AgentContextPanel { get; init; }
     public string? AgentContextMessage { get; init; }
+    public AgentRuntimePass? AgentRuntime { get; init; }
 
     public static OverviewAnnotationSnapshot Create(IReadOnlyList<ZoneView> zones,
         double x, double y, double zoom, System.Drawing.Rectangle screen, WorldRect? preview, bool drawing,
