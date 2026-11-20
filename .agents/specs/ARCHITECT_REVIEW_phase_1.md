@@ -2,9 +2,25 @@
 
 **Verdict — APPROVED**
 
-**Programmer handoff — Phase 1 is cleared for implementation in an isolated worktree.**
+**Implementation disposition — Commit `54819363681a2b0b308a1139de607e91191feec8` is approved by the Architect with the five named native baseline exceptions and the file locations recorded below.**
 
-Reviewed the current Phase 1 specification against `agent_card_plugs_refactoring` at `a04f92d277c65c82b0c60d8fd779aa3a9dac0813` in `schnepg1/CanvasWindowComposer`. This is architecture approval based on source inspection and geometry checks. Release build and test verification belong to the implementation worktree. [Phase 1 specification](ARCHITECTURE_PLAN_agent_card_plugs.md#phase-1-agent-card-refactoring--plug-fundament)
+The original architecture approval used source inspection and geometry checks against `a04f92d277c65c82b0c60d8fd779aa3a9dac0813` in `schnepg1/CanvasWindowComposer`. The implementation disposition draws on the cold code review and the recorded test artifacts. [Phase 1 specification](ARCHITECTURE_PLAN_agent_card_plugs.md#phase-1-agent-card-refactoring--plug-fundament) · [Code review](../../../agent_card_phase1/.agents/specs/REVIEW_REPORT_phase_1.md)
+
+## Implementation review disposition
+
+I accept the five pre-existing native desktop failures reproduced in the Programmer's reported `dc7ef9` baseline comparison. The filtered baseline and both full implementation runs match on the five test case names, error messages, and first test-source frames and line numbers. Lower reflection and invocation frames differ in four cases. The baseline TRX identifies the `phase1-native-baseline-fe8ddf0d` checkout and contains no commit SHA. Git could not resolve `dc7ef9` locally. The implementation's verifiable direct parent is `bdc7ef9bd45e213c19793cba6a7aa9458cb7bf33`, which added the architecture documents only. The exception is based on the recorded failure signatures. [Code review and test artifacts](../../../agent_card_phase1/.agents/specs/REVIEW_REPORT_phase_1.md#test-evidence-and-native-baseline)
+
+The exception covers only these five cases with the signatures listed in the plan:
+
+- `WebResourcePlacementNativeTests.SmallWorkAreaCanZoomOutAndPanWithoutCancellingPlacement` with `keyboard: false`.
+- `WebResourcePlacementNativeTests.SmallWorkAreaCanZoomOutAndPanWithoutCancellingPlacement` with `keyboard: true`.
+- `OverviewToolIntegrationTests.WindowDoubleClickStillNavigatesAfterTheSecondMouseDownAcquiresOwnership`.
+- `ShapeEditorTests.ShapeEditorUIAllowsStylingDepthAndDimensions`.
+- `OverviewWindowInteractionIntegrationTests.InteractControlWheelPansCanvasWithoutActivatingApp`.
+
+The Phase 1 gate requires the full serialized Release run, a clean focused and non-native result, and zero additional or changed native failures. The latest artifacts record 136 focused and 2,042 non-native passes. The native phase recorded 299 passes and the five accepted failures, which still produce a failing runner exit. [Amended acceptance criterion and exact signatures](ARCHITECTURE_PLAN_agent_card_plugs.md#15-implementierungsfreigabe-und-native-baseline-ausnahme)
+
+The Programmer should keep `AgentCardController.cs`, `AgentCardLayout.cs`, `AgentCardChromeRenderer.cs`, and `AgentSatellitePillRenderer.cs` directly under `Source/Overlays/Overview/`. The four types retain the intended responsibilities and sit alongside `MissionCardLayer.cs` and the existing Agent Card UI helpers. [Code review findings](../../../agent_card_phase1/.agents/specs/REVIEW_REPORT_phase_1.md#findings)
 
 ## Findings resolved
 
@@ -28,4 +44,4 @@ The five-step checklist orders the model, layout, renderers, controller wiring, 
 
 - Keep the controller's profile source current if the host replaces `HerdrSessions`. Treat null, default, and empty slot arrays as equivalent zero-slot states for validation, equality, and hashing. Later consumer phases define the semantics for populated docking, context, and brain fields before using them in UI or runtime behavior. [Session manager property](../../Source/Overlays/Overview/OverviewManager.Missions.cs#L12), [Plug model contract](ARCHITECTURE_PLAN_agent_card_plugs.md#12-version-1-persistenz--validierungsvertrag)
 - Use `Tests/AgentCardRefactoringTests.cs` for the new cases specified in checklist step 5. Section 1.4 still uses separate suite names to describe the coverage. Migrate the existing Close button geometry assertions to the new contract. The right inset changes from 8 to 10 DIPs, and the top offset changes from 11 to 12 DIPs. Keep the containment and disjointness assertions. [Current geometry assertions](../../Tests/AgentCardTests.cs#L283), [New geometry](ARCHITECTURE_PLAN_agent_card_plugs.md#13-geteilter-layout-vertrag--überlappungsfreie-geometrie)
-- Include the revised plan and this approval in the handoff. Both files are untracked in the current checkout, so creating a worktree from committed files alone leaves them behind.
+- Include the amended plan and this approval in the Phase 1 review handoff.

@@ -3,6 +3,7 @@
 > [!NOTE]
 > **Phase-0-Triage:** `[TRIAGE: MULTI-AGENT]` (Architect -> phasenweise Programmer <-> Reviewer -> Merger -> Branch Cleaner).  
 > **Status:** `REVISED_AFTER_ARCHITECT_REVIEW` (alle 4 Blockierungspunkte des Architect-Reviews aus [.agents/specs/ARCHITECT_REVIEW_phase_1.md](file:///C:/Users/ESCEHA/.gemini/antigravity/worktrees/CanvasWindowComposer/agent_card_plugs_refactoring/.agents/specs/ARCHITECT_REVIEW_phase_1.md) vollständig eingearbeitet).
+> **Phase-1-Implementierungsfreigabe:** Commit `54819363681a2b0b308a1139de607e91191feec8` ist mit der nativen Baseline-Ausnahme und der Ablageentscheidung gemäß §1.5 architektonisch freigegeben.
 
 ---
 
@@ -52,7 +53,7 @@ flowchart TD
         Extractor["AgentContextExtractor (Radius + Center -> Snapshot)"]
     end
 
-    subgraph OverviewUI["Source/Overlays/Overview/AgentCards (WPF & Host)"]
+    subgraph OverviewUI["Source/Overlays/Overview (WPF & Host)"]
         Controller["AgentCardController (Query, Hit-Test, Sizing, Subagents)"]
         Layer["MissionCardLayer / AgentCardLayer (IOverviewAnnotationLayer)"]
         CardDraw["AgentCardChromeRenderer & AgentSatellitePillRenderer"]
@@ -92,7 +93,7 @@ flowchart TD
 ### Phase 1: Agent Card Refactoring & Plug-Fundament
 
 #### 1.1 Controller Ownership & Host-Adapter
-- **Neues Modul:** `Source/Overlays/Overview/AgentCards/AgentCardController.cs`
+- **Neues Modul:** `Source/Overlays/Overview/AgentCardController.cs`
   - **Abhängigkeiten:** `Func<AnnotationDocument?> getDocument`, `Func<Guid> getDesktop`, `Func<OverviewMode> getMode`, `Func<bool> isStartupIntroActive`, `Func<Guid, Guid?, IReadOnlyList<CanvasRect>> getObstacles`, `Func<CanvasAnnotation, CanvasRect?> getContainerZone`, `IAgentSessionManager sessionManager`.
   - **Methoden & Verträge:**
     - `IEnumerable<MissionAgentCard> QueryCards()`: Filtert strikt nach aktuellem Desktop, `CurrentMode == OverviewMode.Zooming`, `!IsStartupIntroActive`, `!item.InInventory` und `MissionAgentCard.IsCard(item)`.
@@ -143,7 +144,7 @@ flowchart TD
     - Backup-Wiederherstellung (`.bak`) in `AnnotationPersistence` bleibt unberührt.
 
 #### 1.3 Geteilter Layout-Vertrag & Überlappungsfreie Geometrie
-- **Neues Modul:** `Source/Overlays/Overview/AgentCards/AgentCardLayout.cs`
+- **Neues Modul:** `Source/Overlays/Overview/AgentCardLayout.cs`
   - Definiert die geteilte DIP-Geometrie für Rendering und Hit-Testing mit **strikt disjunkten Sichtbarkeitsregeln**:
     - **Mindestgröße für Steuerelemente (`HasCardControls`):** `card.Width >= 160 && card.Height >= 50` (unterhalb dieser Größe wird nur der Mini-Titel gerendert).
     - **Obere Steuerleiste (Höhe 26 DIPs, Y = card.Y + 10):**
@@ -162,8 +163,8 @@ flowchart TD
       - Bei reduzierter Höhe (`Height < 135`) wird der Toggle ausgeblendet, wodurch Überschneidungen mit oberen Controls mathematisch ausgeschlossen sind.
   - **Separierte World-Geometrie für Terminal:** `AgentTerminalOverlayWindow` nutzt weiterhin die bewährte World-Space-Berechnung `TerminalDrawerRect(CanvasRect card)`.
 - **Neue Renderer:**
-  - `Source/Overlays/Overview/AgentCards/AgentCardChromeRenderer.cs`: Zeichnet die disjunkte Steuerleiste, Telemetry-Pill, Environment-Pill und Terminal/Toggle.
-  - `Source/Overlays/Overview/AgentCards/AgentSatellitePillRenderer.cs`: Zeichnet Satellite-Pill bei World-Height `<= 60`.
+  - `Source/Overlays/Overview/AgentCardChromeRenderer.cs`: Zeichnet die disjunkte Steuerleiste, Telemetry-Pill, Environment-Pill und Terminal/Toggle.
+  - `Source/Overlays/Overview/AgentSatellitePillRenderer.cs`: Zeichnet Satellite-Pill bei World-Height `<= 60`.
 - **MissionCardLayer:** Projiziert jede Karte einmalig via `context.View.WorldToDip(card.Bounds)` und delegiert an den passenden Renderer.
 
 #### 1.4 Verifikation Phase 1
@@ -178,6 +179,22 @@ flowchart TD
   powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Run-Tests.ps1 -Configuration Release -NoBuild -NoPrompt -Filter 'FullyQualifiedName~AgentCard|FullyQualifiedName~AgentPromptDropTests|FullyQualifiedName~AgentEnvironmentTests|FullyQualifiedName~SubagentPlacementTests|FullyQualifiedName~AgentTerminalOverlayTests|FullyQualifiedName~MissionControlWindowTests|FullyQualifiedName~AnnotationPersistenceTests|FullyQualifiedName~CanvasAnnotationTests|FullyQualifiedName~AnnotationClipboardTests'
   powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Run-Tests.ps1 -Configuration Release -NoBuild -NoPrompt
   ```
+
+#### 1.5 Implementierungsfreigabe und native Baseline-Ausnahme
+
+Der Architect akzeptiert für Phase 1 die fünf vorbestehenden nativen Testfehler aus der vom Programmer als `dc7ef9` gemeldeten Baseline-Reproduktion. Der gezielte Baseline-Lauf im separaten Checkout `phase1-native-baseline-fe8ddf0d` und beide nativen Phasen der Implementierungsläufe stimmen für jeden Fall beim Testnamen, bei der Fehlermeldung und beim ersten Testquellcode-Frame überein. Der Baseline-TRX enthält keinen Commit-SHA, und `dc7ef9` ist lokal nicht auflösbar. Der verifizierte direkte Parent des Implementierungscommits ist `bdc7ef9bd45e213c19793cba6a7aa9458cb7bf33`. Dieser Commit enthält gegenüber seinem Parent ausschließlich Änderungen an den beiden Architektur-Dokumenten.
+
+| Akzeptierter nativer Testfall | Fehlersignatur |
+| --- | --- |
+| `WebResourcePlacementNativeTests.SmallWorkAreaCanZoomOutAndPanWithoutCancellingPlacement` mit `keyboard: false` | `InvalidOperationException` durch leeren Nullable-Wert, `WebResourcePlacementNativeTests.cs` Zeile 143. |
+| `WebResourcePlacementNativeTests.SmallWorkAreaCanZoomOutAndPanWithoutCancellingPlacement` mit `keyboard: true` | `InvalidOperationException` durch leeren Nullable-Wert, `WebResourcePlacementNativeTests.cs` Zeile 143. |
+| `OverviewToolIntegrationTests.WindowDoubleClickStillNavigatesAfterTheSecondMouseDownAcquiresOwnership` | Erwartet `Hidden`, erhalten `Zooming`, `OverviewToolIntegrationTests.cs` Zeile 30. |
+| `ShapeEditorTests.ShapeEditorUIAllowsStylingDepthAndDimensions` | `InvalidOperationException`, da die Sequenz kein passendes Element enthält, `ShapeEditorTests.cs` Zeile 127. |
+| `OverviewWindowInteractionIntegrationTests.InteractControlWheelPansCanvasWithoutActivatingApp` | Erwarteter Zoom `1`, erhalten etwa `0,9`, `OverviewWindowInteractionIntegrationTests.cs` Zeile 288. |
+
+Der vollständige Release-Lauf unter Mutex bleibt Pflicht. Die fokussierte Suite und die nicht-native Phase müssen vollständig bestehen. In der nativen Phase sind ausschließlich die oben aufgeführten Fehler mit übereinstimmender Signatur zulässig. Jeder weitere oder abweichende Fehler blockiert die Abnahme. Die zuletzt dokumentierten Läufe ergaben 136 bestandene fokussierte Tests, 2.042 bestandene nicht-native Tests sowie 299 bestandene und fünf fehlgeschlagene native Tests. Der Runner meldet die fünf Ausnahmen weiterhin als Fehler. [Code-Review und Testartefakte](../../../agent_card_phase1/.agents/specs/REVIEW_REPORT_phase_1.md#test-evidence-and-native-baseline) · [Architect-Freigabe](ARCHITECT_REVIEW_phase_1.md#implementation-review-disposition)
+
+`AgentCardController.cs`, `AgentCardLayout.cs`, `AgentCardChromeRenderer.cs` und `AgentSatellitePillRenderer.cs` bleiben direkt unter `Source/Overlays/Overview/`. Die Ablage bei `MissionCardLayer.cs` und den bestehenden Agent-Card-Komponenten ist freigegeben, da die geplante Trennung der Verantwortlichkeiten bereits in den vier Typen umgesetzt ist.
 
 ---
 
@@ -267,7 +284,7 @@ flowchart TD
 | Schritt | Dateien & Aufgaben | Akzeptanzkriterien |
 | :--- | :--- | :--- |
 | **1** | `Modules/CanvasView/AgentCards/AgentPlugModels.cs`, `Annotations.cs` | Immutable `AgentCardPlugsState`, defensive Kopien, `[JsonIgnore(Condition = WhenWritingNull)]`. Validierung in `AnnotationDocument.Validate` (Owner entspricht Card-Prädikat, max. 4 eindeutige Slots, endliche Offsets/Radien, Schutz gegen null-Slots/ungültige Enums). Reihenfolge-unabhängige Value-Equality: No-Op-Edits verändern `Revision` und History nicht. Bestehende `annotations.json` laden unverändert. |
-| **2** | `Source/Overlays/Overview/AgentCards/AgentCardLayout.cs` | Shared DIP-Geometrie für Controls. Behebt den DPI-Bug in `TryHandleAgentCardClick` durch `pointer.View.LocalToDip(pointer.Position)`. Überlappungsfreie Schwellenwerte (`Width >= 160 && Height >= 50` für Steuerleiste, `Height >= 75` für Telemetry, `Height >= 105` für Environment, `Height >= 135` für Toggle, `Height >= 180` für Drawer). Disjointness-Unit-Tests für alle Controls. |
-| **3** | `Source/Overlays/Overview/AgentCards/AgentCardChromeRenderer.cs`, `AgentSatellitePillRenderer.cs`, `MissionCardLayer.cs` | Reines Rendering extrahiert. Einmalige Projektion via `WorldToDip`. Kompakte Pille bei World-Height <= 60. Vorhandene Zeichen- und Layer-Tests bleiben grün. Geprüft bei 100% und skaliertem DPI sowie negativem Monitor-Ursprung. |
-| **4** | `Source/Overlays/Overview/AgentCards/AgentCardController.cs`, `OverviewManager.Missions.cs` | Card-Query (inkl. 6×4 DIP Culling), Hit-Test, Profilwechsel (Avatar vs Menü), Größenskalierung (Obstacle-Ausschluss von `cardId`, Terminal-Cleanup vor Bounds-Änderung) und Spawning (Obstacle-Ausschluss von `parentCardId`) in Controller verlagert. `OverviewManager` behält Methoden als Adapter. Host behält Window/Dialog/Polling-Hoheit. |
-| **5** | `Tests/AgentCardRefactoringTests.cs` & Gesamttestlauf | Neue Unit-Tests für Persistenz (v1-Kompatibilität, Backup, Validation, No-Op), Controller und Renderer (Disjointness, Culling, DPI); Gesamtsuite unter Mutex via `Tools\Run-Tests.ps1 -Configuration Release -NoPrompt` fehlerfrei. |
+| **2** | `Source/Overlays/Overview/AgentCardLayout.cs` | Shared DIP-Geometrie für Controls. Behebt den DPI-Bug in `TryHandleAgentCardClick` durch `pointer.View.LocalToDip(pointer.Position)`. Überlappungsfreie Schwellenwerte (`Width >= 160 && Height >= 50` für Steuerleiste, `Height >= 75` für Telemetry, `Height >= 105` für Environment, `Height >= 135` für Toggle, `Height >= 180` für Drawer). Disjointness-Unit-Tests für alle Controls. |
+| **3** | `Source/Overlays/Overview/AgentCardChromeRenderer.cs`, `AgentSatellitePillRenderer.cs`, `MissionCardLayer.cs` | Reines Rendering extrahiert. Einmalige Projektion via `WorldToDip`. Kompakte Pille bei World-Height <= 60. Vorhandene Zeichen- und Layer-Tests bleiben grün. Geprüft bei 100% und skaliertem DPI sowie negativem Monitor-Ursprung. |
+| **4** | `Source/Overlays/Overview/AgentCardController.cs`, `OverviewManager.Missions.cs` | Card-Query (inkl. 6×4 DIP Culling), Hit-Test, Profilwechsel (Avatar vs Menü), Größenskalierung (Obstacle-Ausschluss von `cardId`, Terminal-Cleanup vor Bounds-Änderung) und Spawning (Obstacle-Ausschluss von `parentCardId`) in Controller verlagert. `OverviewManager` behält Methoden als Adapter. Host behält Window/Dialog/Polling-Hoheit. |
+| **5** | `Tests/AgentCardRefactoringTests.cs` & Gesamttestlauf | Neue Unit-Tests für Persistenz (v1-Kompatibilität, Backup, Validierung, No-Op), Controller und Renderer (Disjointness, Culling, DPI). Fokussierte Suite und nicht-native Phase fehlerfrei. Vollständiger Release-Lauf unter Mutex mit ausschließlich den [akzeptierten nativen Baseline-Fehlern aus §1.5](#15-implementierungsfreigabe-und-native-baseline-ausnahme). |
