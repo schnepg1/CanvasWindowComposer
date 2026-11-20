@@ -67,7 +67,8 @@ public sealed class AgentContextOverviewIntegrationTests
                 var expected = new CanvasPoint(target.X + center.X - grab.X, target.Y + center.Y - grab.Y);
                 Assert.Equal(expected.X, draft.Center.X, 8);
                 Assert.Equal(expected.Y, draft.Center.Y, 8);
-                host.Move(At(new(-1350, 245)));
+                var offscreen = passes.Where(surface => surface.Visible).Min(surface => surface.Screen.Bounds.Left) - pass.OriginX - 10;
+                host.Move(At(new(offscreen, 245)));
                 Assert.Equal(expected.X, draft.Center.X, 8);
                 host.Up(release);
                 Assert.False(pass.Capture);
@@ -191,6 +192,43 @@ public sealed class AgentContextOverviewIntegrationTests
             host.Up(canvas);
             Assert.Equal(saved, Slot(host, owner.Id));
             Assert.Equal(before + 2, host.Document.Revision);
+        });
+
+    [Fact]
+    [Trait("Category", "NativeRendering")]
+    public void SizeErrorKeepsTheDraftAndHeldEnterDoesNotRetryIt() =>
+        WorkspaceViewTests.OnSta(() =>
+        {
+            using var host = new AgentPlugTrayTestHost();
+            var owner = AddContextCard(host, out _);
+            var overflow = new AgentContextSnapshot(1, host.Desktop, DateTimeOffset.UtcNow, new(0, 0), 600,
+                [new(Guid.NewGuid(), new string('x', 16 * 1024 * 1024), new(0, 0, 120, 120))], [], [], []);
+            var extra = AgentPlugStateTests.Card(host.Desktop, 200_000, 200_000, 340, 150) with
+            {
+                AgentPlugs = new(false, [new(AgentPlugKind.Context, false, default, ContextCenter: new(0, 0),
+                    ContextRadius: 600, FrozenContext: overflow)])
+            };
+            host.Document.Put(extra);
+            var pass = host.Pass;
+            host.Click(Header(host, owner.Id, AgentContextHeader.Search));
+            var session = Assert.IsType<AgentContextRadiusSession>(Session(host));
+            var before = host.Document.Revision;
+            pass.OnKey!(pass, new KeyEventArgs(Keys.Enter));
+            Field<OverviewFrameScheduler>(host.Overview, "_visualFrames").Flush();
+            Assert.Same(session, Session(host));
+            Assert.Contains("16 MiB", Frame(pass).AgentContextMessage);
+            Assert.Equal(before, host.Document.Revision);
+            Assert.Null(Slot(host, owner.Id).FrozenContext);
+
+            Assert.True(host.Document.Update(extra with { AgentPlugs = null }));
+            pass.OnKey(pass, new KeyEventArgs(Keys.Enter));
+            Assert.Equal(before + 1, host.Document.Revision);
+            Assert.Same(session, Session(host));
+            pass.OnKeyReleased!(pass, new KeyEventArgs(Keys.Enter));
+            Key(pass, Keys.Enter);
+            Assert.Equal(before + 2, host.Document.Revision);
+            Assert.Null(Session(host));
+            Assert.NotNull(Slot(host, owner.Id).FrozenContext);
         });
 
     [Fact]

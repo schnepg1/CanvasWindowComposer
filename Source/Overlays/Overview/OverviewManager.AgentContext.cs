@@ -236,12 +236,12 @@ internal sealed partial class OverviewManager
         }
         else if (_agentContextSession is { } session)
         {
-            _agentContextConsumedKeys.Add(e.KeyCode);
+            bool firstPress = _agentContextConsumedKeys.Add(e.KeyCode);
             if (ValidateAgentContext())
             {
                 switch (e.KeyCode)
                 {
-                    case Keys.Enter: CommitAgentContext(); break;
+                    case Keys.Enter when firstPress: CommitAgentContext(); break;
                     case Keys.Escape: CloseAgentContext(); break;
                     case Keys.Up: AdjustAgentContextRadius(session, 1); break;
                     case Keys.Down: AdjustAgentContextRadius(session, -1); break;
@@ -298,14 +298,20 @@ internal sealed partial class OverviewManager
 
     private void CheckAgentContextFocusAfterDeactivation(OverviewOverlay pass)
     {
-        if (_agentContextSession is not { } session || !pass.IsHandleCreated) return;
+        var session = _agentContextSession;
+        if ((session == null && _agentContextConsumedKeys.Count == 0) || !pass.IsHandleCreated) return;
         // Activation of a different canvas pass follows Deactivate in the same native sequence.
         pass.BeginInvoke((Action)(() =>
         {
             if (!ReferenceEquals(session, _agentContextSession) || _passes.Any(p => p.ContainsFocus)) return;
-            _agentContextConsumedKeys.Clear();
-            CloseAgentContext();
+            OnAgentContextFocusLost();
         }));
+    }
+
+    private void OnAgentContextFocusLost()
+    {
+        _agentContextConsumedKeys.Clear();
+        CloseAgentContext();
     }
 
     private void CompleteContextPanelAction(AgentContextPanelHit action)
