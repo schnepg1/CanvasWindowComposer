@@ -123,6 +123,7 @@ internal sealed partial class OverviewManager
         if (_disposed || TrySkipStartupIntro() || CurrentMode != OverviewMode.Zooming || PeekWorking) return;
         if (CloseWindowPeek(focus: true)) return;
         if (CancelWebResourcePlacement()) return;
+        if (_agentSessionsDrawer?.State.IsOpen == true) { _agentSessionsDrawer.ClosePeek(); return; }
         if (_temporaryDrawer?.State.IsOpen == true) { _temporaryDrawer.ClosePeek(); return; }
         if (_backpack?.Panel.IsOpen == true) { SetInventoryVisible(false); return; }
         if (CloseSettingsPopup()) return;

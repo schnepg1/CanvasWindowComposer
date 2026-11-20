@@ -1,0 +1,442 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+
+namespace CanvasDesktop;
+
+/// <summary>
+/// Presentation-only side drawer for live Herdr sessions: a permanent rail, project
+/// groups and one camera-flight action per row. It owns no processes or canvas state.
+/// </summary>
+internal sealed class AgentSessionsDrawerPanel : UserControl
+{
+    internal const double RailWidth = 36, PanelWidth = 396, FullWidth = RailWidth + PanelWidth;
+
+    private readonly TextBlock _name = new(), _count = new(), _railCount = new(), _status = new(), _empty = new();
+    private readonly TextBlock _chevron = new() { FontSize = 26, HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly Button _rail;
+    private readonly Border _shell;
+    private readonly StackPanel _rows = new();
+    private readonly ScrollViewer _scroll;
+    private readonly HashSet<string> _seen = new(StringComparer.OrdinalIgnoreCase);
+    private AgentSessionDirectory _directory = AgentSessionDirectory.Empty;
+    private string _signature = "";
+    private bool _built, _reduceMotion;
+
+    /// <summary>The user folded or unfolded the drawer.</summary>
+    public event Action? ToggleRequested;
+    /// <summary>The refresh button was pressed.</summary>
+    public event Action? RefreshRequested;
+    /// <summary>The fly button of a linked row was pressed.</summary>
+    public event Action<Guid>? FlyRequested;
+
+    private static SolidColorBrush Ink(string color) => (SolidColorBrush)new BrushConverter().ConvertFromString(color)!;
+
+    public AgentSessionsDrawerPanel()
+    {
+        Width = FullWidth;
+        HorizontalAlignment = HorizontalAlignment.Left;
+        FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
+        Foreground = Ink("#E7EFF6");
+        Focusable = true;
+
+        var root = new Grid();
+        root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(RailWidth) });
+        root.ColumnDefinitions.Add(new ColumnDefinition());
+        Content = root;
+
+        var railBody = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        railBody.Children.Add(_chevron);
+        railBody.Children.Add(new TextBlock
+        {
+            Text = "AGENTS",
+            FontSize = 9.5,
+            FontWeight = FontWeights.SemiBold,
+            LayoutTransform = new RotateTransform(-90),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 10, 0, 10)
+        });
+        _railCount.FontSize = 11;
+        _railCount.HorizontalAlignment = HorizontalAlignment.Center;
+        railBody.Children.Add(_railCount);
+
+        _rail = new Button
+        {
+            Content = railBody,
+            Background = Ink("#203B4C"),
+            Foreground = Ink("#A5EBE0"),
+            BorderBrush = Ink("#466577"),
+            BorderThickness = new Thickness(1, 1, 0, 1),
+            Padding = new Thickness(0),
+            Cursor = Cursors.Hand,
+            Height = 176,
+            VerticalAlignment = VerticalAlignment.Top,
+            ToolTip = "Open agent sessions"
+        };
+        AutomationProperties.SetName(_rail, "Toggle agent sessions drawer");
+        _rail.Click += (_, _) => ToggleRequested?.Invoke();
+        root.Children.Add(_rail);
+
+        SetExpanded(false);
+
+        _shell = new Border
+        {
+            Background = new LinearGradientBrush(Color.FromRgb(23, 38, 52), Color.FromRgb(12, 22, 34), 90),
+            BorderBrush = Ink("#466577"),
+            BorderThickness = new Thickness(0, 1, 1, 1),
+            CornerRadius = new CornerRadius(0, 14, 14, 0),
+            Padding = new Thickness(18)
+        };
+        Grid.SetColumn(_shell, 1);
+        root.Children.Add(_shell);
+
+        var layout = new Grid();
+        _shell.Child = layout;
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        layout.RowDefinitions.Add(new RowDefinition());
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var header = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
+        layout.Children.Add(header);
+        header.Children.Add(new TextBlock
+        {
+            Text = "HERDR RUNTIME",
+            FontSize = 10.5,
+            FontWeight = FontWeights.Bold,
+            Foreground = Ink("#80DBCD")
+        });
+        _name.Text = "Agent sessions";
+        _name.FontSize = 20;
+        _name.FontWeight = FontWeights.SemiBold;
+        _name.Margin = new Thickness(0, 4, 0, 3);
+        header.Children.Add(_name);
+        _count.FontSize = 11;
+        _count.Foreground = Ink("#94ABBF");
+        header.Children.Add(_count);
+
+        var list = new Grid();
+        Grid.SetRow(list, 1);
+        layout.Children.Add(list);
+        _scroll = new ScrollViewer
+        {
+            Content = _rows,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Padding = new Thickness(0, 0, 5, 0)
+        };
+        list.Children.Add(_scroll);
+        _empty.Text = "No live agent sessions.\n\nSessions started from Canvas agent cards appear here, grouped by project.";
+        _empty.TextWrapping = TextWrapping.Wrap;
+        _empty.TextAlignment = TextAlignment.Center;
+        _empty.Foreground = Ink("#94ABBF");
+        _empty.FontSize = 12.5;
+        _empty.LineHeight = 22;
+        _empty.VerticalAlignment = VerticalAlignment.Center;
+        _empty.Visibility = Visibility.Collapsed;
+        list.Children.Add(_empty);
+
+        var footer = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
+        Grid.SetRow(footer, 2);
+        layout.Children.Add(footer);
+        _status.TextWrapping = TextWrapping.Wrap;
+        _status.FontSize = 11;
+        _status.LineHeight = 16;
+        _status.Foreground = Ink("#AEC2D1");
+        footer.Children.Add(_status);
+        var refresh = new Button
+        {
+            Content = "Refresh sessions",
+            Margin = new Thickness(0, 10, 0, 0),
+            Padding = new Thickness(10, 6, 10, 6),
+            Background = Ink("#233D50"),
+            Foreground = Ink("#A5EBE0"),
+            BorderBrush = Ink("#426275"),
+            Cursor = Cursors.Hand,
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        AutomationProperties.SetName(refresh, "Refresh agent sessions");
+        refresh.Click += (_, _) => RefreshRequested?.Invoke();
+        footer.Children.Add(refresh);
+
+        Update(AgentSessionDirectory.Empty, null, reduceMotion: false);
+    }
+
+    public void SetExpanded(bool expanded)
+    {
+        _chevron.Text = expanded ? "\u2039" : "\u203a";
+        _rail.ToolTip = expanded ? "Fold agent sessions" : "Open agent sessions";
+    }
+
+    public void Update(AgentSessionDirectory directory, string? status, bool reduceMotion)
+    {
+        _directory = directory;
+        _reduceMotion = reduceMotion;
+        _count.Text = directory.TotalCount == 1
+            ? $"1 live session \u00b7 {directory.ProjectCount} project"
+            : $"{directory.TotalCount} live sessions \u00b7 {directory.ProjectCount} projects";
+        _railCount.Text = directory.TotalCount.ToString();
+        _status.Text = status ?? "";
+        var signature = Signature(directory);
+        if (_built && signature == _signature) return;
+        _signature = signature;
+        Rebuild();
+    }
+
+    public void SetStatus(string? status) => _status.Text = status ?? "";
+
+    private static string Signature(AgentSessionDirectory directory) => string.Join("\u001f",
+        directory.Projects.SelectMany(project => new[] { "P:" + project.Folder }
+            .Concat(project.Sessions.Select(session => string.Join('|', "S", session.Address, session.Title,
+                session.AgentLabel, session.Link, session.AgentState, session.ProjectFolder, session.CardId)))));
+
+    private void Rebuild()
+    {
+        _built = true;
+        double offset = _scroll.VerticalOffset;
+        _rows.Children.Clear();
+        _empty.Visibility = _directory.TotalCount == 0 ? Visibility.Visible : Visibility.Collapsed;
+        int stagger = 0;
+        foreach (var project in _directory.Projects)
+        {
+            _rows.Children.Add(BuildProjectHeader(project));
+            foreach (var entry in project.Sessions)
+            {
+                bool added = !_seen.Contains(entry.Address);
+                var row = BuildRow(entry);
+                _rows.Children.Add(row);
+                if (added && !_reduceMotion)
+                {
+                    var delay = TimeSpan.FromMilliseconds(Math.Min(stagger++, 6) * 45);
+                    var move = new TranslateTransform();
+                    row.RenderTransform = move;
+                    var duration = TimeSpan.FromMilliseconds(320);
+                    move.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(26, 0, duration)
+                    { BeginTime = delay, EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+                    row.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, duration) { BeginTime = delay });
+                }
+            }
+        }
+        var live = _directory.Projects.SelectMany(p => p.Sessions.Select(s => s.Address)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        _seen.IntersectWith(live);
+        _seen.UnionWith(live);
+        _scroll.ScrollToVerticalOffset(offset);
+    }
+
+    private static FrameworkElement BuildProjectHeader(AgentSessionProject project)
+    {
+        var panel = new StackPanel { Margin = new Thickness(0, 8, 0, 5) };
+        var title = new Grid();
+        title.ColumnDefinitions.Add(new ColumnDefinition());
+        title.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var name = new TextBlock
+        {
+            Text = project.Name,
+            FontSize = 12.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = Ink("#7DD3FC"),
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        title.Children.Add(name);
+        var count = new TextBlock
+        {
+            Text = project.Sessions.Count.ToString(),
+            FontSize = 10.5,
+            Foreground = Ink("#94A3B8"),
+            Margin = new Thickness(8, 0, 0, 0)
+        };
+        Grid.SetColumn(count, 1);
+        title.Children.Add(count);
+        panel.Children.Add(title);
+
+        var folder = new TextBlock
+        {
+            Text = string.IsNullOrWhiteSpace(project.Folder) ? "No folder reported" : project.Folder,
+            FontSize = 9.5,
+            Foreground = Ink("#8299AB"),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            ToolTip = project.Folder
+        };
+        panel.Children.Add(folder);
+        return panel;
+    }
+
+    private FrameworkElement BuildRow(AgentSessionEntry entry)
+    {
+        var background = entry.Link == AgentSessionLinkState.Orphaned ? "#33281A" : "#1D3042";
+        var border = entry.Link == AgentSessionLinkState.Orphaned ? "#7C5B2A" : "#344F63";
+        var row = new Border
+        {
+            Background = Ink(background),
+            BorderBrush = Ink(border),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(7),
+            Padding = new Thickness(10, 9, 10, 9),
+            Margin = new Thickness(0, 0, 0, 6),
+            ToolTip = ProjectTooltip(entry)
+        };
+        AutomationProperties.SetName(row, entry.Title);
+
+        var content = new Grid();
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        content.ColumnDefinitions.Add(new ColumnDefinition());
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.Child = content;
+
+        var accent = Accent(entry.AgentAccent);
+        var avatar = new Border
+        {
+            Width = 28,
+            Height = 28,
+            CornerRadius = new CornerRadius(14),
+            Background = new SolidColorBrush(Color.FromArgb(52, accent.R, accent.G, accent.B)),
+            BorderBrush = new SolidColorBrush(accent),
+            BorderThickness = new Thickness(1),
+            Margin = new Thickness(0, 0, 9, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock
+            {
+                Text = Initial(entry.AgentLabel),
+                FontSize = 10,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Brushes.White,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            }
+        };
+        content.Children.Add(avatar);
+
+        var body = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(body, 1);
+        content.Children.Add(body);
+        body.Children.Add(new TextBlock
+        {
+            Text = entry.Title,
+            FontSize = 12.5,
+            FontWeight = FontWeights.SemiBold,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Foreground = Ink("#EDF5FC")
+        });
+
+        var meta = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 3, 0, 0) };
+        meta.Children.Add(new Border
+        {
+            Width = 7,
+            Height = 7,
+            CornerRadius = new CornerRadius(4),
+            Background = new SolidColorBrush(StateColor(entry.AgentState)),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 6, 0)
+        });
+        meta.Children.Add(new TextBlock
+        {
+            Text = $"{entry.AgentLabel} \u00b7 {StateLabel(entry.AgentState)} \u00b7 {entry.Address}",
+            FontSize = 10,
+            Foreground = Ink("#A7BFD0"),
+            TextTrimming = TextTrimming.CharacterEllipsis
+        });
+        body.Children.Add(meta);
+
+        if (entry.Link != AgentSessionLinkState.Linked)
+        {
+            body.Children.Add(new TextBlock
+            {
+                Text = entry.LinkLabel,
+                FontSize = 9.5,
+                Foreground = Ink(entry.Link == AgentSessionLinkState.Orphaned ? "#F2C879" : "#8299AB"),
+                Margin = new Thickness(0, 2, 0, 0)
+            });
+        }
+
+        var fly = BuildFlyButton(entry);
+        Grid.SetColumn(fly, 2);
+        content.Children.Add(fly);
+
+        row.MouseEnter += (_, _) =>
+        {
+            row.Background = Ink(entry.Link == AgentSessionLinkState.Orphaned ? "#3E3121" : "#24405A");
+            row.BorderBrush = Ink(entry.Link == AgentSessionLinkState.Orphaned ? "#9A7335" : "#4C7A9E");
+        };
+        row.MouseLeave += (_, _) =>
+        {
+            row.Background = Ink(background);
+            row.BorderBrush = Ink(border);
+        };
+        return row;
+    }
+
+    private Button BuildFlyButton(AgentSessionEntry entry)
+    {
+        var glyph = new TextBlock
+        {
+            Text = "\u2708",
+            FontSize = 11,
+            Margin = new Thickness(0, 0, 4, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var label = new TextBlock { Text = "Fly", FontSize = 10.5, VerticalAlignment = VerticalAlignment.Center };
+        var stack = new StackPanel { Orientation = Orientation.Horizontal };
+        stack.Children.Add(glyph);
+        stack.Children.Add(label);
+
+        var button = new Button
+        {
+            Content = stack,
+            IsEnabled = entry.CanFly,
+            Padding = new Thickness(7, 3, 8, 3),
+            Margin = new Thickness(8, 0, 0, 0),
+            MinWidth = 56,
+            VerticalAlignment = VerticalAlignment.Center,
+            Cursor = entry.CanFly ? Cursors.Hand : Cursors.Arrow,
+            ToolTip = entry.LinkHint,
+            Background = Ink(entry.CanFly ? "#1E3A8A" : "#1E293B"),
+            BorderBrush = Ink(entry.CanFly ? "#3B82F6" : "#334155"),
+            BorderThickness = new Thickness(1),
+            Foreground = Ink(entry.CanFly ? "#DBEAFE" : "#64748B")
+        };
+        AutomationProperties.SetName(button, "Fly to agent card " + entry.Title);
+        if (entry.CanFly && entry.CardId is { } cardId)
+            button.Click += (_, _) => FlyRequested?.Invoke(cardId);
+        return button;
+    }
+
+    private static string ProjectTooltip(AgentSessionEntry entry)
+    {
+        string folder = string.IsNullOrWhiteSpace(entry.ProjectFolder) ? "No project folder reported" : entry.ProjectFolder;
+        return $"{folder}\nSession {entry.SessionName} ({entry.Address})\n{entry.LinkHint}";
+    }
+
+    private static string StateLabel(string? state) => state switch
+    {
+        null or "" => "no status",
+        _ => state
+    };
+
+    private static Color StateColor(string? state) => state?.ToLowerInvariant() switch
+    {
+        "idle" => Color.FromRgb(52, 211, 153),
+        "working" => Color.FromRgb(96, 165, 250),
+        "done" => Color.FromRgb(167, 139, 250),
+        "blocked" => Color.FromRgb(245, 158, 11),
+        "error" => Color.FromRgb(239, 68, 68),
+        _ => Color.FromRgb(148, 163, 184)
+    };
+
+    private static Color Accent(string hex)
+    {
+        try { return (Color)ColorConverter.ConvertFromString(hex); }
+        catch (FormatException) { return Color.FromRgb(148, 163, 184); }
+    }
+
+    private static string Initial(string label)
+    {
+        if (string.IsNullOrWhiteSpace(label)) return "A";
+        var parts = label.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length >= 2 ? string.Concat(parts[0][0], parts[1][0]) : label[..1].ToUpperInvariant();
+    }
+}

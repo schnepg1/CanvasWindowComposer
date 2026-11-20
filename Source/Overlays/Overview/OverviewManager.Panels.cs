@@ -38,6 +38,11 @@ internal sealed partial class OverviewManager
             _temporaryDrawer.ClampBelowTaskbar = clamp;
             _temporaryDrawer.SetCanvasOwner(CanvasPanelOwner);
         }
+        if (_agentSessionsDrawer != null)
+        {
+            _agentSessionsDrawer.ClampBelowTaskbar = clamp;
+            _agentSessionsDrawer.SetCanvasOwner(CanvasPanelOwner);
+        }
         if (_backgroundEditor != null)
         {
             _backgroundEditor.ClampBelowTaskbar = clamp;
@@ -69,6 +74,10 @@ internal sealed partial class OverviewManager
         _layerCoordinator.Register(CanvasLayerTier.BackpackAndDrawers, "TemporaryDrawer",
             () => _temporaryDrawer?.RaiseWithoutActivation(),
             () => _temporaryDrawer is { IsVisible: true });
+
+        _layerCoordinator.Register(CanvasLayerTier.BackpackAndDrawers, "AgentSessionsDrawer",
+            () => _agentSessionsDrawer?.RaiseWithoutActivation(),
+            () => _agentSessionsDrawer is { IsVisible: true });
 
         _layerCoordinator.Register(CanvasLayerTier.DockAndToolbars, "UnifiedDock",
             () => _unifiedDock?.RaiseWithoutActivation(),

@@ -242,4 +242,61 @@ public class HerdrSessionsTests
             ],
             runArgsWithPrompt);
     }
+
+    [Fact]
+    public void ReadSessionKeepsCanvasCardIdentityAndAgentExecutable()
+    {
+        using var json = JsonDocument.Parse("""
+        {
+            "address": "t1h",
+            "state": "live",
+            "status": "idle",
+            "cwd": "C:\\Projects\\Canvas",
+            "name": "8a0fe3a5e00b4c298e85a52f88aa751c",
+            "agent": "codex"
+        }
+        """);
+
+        var session = HerdrSessions.ReadSession(json.RootElement);
+
+        Assert.Equal(Guid.Parse("8a0fe3a5-e00b-4c29-8e85-a52f88aa751c"), session.CardId);
+        Assert.Equal("8a0fe3a5e00b4c298e85a52f88aa751c", session.Name);
+        Assert.Equal("codex", session.AgentExecutable);
+        Assert.True(session.IsLive);
+    }
+
+    [Fact]
+    public void ReadSessionLeavesNamedTerminalsWithoutACardLink()
+    {
+        using var json = JsonDocument.Parse("""
+        {
+            "address": "t5p",
+            "state": "live",
+            "status": "done",
+            "cwd": "C:\\Projects\\Canvas",
+            "name": "architect",
+            "agent": "codex"
+        }
+        """);
+
+        var session = HerdrSessions.ReadSession(json.RootElement);
+
+        Assert.Null(session.CardId);
+        Assert.Equal("architect", session.Name);
+    }
+
+    [Theory]
+    [InlineData("codex", "codex")]
+    [InlineData(@"C:\\Users\\Dev\\AppData\\Local\\Microsoft\\WinGet\\Links\\opencode.exe", "opencode")]
+    [InlineData("antigravity", "gemini")]
+    [InlineData("agy.exe", "gemini")]
+    public void FindAgentForExecutableResolvesSupportedAgents(string executable, string expectedId)
+        => Assert.Equal(expectedId, HerdrSessions.FindAgentForExecutable(executable)?.Id);
+
+    [Theory]
+    [InlineData("powershell.exe")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void FindAgentForExecutableLeavesPlainTerminalsUnclassified(string? executable)
+        => Assert.Null(HerdrSessions.FindAgentForExecutable(executable));
 }
