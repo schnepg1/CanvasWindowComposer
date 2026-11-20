@@ -1,6 +1,8 @@
 using System.Drawing;
 using System.Windows.Forms;
 using CanvasDesktop.CanvasView;
+using Windows.Win32;
+using Windows.Win32.Foundation;
 using static CanvasDesktop.Tests.AgentCableOverviewIntegrationTests;
 using static CanvasDesktop.Tests.AgentPlugTrayTestHost;
 
@@ -192,6 +194,40 @@ public sealed class AgentContextOverviewIntegrationTests
             host.Up(canvas);
             Assert.Equal(saved, Slot(host, owner.Id));
             Assert.Equal(before + 2, host.Document.Revision);
+        });
+
+    [Fact]
+    [Trait("Category", "NativeRendering")]
+    public void EnterHeldBeforeOpeningCannotConfirmUntilPressedAgain() =>
+        WorkspaceViewTests.OnSta(() =>
+        {
+            using var host = new AgentPlugTrayTestHost();
+            var owner = AddContextCard(host, out _);
+            var pass = host.Pass;
+            var search = Header(host, owner.Id, AgentContextHeader.Search);
+            long before = host.Document.Revision;
+
+            const uint keyDown = 0x0100, keyUp = 0x0101;
+            const int previousKeyState = 1 << 30, enterScanCode = 0x1C;
+            void SendEnter(uint message, int flags = 0) => PInvoke.SendMessage((HWND)pass.Handle,
+                message, (WPARAM)(nuint)Keys.Enter, (LPARAM)(1 | (enterScanCode << 16) | flags));
+
+            SendEnter(keyDown);
+            host.Click(search);
+            var draft = Assert.IsType<AgentContextRadiusSession>(Session(host));
+            SendEnter(keyDown, previousKeyState);
+            SendEnter(keyDown, previousKeyState);
+            Assert.Same(draft, Session(host));
+            Assert.Equal(before, host.Document.Revision);
+            Assert.Null(Slot(host, owner.Id).FrozenContext);
+
+            SendEnter(keyUp, previousKeyState | int.MinValue);
+            Assert.Same(draft, Session(host));
+            SendEnter(keyDown);
+            Assert.Null(Session(host));
+            Assert.Equal(before + 1, host.Document.Revision);
+            Assert.NotNull(Slot(host, owner.Id).FrozenContext);
+            SendEnter(keyUp, previousKeyState | int.MinValue);
         });
 
     [Fact]

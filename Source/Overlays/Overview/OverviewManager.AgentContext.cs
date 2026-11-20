@@ -228,7 +228,7 @@ internal sealed partial class OverviewManager
         return true;
     }
 
-    private bool RouteAgentContextKey(KeyEventArgs e, bool release)
+    private bool RouteAgentContextKey(KeyEventArgs e, bool release, bool isEnterRepeat = false)
     {
         if (release)
         {
@@ -241,7 +241,7 @@ internal sealed partial class OverviewManager
             {
                 switch (e.KeyCode)
                 {
-                    case Keys.Enter when firstPress: CommitAgentContext(); break;
+                    case Keys.Enter when firstPress && !isEnterRepeat: CommitAgentContext(); break;
                     case Keys.Escape: CloseAgentContext(); break;
                     case Keys.Up: AdjustAgentContextRadius(session, 1); break;
                     case Keys.Down: AdjustAgentContextRadius(session, -1); break;
@@ -353,16 +353,23 @@ internal sealed partial class OverviewManager
         var places = workspace?.Items.Select(item => new AgentContextPlaceholderSource(item.Id, item.DesktopId,
             item.Title, item.Name, item.WebResource?.Url, item.Target, item.ExecutablePath, ContextBounds(item.Bounds),
             item.Bounds.InInventory, item.Bounds.PinnedToScreen)).ToArray() ?? [];
-        var zones = workspace?.Zones.Where(zone => zone.DesktopId == session.DesktopId && !zone.InInventory).ToArray() ?? [];
-        if (zones.Select(zone => zone.Id).Distinct().Count() != zones.Length)
-            throw new ArgumentException("Frozen context contains duplicate zone IDs.");
-        var hierarchy = new ZoneHierarchy(zones);
-        var areas = zones.Select(zone => new AgentContextZoneSource(zone.DesktopId,
-            new AgentContextZone(zone.Id, zone.Name, zone.IsTemporaryArea ? AgentContextZoneKind.Temporary
-                : zone.IsMission ? AgentContextZoneKind.Mission : AgentContextZoneKind.Project,
-                new(ContextBounds(zone.Bounds)), hierarchy.Parent(zone.Id), zone.ItemIds.ToImmutableArray()))).ToArray();
+        var areas = CaptureAgentContextZones(session.DesktopId, workspace?.Zones ?? []);
         return AgentContextExtractor.Capture(session.DesktopId, DateTimeOffset.UtcNow, session.Center, session.Radius,
             noteAndLinkSources, places, areas);
+    }
+
+    internal static AgentContextZoneSource[] CaptureAgentContextZones(Guid desktopId, IReadOnlyList<WorkspaceZone> workspaceZones)
+    {
+        var zones = workspaceZones.Where(zone => zone.DesktopId == desktopId).ToArray();
+        if (zones.Select(zone => zone.Id).Distinct().Count() != zones.Length)
+            throw new ArgumentException("Frozen context contains duplicate zone IDs.");
+        // Resolve immediate parents before the extractor filters inventory and radius.
+        var hierarchy = new ZoneHierarchy(zones);
+        return zones.Select(zone => new AgentContextZoneSource(zone.DesktopId,
+            new AgentContextZone(zone.Id, zone.Name, zone.IsTemporaryArea ? AgentContextZoneKind.Temporary
+                : zone.IsMission ? AgentContextZoneKind.Mission : AgentContextZoneKind.Project,
+                new(ContextBounds(zone.Bounds)), hierarchy.Parent(zone.Id), zone.ItemIds.ToImmutableArray()),
+            zone.InInventory)).ToArray();
     }
 
     private static CanvasRect ContextBounds(WorldRect bounds) => new(bounds.X, bounds.Y, bounds.W, bounds.H);

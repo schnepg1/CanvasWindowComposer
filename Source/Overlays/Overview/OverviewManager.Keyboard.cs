@@ -9,7 +9,7 @@ internal sealed partial class OverviewManager
 {
     private void HandleKeyDown(OverviewOverlay pass, KeyEventArgs e)
     {
-        if (RouteAgentContextKey(e, release: false)) return;
+        if (RouteAgentContextKey(e, release: false, isEnterRepeat: pass.IsEnterKeyRepeat)) return;
         if (DesktopHandoffPending)
         {
             if (e.KeyCode == Keys.Escape) OpenDesktopHandoffRecovery(pass);

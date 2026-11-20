@@ -79,6 +79,28 @@ public sealed class AgentContextExtractorTests
     }
 
     [Fact]
+    public void CaptureOmitsAnInventoryParentAndKeepsTheIncludedGrandparent()
+    {
+        WorkspaceZone NestedZone(int id, double halfWidth) => new()
+        {
+            Id = Id(id), DesktopId = _desktop, Name = $"Zone {id}",
+            Bounds = new WorldRect { X = Center.X - halfWidth, Y = Center.Y - halfWidth, W = 2 * halfWidth, H = 2 * halfWidth }
+        };
+
+        var grandparent = NestedZone(1, 110);
+        var parent = NestedZone(2, 70);
+        var child = NestedZone(3, 30);
+        WorkspaceZone[] zones = [grandparent, parent, child];
+        var allVisible = Capture([], [], OverviewManager.CaptureAgentContextZones(_desktop, zones));
+        Assert.Equal(parent.Id, allVisible.Zones.Single(zone => zone.Id == child.Id).ParentId);
+
+        parent.InInventory = true;
+        var captured = Capture([], [], OverviewManager.CaptureAgentContextZones(_desktop, zones));
+        Assert.Equal(new[] { grandparent.Id, child.Id }, captured.Zones.Select(zone => zone.Id));
+        Assert.Null(captured.Zones.Single(zone => zone.Id == child.Id).ParentId);
+    }
+
+    [Fact]
     public void AmbiguousNodeIdFailsCaptureAndEmptySelectionSucceeds()
     {
         var duplicate = Note(-300, -300, "note");
