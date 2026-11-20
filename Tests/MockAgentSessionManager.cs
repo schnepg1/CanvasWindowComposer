@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -8,9 +9,10 @@ namespace CanvasDesktop.Tests;
 
 internal sealed class MockAgentSessionManager : IAgentSessionManager
 {
-    public IReadOnlyList<AgentProfile> SupportedAgents => HerdrSessions.SupportedAgents;
-    public AgentProfile DefaultAgent => HerdrSessions.DefaultAgent;
-    public AgentProfile FindAgent(string? id) => HerdrSessions.FindAgent(id);
+    public IReadOnlyList<AgentProfile> SupportedAgents { get; init; } = HerdrSessions.SupportedAgents;
+    public AgentProfile DefaultAgent => SupportedAgents[0];
+    public AgentProfile FindAgent(string? id) =>
+        SupportedAgents.FirstOrDefault(agent => string.Equals(agent.Id, id, StringComparison.OrdinalIgnoreCase)) ?? DefaultAgent;
 
     public List<(Guid Card, string Prompt, string? Folder)> SentPrompts { get; } = [];
     public ConcurrentQueue<(Guid Card, string Prompt, string? Folder, AgentProfile? Agent)> SentPromptRequests { get; } = new();

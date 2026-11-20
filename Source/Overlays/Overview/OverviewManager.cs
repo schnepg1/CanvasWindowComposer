@@ -354,6 +354,8 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
         _camera.MaxZoom = _appConfig.MaximumZoom;
 
         _visualFrames = new OverviewFrameScheduler(ScheduleVisualFrame, DrawVisualFrame);
+        _agentCardController = new(() => _annotationDocument, () => _annotationDesktop(), () => CurrentMode,
+            () => IsStartupIntroActive, GetPlacementObstacles, GetContainerZoneForCard, () => HerdrSessions);
         _zoneTool = new ZoneCanvasTool(() => _zones != null,
             () => _zones?.Items ?? Array.Empty<ZoneView>(), ZoneMoveMembers);
         _zoneTool.Completed += OnZoneToolCompleted;

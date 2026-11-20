@@ -177,20 +177,7 @@ internal sealed partial class OverviewManager
                     menu = _annotationContextMenu = AgentCardContextMenuBuilder.Build(
                         note,
                         isLive,
-                        agent => pass.BeginInvoke(() =>
-                        {
-                            if (!_disposed)
-                            {
-                                var current = _annotationDocument.Items.FirstOrDefault(i => i.Id == note.Id);
-                                if (current != null)
-                                {
-                                    var updated = current with { AgentRole = agent.Id };
-                                    _annotationDocument.Put(updated);
-                                    _annotationStore?.Save();
-                                    ReconcileVisuals();
-                                }
-                            }
-                        }),
+                        agent => pass.BeginInvoke(() => SetAgentProfile(note.Id, agent.Id)),
                         () => pass.BeginInvoke(() =>
                         {
                             if (!_disposed)
