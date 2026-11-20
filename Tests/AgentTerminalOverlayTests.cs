@@ -420,7 +420,7 @@ public class AgentTerminalOverlayTests
 
                 // 2. Stop the agent session while the terminal is folded out
                 overview.StopAgentSession(missionCard);
-                System.Windows.Forms.Application.DoEvents();
+                AgentRuntimeOverviewIntegrationTests.PumpUntil(() => !mockHerdr.StoppedAgents.IsEmpty);
 
                 // Verify that mockHerdr recorded the stop request and overlay status was safely updated
                 Assert.Contains(card.Id, mockHerdr.StoppedAgents);

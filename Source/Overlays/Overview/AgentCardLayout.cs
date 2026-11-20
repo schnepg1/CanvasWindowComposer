@@ -67,6 +67,13 @@ internal readonly record struct AgentCardLayout(Rect Card)
     public Rect? TelemetryRect => HasCardControls && Card.Height >= 75
         ? new Rect(Card.X + 10, Card.Y + 42, Math.Min(MaximumTelemetryWidth, Card.Width - 20), 24)
         : null;
+    public Rect? ContextResendRect(bool compact, IReadOnlyList<Rect> terminalOccluders)
+    {
+        if (compact || TelemetryRect is not { } rect) return null;
+        foreach (var occluder in terminalOccluders)
+            if (rect.IntersectsWith(occluder)) return null;
+        return rect;
+    }
     public Rect? EnvironmentRect => HasCardControls && Card.Height >= 105
         ? new Rect(Card.X + 10, Card.Y + 72, Math.Min(Card.Width - 20, 256), 22)
         : null;

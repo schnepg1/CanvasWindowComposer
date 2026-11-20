@@ -4,7 +4,7 @@ using Xunit;
 
 namespace CanvasDesktop.Tests;
 
-public class HerdrSessionsTests
+public partial class HerdrSessionsTests
 {
     [Theory]
     [InlineData("t0")]

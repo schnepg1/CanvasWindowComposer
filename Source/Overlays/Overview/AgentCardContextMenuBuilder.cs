@@ -21,7 +21,8 @@ internal static class AgentCardContextMenuBuilder
         Action onToggleLiveConsole,
         Action onPutInBackpack,
         Action onDeleteAgentCard,
-        Action? onToggleExpandCollapse = null)
+        Action? onToggleExpandCollapse = null,
+        Action? onInspect = null)
     {
         var menu = new ContextMenuStrip();
         var activeProfile = HerdrSessions.FindAgent(note.AgentRole);
@@ -50,6 +51,12 @@ internal static class AgentCardContextMenuBuilder
         var toggleAgent = new ToolStripMenuItem(isLive ? "Stop Agent" : "Start Agent");
         toggleAgent.Click += (_, _) => onToggleAgent();
         menu.Items.Add(toggleAgent);
+        if (onInspect != null)
+        {
+            var inspect = new ToolStripMenuItem("Inspect Agent");
+            inspect.Click += (_, _) => onInspect();
+            menu.Items.Add(inspect);
+        }
 
         // 3. Set Working Directory…
         var setWorkingDir = new ToolStripMenuItem("Set Working Directory…");

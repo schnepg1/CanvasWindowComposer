@@ -328,6 +328,8 @@ internal sealed partial class OverviewManager
         var contextHover = ContextHoverForFrame();
         var contextCircles = ContextCirclesForFrame(contextHover);
         var context = _agentContextSession;
+        var missionCards = MissionCards().ToArray();
+        var terminalOverlays = GetTerminalOverlayBounds();
         OverviewOverlay? firstPass = null;
         foreach (var p in _passes)
             if (p.Visible)
@@ -344,7 +346,7 @@ internal sealed partial class OverviewManager
                     AgentContextCircles = contextCircles,
                     AgentContextDraft = context == null ? null : new(context.Center, context.Radius),
                     AgentContextMessage = _agentContextError ?? (context?.OriginalSlot.DockedTextCardId != null
-                        ? "The tray note takes precedence over the saved radius." : null),
+                        ? "The saved radius supplements the tray note. If they conflict, the tray note takes precedence." : null),
                     SimplifyWindowCardsDuringMotion = _appConfig.SimplifyWindowCardsDuringMotion,
                     MinimizationStatus = _appConfig.EnableAutomaticMinimization
                     ? "Auto-minimize: on" : "Auto-minimize: off" };
@@ -353,6 +355,7 @@ internal sealed partial class OverviewManager
                 {
                     Screen = new(b.X, b.Y, b.Width, b.Height),
                     ShowIntroTitle = p.Screen.Primary,
+                    AgentRuntime = BuildAgentRuntimePass(p, AgentPlugView(p, camera), missionCards, terminalOverlays),
                     AgentPlugHover = AgentPlugHoverForPass(p),
                     AgentContextHover = _agentContextHover?.Pass == p ? contextHover : null,
                     AgentContextPanel = _agentContextOpeningPass == p ? ContextPanel(p, AgentPlugView(p, camera)) : null,

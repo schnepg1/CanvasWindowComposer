@@ -1,0 +1,279 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace CanvasDesktop;
+
+internal sealed record AgentRuntimeRequest(Guid CardId, AgentPromptContext Context, AgentProfile Profile, string? Folder, string? Task);
+
+internal sealed record AgentRuntimeResult(AgentDeliveryResult Delivery, HerdrSessions.Terminal? Terminal = null, bool Started = false);
+
+internal enum AgentContextAction { Hidden, Pending, Sending }
+
+internal sealed record AgentRuntimeView(
+    AgentPromptContext Context, KnowledgeBrainDescription Brain, AgentContextAction Action, string? Feedback,
+    bool RequiresRetryConfirmation)
+{
+    public const string PendingLabel = "Kontext geändert · An Agenten nachsenden";
+    public string ActionLabel => Action == AgentContextAction.Sending ? "Wird gesendet …" : PendingLabel;
+
+    public string PlugSummary =>
+        $"Role · {Slot(Context.Role)}\nRules & Prohibitions · {Slot(Context.Rules)}\nContext · {Slot(Context.Notes)}\n" +
+        (Context.Snapshot is { } snapshot ? $"Radius snapshot · {snapshot.CapturedAtUtc:u}" : "Radius snapshot · Empty") +
+        $"\n{Brain.StatusText}";
+
+    private static string Slot(AgentPromptNote? note) => note == null ? "Empty" : "Connected";
+}
+
+/// <summary>Owns live identity, delivery references and operation lifetimes on the host thread.</summary>
+internal sealed class AgentCardRuntimeCoordinator(Func<IAgentSessionManager> sessions) : IDisposable
+{
+    private sealed record Observation(AgentSessionKey? Key, AgentPromptContext? Reference, bool Reachable,
+        AgentDeliveryResult? Feedback = null);
+
+    private enum OperationKind { Start, Task, Context, Stop }
+
+    private sealed class Operation(OperationKind kind, CancellationToken cancellation) : IDisposable
+    {
+        public OperationKind Kind { get; } = kind;
+        public CancellationTokenSource Cancellation { get; } = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        public TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public AgentSessionKey? Expected { get; set; }
+        public bool Invalidated { get; private set; }
+
+        public void Invalidate()
+        {
+            Invalidated = true;
+            Cancellation.Cancel();
+        }
+
+        public void Dispose()
+        {
+            Cancellation.Dispose();
+            Completion.TrySetResult();
+        }
+    }
+
+    private readonly Dictionary<Guid, Observation> _observations = [];
+    private readonly Dictionary<Guid, Operation> _operations = [];
+    private bool _disposed;
+    public long Generation { get; private set; }
+    public event Action? Changed;
+
+    public AgentRuntimeView Describe(Guid card, AgentPromptContext context, KnowledgeBrainDescription brain)
+    {
+        var state = _observations.GetValueOrDefault(card);
+        var operation = _operations.GetValueOrDefault(card);
+        var action = operation?.Kind == OperationKind.Context && !operation.Cancellation.IsCancellationRequested
+            ? AgentContextAction.Sending
+            : operation == null && state is { Reachable: true, Key: not null } && state.Reference != context
+                ? AgentContextAction.Pending : AgentContextAction.Hidden;
+        return new(context, brain, action, state?.Feedback?.Message,
+            state?.Feedback?.Status == AgentDeliveryStatus.Unconfirmed);
+    }
+
+    public void Observe(Guid card, HerdrSessions.Terminal? terminal, AgentPromptContext context, bool connected)
+    {
+        _operations.TryGetValue(card, out var operation);
+        if (operation?.Kind is OperationKind.Stop || (operation != null && operation.Expected == null)) return;
+        var prior = _observations.GetValueOrDefault(card);
+        if (!connected || terminal is { IsUncertain: true } || terminal is { IsLive: true, SessionKey: null })
+        {
+            if (prior != null) _observations[card] = prior with { Reachable = false };
+            return;
+        }
+
+        if (terminal?.SessionKey is { } key && terminal.IsLive)
+        {
+            if (prior?.Key == key)
+                _observations[card] = prior with { Reachable = true };
+            else
+            {
+                if (operation?.Expected != key) operation?.Invalidate();
+                _observations[card] = new(key, context, true);
+            }
+        }
+        else
+        {
+            if (operation?.Expected != null) operation.Invalidate();
+            if (prior?.Key != null) _observations.Remove(card);
+        }
+    }
+
+    public Task<AgentRuntimeResult> StartAsync(AgentRuntimeRequest request, CancellationToken cancellation = default) =>
+        Run(request.CardId, request.Context, OperationKind.Start, false, cancellation,
+            (manager, operation) => Start(manager, request, operation.Cancellation.Token));
+
+    public Task<AgentRuntimeResult> SubmitTaskAsync(AgentRuntimeRequest request, bool confirmedRetry = false,
+        CancellationToken cancellation = default) =>
+        Run(request.CardId, request.Context, OperationKind.Task, confirmedRetry, cancellation, async (manager, operation) =>
+        {
+            var token = operation.Cancellation.Token;
+            var terminal = await Task.Run(() => manager.Find(request.CardId, token), token);
+            if (terminal is { IsUncertain: true } or { IsLive: true, SessionKey: null })
+                return Failure(AgentDeliveryStatus.SessionUnavailable, "Herdr could not verify the linked agent terminal.");
+            if (terminal?.SessionKey is not { } key || !terminal.IsLive)
+                return await Start(manager, request, token);
+            operation.Expected = key;
+            Observe(request.CardId, terminal, request.Context, true);
+            string text = AgentPromptAssembler.AssembleTask(request.Context, request.Task);
+            var delivery = await Task.Run(() => manager.SendToLiveAgent(request.CardId, key, text, token), token);
+            return new(delivery, terminal);
+        });
+
+    public Task<AgentRuntimeResult> ResendContextAsync(Guid card, AgentPromptContext current, bool confirmedRetry = false,
+        CancellationToken cancellation = default)
+    {
+        if (!_observations.TryGetValue(card, out var state) || !state.Reachable || state.Key is not { } key
+            || state.Reference == current)
+            return Task.FromResult(Failure(AgentDeliveryStatus.SessionUnavailable));
+
+        return Run(card, current, OperationKind.Context, confirmedRetry, cancellation, async (manager, operation) =>
+        {
+            operation.Expected = key;
+            string text = AgentPromptAssembler.AssembleContextUpdate(current);
+            var token = operation.Cancellation.Token;
+            var delivery = await Task.Run(() => manager.SendToLiveAgent(card, key, text, token), token);
+            return new(delivery);
+        });
+    }
+
+    private static async Task<AgentRuntimeResult> Start(IAgentSessionManager manager, AgentRuntimeRequest request, CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(request.Folder) || !Path.IsPathFullyQualified(request.Folder) || !Directory.Exists(request.Folder))
+            return Failure(AgentDeliveryStatus.Rejected, "Choose an existing local working folder.");
+        string text = AgentPromptAssembler.AssembleTask(request.Context, request.Task);
+        var terminal = await Task.Run(() => manager.StartAgent(request.Profile, request.Folder, request.CardId, token,
+            text.Length == 0 ? null : text), token);
+        var result = terminal.InitialDelivery ?? (terminal.IsLive
+            ? AgentDeliveryResult.Accepted : new(AgentDeliveryStatus.Rejected, "The agent terminal did not start."));
+        return new(result, terminal, Started: terminal.IsLive);
+    }
+
+    private async Task<AgentRuntimeResult> Run(Guid card, AgentPromptContext context, OperationKind kind,
+        bool confirmedRetry, CancellationToken cancellation,
+        Func<IAgentSessionManager, Operation, Task<AgentRuntimeResult>> action)
+    {
+        if (_disposed || cancellation.IsCancellationRequested) return Failure(AgentDeliveryStatus.Cancelled);
+        if (_operations.ContainsKey(card)) return Failure(AgentDeliveryStatus.Busy, "An agent operation is already in progress.");
+        if (!confirmedRetry && _observations.GetValueOrDefault(card)?.Feedback?.Status == AgentDeliveryStatus.Unconfirmed)
+            return Failure(AgentDeliveryStatus.ConfirmationRequired, "Delivery could not be confirmed. Retrying may send the message twice.");
+
+        using var operation = Begin(card, kind, cancellation);
+        try
+        {
+            var result = await action(sessions(), operation);
+            if (!Owns(card, operation)) return Failure(AgentDeliveryStatus.Cancelled);
+            PublishResult(card, context, operation, result);
+            return result;
+        }
+        catch (AgentPayloadTooLargeException)
+        {
+            return PublishFailure(card, operation, AgentDeliveryStatus.TooLarge, "The prompt exceeds the Herdr transport limit.");
+        }
+        catch (OperationCanceledException) when (operation.Cancellation.IsCancellationRequested)
+        {
+            return Failure(AgentDeliveryStatus.Cancelled);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or ArgumentException or OperationCanceledException
+            or System.Text.Json.JsonException or KeyNotFoundException or FormatException or System.ComponentModel.Win32Exception)
+        {
+            return PublishFailure(card, operation, AgentDeliveryStatus.Rejected, "The Herdr operation failed. Refresh the terminal status before retrying.");
+        }
+        finally { End(card, operation); }
+    }
+
+    private void PublishResult(Guid card, AgentPromptContext context, Operation operation, AgentRuntimeResult result)
+    {
+        var previous = _observations.GetValueOrDefault(card);
+        var identity = result.Terminal?.SessionKey ?? operation.Expected ?? previous?.Key;
+        bool accepted = result.Delivery.Status == AgentDeliveryStatus.Accepted;
+        var reference = accepted ? context : previous?.Key == identity ? previous?.Reference : new AgentPromptContext();
+        bool reachable = result.Delivery.Status != AgentDeliveryStatus.SessionUnavailable
+            && (result.Started ? result.Terminal?.SessionKey != null : previous?.Reachable == true);
+        _observations[card] = new(identity, reference, reachable, accepted ? null : result.Delivery);
+    }
+
+    public async Task<AgentRuntimeResult> StopAsync(Guid card, CancellationToken cancellation = default)
+    {
+        if (_disposed) return Failure(AgentDeliveryStatus.Cancelled);
+        var previous = _operations.GetValueOrDefault(card);
+        if (previous?.Kind == OperationKind.Stop) return Failure(AgentDeliveryStatus.Busy);
+        previous?.Invalidate();
+        using var operation = Begin(card, OperationKind.Stop, cancellation);
+        try
+        {
+            if (previous != null) await previous.Completion.Task;
+            var token = operation.Cancellation.Token;
+            var manager = sessions();
+            await Task.Run(() => manager.StopAgent(card, token), token);
+            if (!Owns(card, operation)) return Failure(AgentDeliveryStatus.Cancelled);
+            _observations.Remove(card);
+            return new(AgentDeliveryResult.Accepted);
+        }
+        catch (OperationCanceledException) when (operation.Cancellation.IsCancellationRequested)
+        {
+            return Failure(AgentDeliveryStatus.Cancelled);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or OperationCanceledException
+            or System.Text.Json.JsonException or KeyNotFoundException or FormatException or System.ComponentModel.Win32Exception)
+        {
+            return PublishFailure(card, operation, AgentDeliveryStatus.Rejected, "Herdr could not stop the linked terminal.");
+        }
+        finally { End(card, operation); }
+    }
+
+    private Operation Begin(Guid card, OperationKind kind, CancellationToken cancellation)
+    {
+        var operation = new Operation(kind, cancellation);
+        _operations[card] = operation;
+        Generation++;
+        Changed?.Invoke();
+        return operation;
+    }
+
+    private bool Owns(Guid card, Operation operation) => !_disposed && !operation.Invalidated
+        && _operations.GetValueOrDefault(card) == operation;
+
+    private void End(Guid card, Operation operation)
+    {
+        if (_operations.GetValueOrDefault(card) != operation) return;
+        _operations.Remove(card);
+        Generation++;
+        if (!_disposed) Changed?.Invoke();
+    }
+
+    private AgentRuntimeResult PublishFailure(Guid card, Operation operation, AgentDeliveryStatus status, string message)
+    {
+        if (!Owns(card, operation)) return Failure(AgentDeliveryStatus.Cancelled);
+        var state = _observations.GetValueOrDefault(card) ?? new(null, null, false);
+        var failure = Failure(status, message);
+        _observations[card] = state with { Feedback = failure.Delivery };
+        return failure;
+    }
+
+    private static AgentRuntimeResult Failure(AgentDeliveryStatus status, string? message = null) =>
+        new(new(status, message));
+
+    public void Forget(Guid card)
+    {
+        _observations.Remove(card);
+        if (_operations.TryGetValue(card, out var operation)) operation.Invalidate();
+        Generation++;
+    }
+
+    public void Reset()
+    {
+        _observations.Clear();
+        foreach (var operation in _operations.Values) operation.Invalidate();
+        Generation++;
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Reset();
+    }
+}

@@ -356,6 +356,8 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
         _camera.MaxZoom = _appConfig.MaximumZoom;
 
         _visualFrames = new OverviewFrameScheduler(ScheduleVisualFrame, DrawVisualFrame);
+        _agentRuntime = new(() => HerdrSessions);
+        _agentRuntime.Changed += UpdateAgentRuntimeViews;
         _agentCardController = new(() => _annotationDocument, () => _annotationDesktop(), () => CurrentMode,
             () => IsStartupIntroActive, GetPlacementObstacles, GetContainerZoneForCard, () => HerdrSessions);
         _agentPlugTool = new(ProbeAgentPlugDrag, ClassifyAgentPlugDrop, CommitAgentPlugDrop);

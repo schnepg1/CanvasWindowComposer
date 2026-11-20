@@ -80,6 +80,38 @@ public class MissionControlWindowTests
     }
 
     [Fact]
+    public void RuntimeUpdatesKeepTheSelectedProfileAndUncommittedFolder()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var herdr = new MockAgentSessionManager();
+            var window = new MissionControlWindow(IntPtr.Zero, herdr);
+            try
+            {
+                var card = new CanvasAnnotation(Guid.NewGuid(), Guid.NewGuid(), AnnotationKind.Text, new(10, 10), new(250, 130),
+                    Text: "Agent", AgentTaskId: "task", AgentRole: "codex");
+                window.ShowAgent(null, new(card), null, @"C:\", _ => true, _ => true, () => { });
+                var selector = window.AgentSelector!;
+                selector.SelectedIndex = 2;
+                window.DirectoryInput!.Text = @"C:\chosen";
+                var brain = new KnowledgeBrainDescription(true, "Local notes");
+                var model = new AgentRuntimeView(new(), brain, AgentContextAction.Pending, null, false);
+                window.UpdateAgentRuntime(model);
+                Assert.True(window.ResendContextButton!.IsEnabled);
+                window.UpdateAgentRuntime(model with { Action = AgentContextAction.Sending });
+                window.UpdateObservedTerminal(MockAgentSessionManager.Live(card.Id, @"C:\terminal"), true);
+                Assert.False(window.ResendContextButton.IsEnabled);
+                Assert.Equal("Wird gesendet …", window.ResendContextButton.Content);
+                Assert.Same(selector, window.AgentSelector);
+                Assert.Equal(2, selector.SelectedIndex);
+                Assert.Equal(@"C:\chosen", window.DirectoryInput.Text);
+                Assert.Contains("Local notes", window.RuntimeView!.PlugSummary);
+            }
+            finally { window.Close(); }
+        });
+    }
+
+    [Fact]
     public void ShowMissionAndShowMissionsRenderFluentCardsWithoutError()
     {
         WorkspaceViewTests.OnSta(() =>
