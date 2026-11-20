@@ -33,7 +33,7 @@ internal sealed partial class OverviewManager
     private long _annotationEditGeneration;
     private bool _reconcilingArrows;
     private string? _annotationError;
-    public bool CanvasInputSuspended => DesktopHandoffPending || BackgroundEditorVisible || CanvasEditorInputSuspended;
+    public bool CanvasInputSuspended => _agentContextSession != null || DesktopHandoffPending || BackgroundEditorVisible || CanvasEditorInputSuspended;
     public bool OverviewHotkeySuspended => (CanvasEditorInputSuspended && _composerWindow == null) || _backgroundEditor?.IsChoosingImage == true;
     private bool CanvasEditorInputSuspended => _missionControl?.IsActive == true || PeekWorking || PlacingWebResource || _webResourceDialogOpen || _desktopStopSurface != null || _settingsWindow?.IsVisible == true || _composerWindow != null || _annotationEditor != null || _shapeEditor != null || (_annotationTool?.HasPendingInteraction == true) || (_selectionTool?.HasPendingInteraction == true) || (_connectionTool?.HasPendingInteraction == true);
 
@@ -132,6 +132,7 @@ internal sealed partial class OverviewManager
     private void OnAnnotationsChanged()
     {
         ValidateAgentPlugDrag();
+        ValidateAgentContext();
         SyncAgentPlugTargets(ReduceOverviewMotion, _gestureClock.TickCount64, retarget: true);
         _annotationTool?.PruneDockedSelection();
         if (_connectionTool?.PruneDockedHandles() == true)
@@ -194,7 +195,8 @@ internal sealed partial class OverviewManager
     private void RefreshAnnotationUi()
     {
         if(_annotationTool==null) return;
-        if(_disposed || CurrentMode!=OverviewMode.Zooming || IsStartupIntroActive || _composerWaitingForBrowser || _annotationEditor != null)
+        if(_disposed || CurrentMode!=OverviewMode.Zooming || IsStartupIntroActive || _composerWaitingForBrowser
+            || _annotationEditor != null || _agentContextSession != null)
         {
             HideAnnotationUi();
             return;

@@ -21,7 +21,9 @@ public sealed record AgentPlugSlotState(
     Guid? DockedTextCardId = null,
     CanvasPoint? ContextCenter = null,
     double? ContextRadius = null,
-    string? SelectedBrainId = null);
+    string? SelectedBrainId = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    AgentContextSnapshot? FrozenContext = null);
 
 public sealed record AgentCardPlugsState
 {

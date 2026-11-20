@@ -163,6 +163,7 @@ internal sealed class OverviewOverlay : Form
     // Input forwarding callbacks (set by OverviewOverlay coordinator)
     public Action<OverviewOverlay, KeyEventArgs>? OnKey;
     public Action<OverviewOverlay, KeyEventArgs>? OnKeyReleased;
+    internal bool IsEnterKeyRepeat { get; private set; }
     public Action<OverviewOverlay, MouseEventArgs>? OnMouseButtonDown;
     public Action<OverviewOverlay, MouseEventArgs>? OnMouseMoved;
     public Action<OverviewOverlay, MouseEventArgs>? OnMouseButtonUp;
@@ -295,6 +296,19 @@ internal sealed class OverviewOverlay : Form
     {
         base.OnPaint(e);
         Grid?.RequestFrame();
+    }
+
+    protected override bool ProcessKeyEventArgs(ref Message message)
+    {
+        const int keyDown = 0x0100, systemKeyDown = 0x0104;
+        const long previousKeyState = 1L << 30;
+        // WinForms KeyEventArgs omit the native previous-state bit.
+        bool previous = IsEnterKeyRepeat;
+        IsEnterKeyRepeat = message.Msg is keyDown or systemKeyDown
+            && message.WParam.ToInt64() == (long)Keys.Enter
+            && (message.LParam.ToInt64() & previousKeyState) != 0;
+        try { return base.ProcessKeyEventArgs(ref message); }
+        finally { IsEnterKeyRepeat = previous; }
     }
 
     protected override void WndProc(ref Message m)

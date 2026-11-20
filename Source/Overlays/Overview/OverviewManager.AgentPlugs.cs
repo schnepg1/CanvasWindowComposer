@@ -350,10 +350,12 @@ internal sealed partial class OverviewManager
 
     private void ResetAgentPlugs()
     {
+        CloseAgentContext();
         CancelAgentPlugDrag();
         ClearTrayDropIntent();
         _lastTrayClick = null;
         _agentPlugHover = null;
+        _agentContextHover = null;
         _plugTransitions.Clear();
         _visiblePlugTargets.Clear();
         _cableTracks.Clear();

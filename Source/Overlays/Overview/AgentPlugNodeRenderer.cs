@@ -30,7 +30,8 @@ internal static class AgentPlugNodeRenderer
     public static Rect Bounds(Point anchor) => new AgentPlugNodeLayout(anchor).PaintBounds;
 
     public static void Draw(DrawingContext dc, OverviewAnnotationContext context, AgentPlugKind kind, Point anchor,
-        double opacity, CanvasAnnotation? note = null, bool editing = false, bool highlight = false)
+        double opacity, CanvasAnnotation? note = null, bool editing = false, bool highlight = false,
+        AgentContextHeader? contextHover = null)
     {
         if (opacity <= 0) return;
         var accent = Accents[(int)kind];
@@ -39,7 +40,18 @@ internal static class AgentPlugNodeRenderer
         var layout = new AgentPlugNodeLayout(default);
         dc.DrawRoundedRectangle(Fill, accent, layout.Node, 8, 8);
         dc.DrawEllipse(accent.Brush, null, new Point(), 4, 4);
-        DrawIcon(dc, Icons[(int)kind], accent, 14, 12);
+        double iconX = 14, iconY = 12;
+        if (kind == AgentPlugKind.Context)
+        {
+            var pin = layout.Pinboard;
+            var search = layout.Search;
+            if (contextHover is { } hit)
+                dc.DrawRoundedRectangle(null, accent, hit == AgentContextHeader.Search ? search : pin, 5, 5);
+            iconX = pin.X + 6;
+            iconY = pin.Y + 5;
+            DrawIcon(dc, Search, accent, search.X + 7, search.Y + 5);
+        }
+        DrawIcon(dc, Icons[(int)kind], accent, iconX, iconY);
         var title = kind == AgentPlugKind.Rules ? "Rules" : AgentCardLayout.PlugSockets[(int)kind].Label;
         dc.DrawText(context.Text(title, 14, Text), new Point(43, 13));
         var tile = layout.Tray;
@@ -54,7 +66,6 @@ internal static class AgentPlugNodeRenderer
             if (note != null) DrawInsertedCard(dc, context, layout, accent, note, editing);
             else if (highlight) DrawHighlight(dc, context, accent, tile);
             else dc.DrawRoundedRectangle(null, Dashed, tile, 4, 4);
-            if (kind == AgentPlugKind.Context) DrawIcon(dc, Search, accent, 193, 13);
         }
         dc.Pop();
         dc.Pop();

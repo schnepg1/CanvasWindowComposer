@@ -47,10 +47,13 @@ internal sealed partial class OverviewManager
         if (advanceCables) UpdateAgentCablePoses(timestamp);
         if (TrayDragSource(_selectionTool?.MovePreview) != null) UpdateTrayDropPreview();
         RefreshDockedTrayEditor();
+        var contextHover = advanceCables ? ContextHoverForFrame() : null;
+        var contextCircles = advanceCables ? ContextCirclesForFrame(contextHover) : (System.Collections.Immutable.ImmutableArray<AgentContextCircle>?)null;
         // Stamp every viewport before the dispatcher can render any of them, including the final frame.
         foreach (var pass in _passes)
             if (pass.Visible) pass.AnnotationSurface?.AdvanceAnimationFrame(timestamp, _cablePoses,
-                _trayDropIntent?.Pass == pass ? _trayHighlight : null);
+                _trayDropIntent?.Pass == pass ? _trayHighlight : null, contextCircles,
+                _agentContextHover?.Pass == pass ? contextHover : null);
         UpdateAnnotationAnimationTimer();
     }
 
@@ -105,7 +108,8 @@ internal sealed partial class OverviewManager
 
     internal void CenterViewOnMinimap(double worldX, double worldY)
     {
-        if (CurrentMode != OverviewMode.Zooming || !double.IsFinite(worldX) || !double.IsFinite(worldY)) return;
+        if (CurrentMode != OverviewMode.Zooming || _agentContextSession != null
+            || !double.IsFinite(worldX) || !double.IsFinite(worldY)) return;
         CancelInertia();
         StopWindowNavigation();
         StopTutorialTravel();

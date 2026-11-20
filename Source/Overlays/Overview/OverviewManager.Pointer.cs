@@ -9,11 +9,13 @@ internal sealed partial class OverviewManager
 {
     private void HandleMouseDown(OverviewOverlay pass, MouseEventArgs e)
     {
+        if (RouteAgentContextDown(pass, e)) return;
         if (OwnsAgentPlugDrag) return;
         if (IsRepeatedTrayClick(pass, e)) return;
         _lastTrayClick = null;
         bool allowPlugToggle = e.Button == MouseButtons.Left && CanUseAgentPlugChrome;
         ClearAgentPlugHover();
+        ClearAgentContextHover();
         if (DesktopHandoffPending) { StopDesktopPanWithClick(pass, e); return; }
         if (PeekWorking && RoutePeekMouse(new(new(e.X + pass.OriginX, e.Y + pass.OriginY), e.Button, true, false,
             Clicks: e.Clicks, Modifiers: InteractionKeys))) return;
@@ -137,11 +139,19 @@ internal sealed partial class OverviewManager
     private void HandleMouseMove(OverviewOverlay pass, MouseEventArgs e)
     {
         var pointer = Pointer(pass, e);
+        if (RouteAgentContextMove(pass, pointer)) return;
         if (OwnsAgentPlugDrag)
         {
             ValidateAgentPlugDrag();
             if (_tools.MoveTool(pointer) && _tools.OwnsSurface(pointer.SurfaceId)) pass.Cursor = Cursors.SizeAll;
             RefreshToolPreview();
+            return;
+        }
+        if (ObserveAgentContextHover(pointer))
+        {
+            ClearAgentPlugHover();
+            ResetPeekHover();
+            pass.Cursor = _agentContextHover?.Header == AgentContextHeader.Search ? Cursors.Hand : Cursors.Default;
             return;
         }
         bool plugHit = ObserveAgentPlugHover(pass, pointer);
@@ -267,6 +277,7 @@ internal sealed partial class OverviewManager
 
     private void HandleMouseUp(OverviewOverlay pass, MouseEventArgs e)
     {
+        if (RouteAgentContextUp(Pointer(pass, e), e.Button)) return;
         if (OwnsAgentPlugDrag)
         {
             try { _tools.CompleteTool(Pointer(pass, e)); }
@@ -337,8 +348,14 @@ internal sealed partial class OverviewManager
 
     private void HandleMouseWheel(OverviewOverlay pass, int x, int y, int delta, bool horizontal, bool control, bool shift, bool isTouchpad = false)
     {
+        if (_agentContextSession is { } context)
+        {
+            if (ValidateAgentContext() && !horizontal) AdjustAgentContextRadius(context, delta / 120.0);
+            return;
+        }
         if (OwnsAgentPlugDrag) return;
         ClearAgentPlugHover();
+        ClearAgentContextHover();
         if (DesktopHandoffPending) return;
         if (PeekWorking && RoutePeekMouse(new(new(x + pass.OriginX, y + pass.OriginY), MouseButtons.None, false, false,
             Wheel: true, Delta: delta, Horizontal: horizontal, Modifiers: InteractionKeys))) return;
@@ -364,8 +381,10 @@ internal sealed partial class OverviewManager
 
     private void HandleGestureZoom(OverviewOverlay pass, int x, int y, double notches)
     {
+        if (_agentContextSession != null) { ValidateAgentContext(); return; }
         if (OwnsAgentPlugDrag) return;
         ClearAgentPlugHover();
+        ClearAgentContextHover();
         if (DesktopHandoffPending) return;
         if (PeekWorking) CloseWindowPeek();
         ResetPeekHover();
@@ -382,7 +401,7 @@ internal sealed partial class OverviewManager
 
     private void PanOverview(double virtualDx, double virtualDy)
     {
-        if (virtualDx == 0 && virtualDy == 0) return;
+        if (_agentContextSession != null || (virtualDx == 0 && virtualDy == 0)) return;
         CloseWindowPeek();
         ResetPeekHover();
         StopWindowNavigation();
@@ -400,6 +419,7 @@ internal sealed partial class OverviewManager
 
     private void ZoomOverview(int virtualX, int virtualY, double notches)
     {
+        if (_agentContextSession != null) return;
         CloseWindowPeek();
         ResetPeekHover();
         StopTutorialTravel();
@@ -423,6 +443,7 @@ internal sealed partial class OverviewManager
 
     private void HandleDoubleClick(OverviewOverlay pass, MouseEventArgs e)
     {
+        if (_agentContextSession != null || IsRepeatedAgentContextClick(pass, e)) return;
         if (OwnsAgentPlugDrag) return;
         if (IsRepeatedTrayClick(pass, e)) return;
         if (DesktopHandoffPending) return;

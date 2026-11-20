@@ -552,13 +552,18 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
             {
 
                 ClearAgentPlugHover(pass);
+                ClearAgentContextHover(pass);
                 if (!_disposed && CurrentMode != OverviewMode.Hidden) ReconcileVisuals();
 
             };
 
-            pass.OnSettingsRequested = (owner, zoomOnly) => ShowSettings(zoomOnly, owner);
+            pass.OnSettingsRequested = (owner, zoomOnly) =>
+            {
+                if (_agentContextSession == null) ShowSettings(zoomOnly, owner);
+            };
             pass.Deactivate += (_, _) =>
             {
+                CheckAgentContextFocusAfterDeactivation(pass);
                 if (OwnsAgentPlugDrag && _tools.OwnsSurface(_passes.IndexOf(pass)))
                 {
                     CancelAgentPlugDrag(pass);
@@ -567,6 +572,7 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
                 if (_tools.OwnsSurface(_passes.IndexOf(pass)) && TrayDragSource(_selectionTool?.MovePreview) != null)
                     CancelInteraction();
                 ClearAgentPlugHover(pass);
+                ClearAgentContextHover(pass);
                 CloseActiveMenus();
             };
             pass.Activated += (_, _) => RaiseCanvasPanels();
@@ -580,6 +586,7 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
             pass.MouseLeave += (_, _) =>
             {
                 ClearAgentPlugHover(pass);
+                ClearAgentContextHover(pass);
                 if (_peekWindow == null) ResetPeekHover();
                 if (_hoveredResizeWindow != IntPtr.Zero && _tools.Kind != CanvasInteractionKind.WindowResize)
                 {
@@ -589,7 +596,7 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
                 }
             };
             pass.OnMouseButtonUp = HandleMouseUp;
-            pass.IgnoreSecondaryPointerButtons = () => OwnsAgentPlugDrag;
+            pass.IgnoreSecondaryPointerButtons = () => OwnsAgentPlugDrag || (_agentContextSession != null && _tools.Active);
 
             pass.OnWheel = HandleMouseWheel;
             pass.OnGestureZoom = HandleGestureZoom;
@@ -601,6 +608,7 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
             {
 
                 ClearAgentPlugHover(pass);
+                ClearAgentContextHover(pass);
                 if (_desktopStopSurface == pass)
                 {
                     ClearDesktopStoppingClick();
