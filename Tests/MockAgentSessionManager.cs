@@ -45,6 +45,11 @@ internal sealed class MockAgentSessionManager : IAgentSessionManager
     public Task<Dictionary<Guid, HerdrSessions.Terminal>> Snapshot(CancellationToken cancellation) =>
         Task.FromResult(new Dictionary<Guid, HerdrSessions.Terminal>());
 
+    public IReadOnlyList<HerdrSessions.Terminal> Sessions { get; set; } = [];
+
+    public Task<IReadOnlyList<HerdrSessions.Terminal>> ListSessions(CancellationToken cancellation) =>
+        Task.FromResult(Sessions);
+
     public Task Open(Guid card, string expectedAddress, bool observe, CancellationToken cancellation) =>
         Task.CompletedTask;
 }

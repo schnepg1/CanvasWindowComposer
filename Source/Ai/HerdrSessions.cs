@@ -31,8 +31,32 @@ internal sealed partial class HerdrSessions : IAgentSessionManager
         SupportedAgents.FirstOrDefault(a => string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase)) ?? DefaultAgent;
     AgentProfile IAgentSessionManager.FindAgent(string? id) => FindAgent(id);
 
+    /// <summary>
+    /// Matches the executable reported by <c>hc ls</c> to a supported profile. Returns null for
+    /// plain terminals so the drawer can show them without pretending they are agents.
+    /// </summary>
+    internal static AgentProfile? FindAgentForExecutable(string? executablePath)
+    {
+        if (string.IsNullOrWhiteSpace(executablePath)) return null;
+        var name = Path.GetFileNameWithoutExtension(executablePath.Trim());
+        if (string.IsNullOrWhiteSpace(name)) return null;
+        if (string.Equals(name, "antigravity", StringComparison.OrdinalIgnoreCase))
+            name = "gemini";
+        return SupportedAgents.FirstOrDefault(agent =>
+            string.Equals(agent.Id, name, StringComparison.OrdinalIgnoreCase)
+            || agent.CandidateExecutables.Any(candidate => string.Equals(Path.GetFileNameWithoutExtension(candidate), name,
+                StringComparison.OrdinalIgnoreCase)));
+    }
+
     internal sealed record Terminal(string Address, string State, string? AgentState, string? WorkingDirectory)
     {
+        /// <summary>Herdr's terminal name. Canvas names agent terminals after their card ID.</summary>
+        public string? Name { get; init; }
+        /// <summary>Card ID parsed from the terminal name, when it follows Canvas naming.</summary>
+        public Guid? CardId { get; init; }
+        /// <summary>Executable or agent identifier as reported by <c>hc ls</c>.</summary>
+        public string? AgentExecutable { get; init; }
+
         public bool IsLive => State == "live";
     }
 
@@ -127,6 +151,17 @@ internal sealed partial class HerdrSessions : IAgentSessionManager
         }
     }
 
+    public async Task<IReadOnlyList<Terminal>> ListSessions(CancellationToken cancellation)
+    {
+        using var json = JsonDocument.Parse(await Run(cancellation, "ls", "--json", "--all"));
+        return json.RootElement.GetProperty("terminals").EnumerateArray()
+            .Select(ReadSession)
+            .Where(terminal => terminal.IsLive)
+            .GroupBy(terminal => terminal.Address, StringComparer.OrdinalIgnoreCase)
+            .Select(group => group.First())
+            .ToArray();
+    }
+
     public async Task<Dictionary<Guid, Terminal>> Snapshot(CancellationToken cancellation)
     {
         using var json = JsonDocument.Parse(await Run(cancellation, "ls", "--json", "--all", "--label", "canvas_managed=1"));
@@ -170,6 +205,15 @@ internal sealed partial class HerdrSessions : IAgentSessionManager
         if (observe) viewer.ArgumentList.Add("--observe");
         viewer.ArgumentList.Add(card.ToString("N"));
         using var process = Process.Start(viewer) ?? throw new InvalidOperationException("Windows Terminal could not start.");
+    }
+
+    /// <summary>Reads a <c>hc ls</c> record, retaining the identity fields the session drawer needs.</summary>
+    internal static Terminal ReadSession(JsonElement record)
+    {
+        var terminal = ReadTerminal(record);
+        var name = ReadString(record, "name");
+        var card = Guid.TryParseExact(name, "N", out var id) ? id : (Guid?)null;
+        return terminal with { Name = name, CardId = card, AgentExecutable = ReadString(record, "agent") };
     }
 
     internal static Terminal ReadTerminal(JsonElement record)

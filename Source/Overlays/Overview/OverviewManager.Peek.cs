@@ -31,6 +31,7 @@ internal sealed partial class OverviewManager
         _controlsPopup?.Visible == true
         || _backpack?.Panel.IsOpen == true
         || _temporaryDrawer?.State.IsOpen == true
+        || _agentSessionsDrawer?.State.IsOpen == true
         || _windowContextMenu?.Visible == true
         || _interactionMenu?.Visible == true
         || _activeCardMenu?.Visible == true

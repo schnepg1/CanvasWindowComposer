@@ -1,0 +1,139 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using CanvasDesktop.CanvasView;
+
+namespace CanvasDesktop.Tests;
+
+public class AgentSessionDirectoryTests
+{
+    private static HerdrSessions.Terminal Session(string address, string name, string? cwd,
+        string agent = "codex", string state = "live", string? status = "idle")
+        => new(address, state, status, cwd)
+        {
+            Name = name,
+            CardId = AgentSessionDirectoryBuilder.ParseCardName(name),
+            AgentExecutable = agent
+        };
+
+    private static AgentSessionCardLocation Location(Guid id, string title, Guid desktop,
+        bool inInventory = false, string? folder = null)
+        => new(id, title, desktop, new CanvasRect(100, 100, 280, 140), inInventory, folder);
+
+    [Fact]
+    public void GroupsLiveSessionsByProjectAndSortsGroupsAndRows()
+    {
+        var desktop = Guid.NewGuid();
+        var zeta = Guid.NewGuid();
+        var alpha = Guid.NewGuid();
+        var locations = new Dictionary<Guid, AgentSessionCardLocation>
+        {
+            [zeta] = Location(zeta, "Zeta writer", desktop),
+            [alpha] = Location(alpha, "Alpha writer", desktop)
+        };
+        var sessions = new[]
+        {
+            Session("t7", zeta.ToString("N"), @"C:\work\Zeta"),
+            Session("t3", alpha.ToString("N"), @"C:\work\Alpha"),
+            Session("t1", "architect", @"C:\work\Alpha", agent: "codex"),
+            Session("t9", "finished", @"C:\work\Zeta", state: "finished")
+        };
+
+        var directory = AgentSessionDirectoryBuilder.Build(sessions, desktop,
+            id => locations.GetValueOrDefault(id));
+
+        Assert.Equal(3, directory.TotalCount);
+        Assert.Equal(2, directory.ProjectCount);
+        Assert.Equal(["Alpha", "Zeta"], directory.Projects.Select(p => p.Name));
+        Assert.Equal(["Alpha writer", "architect"], directory.Projects[0].Sessions.Select(s => s.Title));
+        Assert.Equal(@"C:\work\Alpha", directory.Projects[0].Folder);
+    }
+
+    [Fact]
+    public void ClassifiesCanvasBackedSessionsByCardLocation()
+    {
+        var desktop = Guid.NewGuid();
+        var linked = Guid.NewGuid();
+        var otherDesktop = Guid.NewGuid();
+        var inBackpack = Guid.NewGuid();
+        var orphaned = Guid.NewGuid();
+        var locations = new Dictionary<Guid, AgentSessionCardLocation>
+        {
+            [linked] = Location(linked, "Linked card", desktop),
+            [otherDesktop] = Location(otherDesktop, "Elsewhere", Guid.NewGuid()),
+            [inBackpack] = Location(inBackpack, "Carried card", desktop, inInventory: true)
+        };
+        var sessions = new[]
+        {
+            Session("t1", linked.ToString("N"), @"C:\repo"),
+            Session("t2", otherDesktop.ToString("N"), @"C:\repo"),
+            Session("t3", inBackpack.ToString("N"), @"C:\repo"),
+            Session("t4", orphaned.ToString("N"), @"C:\repo"),
+            Session("t5", "architect", @"C:\repo")
+        };
+
+        var directory = AgentSessionDirectoryBuilder.Build(sessions, desktop,
+            id => locations.GetValueOrDefault(id));
+        var entries = directory.Projects.Single().Sessions.ToDictionary(e => e.Address);
+
+        Assert.Equal(AgentSessionLinkState.Linked, entries["t1"].Link);
+        Assert.Equal(AgentSessionLinkState.OtherDesktop, entries["t2"].Link);
+        Assert.Equal(AgentSessionLinkState.InBackpack, entries["t3"].Link);
+        Assert.Equal(AgentSessionLinkState.Orphaned, entries["t4"].Link);
+        Assert.Equal(AgentSessionLinkState.External, entries["t5"].Link);
+        Assert.True(entries["t1"].CanFly);
+        Assert.All(entries.Values.Where(e => e.Address != "t1"), entry => Assert.False(entry.CanFly));
+        Assert.Equal("Linked card", entries["t1"].Title);
+        Assert.Equal("architect", entries["t5"].Title);
+        Assert.Equal(1, directory.OrphanedCount);
+        Assert.Equal(1, directory.ExternalCount);
+        Assert.Equal(1, directory.LinkedCount);
+    }
+
+    [Fact]
+    public void FallsBackToTheCardWorkingFolderWhenHerdrReportsNoCwd()
+    {
+        var desktop = Guid.NewGuid();
+        var card = Guid.NewGuid();
+        var locations = new Dictionary<Guid, AgentSessionCardLocation>
+        {
+            [card] = Location(card, "Card", desktop, folder: @"C:\work\Canvas")
+        };
+
+        var directory = AgentSessionDirectoryBuilder.Build(
+            [Session("t1", card.ToString("N"), cwd: null)], desktop, id => locations.GetValueOrDefault(id));
+
+        var project = Assert.Single(directory.Projects);
+        Assert.Equal("Canvas", project.Name);
+        Assert.Equal(@"C:\work\Canvas", project.Folder);
+    }
+
+    [Fact]
+    public void SessionsWithoutAProjectLandInANamedFallbackGroup()
+    {
+        var directory = AgentSessionDirectoryBuilder.Build(
+            [Session("t1", "shell", cwd: null, agent: "powershell.exe")], Guid.NewGuid(), _ => null);
+
+        var project = Assert.Single(directory.Projects);
+        Assert.Equal("No project folder", project.Name);
+        Assert.Equal("powershell", Assert.Single(project.Sessions).AgentLabel);
+    }
+
+    [Theory]
+    [InlineData(@"C:\work\Canvas", "Canvas")]
+    [InlineData(@"C:\work\Canvas\", "Canvas")]
+    [InlineData(null, "No project folder")]
+    [InlineData("", "No project folder")]
+    public void ProjectNameUsesTheLastFolderSegment(string? folder, string expected)
+        => Assert.Equal(expected, AgentSessionDirectoryBuilder.ProjectNameFor(folder));
+
+    [Fact]
+    public void DuplicateTerminalRecordsCollapseToTheFirstLiveSession()
+    {
+        var directory = AgentSessionDirectoryBuilder.Build(
+            [Session("t1", "one", @"C:\repo"), Session("T1", "two", @"C:\repo")], Guid.NewGuid(), _ => null);
+
+        var session = Assert.Single(Assert.Single(directory.Projects).Sessions);
+        Assert.Equal("one", session.Title);
+    }
+}

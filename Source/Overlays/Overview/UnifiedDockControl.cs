@@ -54,6 +54,7 @@ internal sealed class UnifiedDockControl : UserControl
 
     // Controls Cheatsheet Button
     private readonly Wpf.Ui.Controls.Button _controlsButton;
+    private readonly Wpf.Ui.Controls.Button _agentSessionsButton;
 
     // Contextual Properties Controls
     private readonly StackPanel _colorSwatchesPanel = new() { Orientation = Orientation.Horizontal };
@@ -78,6 +79,7 @@ internal sealed class UnifiedDockControl : UserControl
     public event Action? UndoRequested, RedoRequested, EditRequested, DeleteRequested, RetrySaveRequested, ComposerRequested;
     public event Action? CutRequested, CopyRequested, PasteRequested;
     public event Action? AiTeamsToggled;
+    public event Action? AgentSessionsToggled;
     public event Action<double>? NearbyRequested;
     public event Action? WebResourceRequested, BackgroundsRequested, ProjectsRequested;
     public event Action? ExportAllWorkflowsRequested, ImportWorkflowRequested;
@@ -94,6 +96,7 @@ internal sealed class UnifiedDockControl : UserControl
     public bool IsAiTeamsActive { get; private set; }
     public void SetAiTeamsActive(bool active) => IsAiTeamsActive = active;
     internal Wpf.Ui.Controls.Button ControlsButton => _controlsButton;
+    internal Wpf.Ui.Controls.Button AgentSessionsButton => _agentSessionsButton;
     internal Wpf.Ui.Controls.Button ArrangeModeButton => _arrangeModeButton;
     internal Wpf.Ui.Controls.Button InteractModeButton => _interactModeButton;
     internal Wpf.Ui.Controls.Button MoreButton => _moreButton;
@@ -261,7 +264,22 @@ internal sealed class UnifiedDockControl : UserControl
         _interactHudPanel.Children.Add(_interactStatusLabel);
         _mainRow.Children.Add(_interactHudPanel);
 
-        // 4. Controls Cheatsheet Button (Always available on right edge)
+        // 4. Agent sessions drawer and controls cheatsheet (always available on right edge)
+        _agentSessionsButton = new Wpf.Ui.Controls.Button
+        {
+            Icon = new SymbolIcon { Symbol = SymbolRegular.Bot20, FontSize = 15, Foreground = Brush("#CBD5E1") },
+            Content = "Sessions",
+            Appearance = ControlAppearance.Transparent,
+            Background = Brushes.Transparent,
+            Foreground = Brush("#CBD5E1"),
+            FontSize = 12,
+            Padding = new Thickness(8, 4, 8, 4),
+            Margin = new Thickness(2, 0, 2, 0),
+            Cursor = Cursors.Hand,
+            ToolTip = "Live Herdr agent sessions by project"
+        };
+        _agentSessionsButton.Click += (_, _) => AgentSessionsToggled?.Invoke();
+        _mainRow.Children.Add(_agentSessionsButton);
         _mainRow.Children.Add(CreateDivider());
         _controlsButton = new Wpf.Ui.Controls.Button
         {

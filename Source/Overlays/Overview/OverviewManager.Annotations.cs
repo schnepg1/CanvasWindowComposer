@@ -91,6 +91,7 @@ internal sealed partial class OverviewManager
         _annotationLayer=new(_annotationDocument,_annotationTool,_annotationDesktop,()=>CurrentMode==OverviewMode.Zooming && !IsStartupIntroActive, id => _composerPreviewIds.Contains(id) || _annotationEditor?.CurrentItem.Id == id, () => _windows.Windows.Where(w => !w.ScreenFixed).Select(w => new CanvasRect(w.World.X, w.World.Y, w.World.W, w.World.H)).ToArray(), () => _connectionTool?.Preview, item => _telemetryProvider?.GetReportForCard(item));
         _dissolutionLayer=new(()=>_appConfig.ReduceStartupMotion || _appConfig.LowQualityMode || _prefersReducedStartupMotion());
         AttachSelection();
+        AttachAgentSessions();
         _annotationRouter=new OverviewAnnotationToolRouter(_annotationTool,_zoneTool,_selectionTool!, _connectionTool, () => { if (_annotationTool.SelectedId is {} id) Selection.Replace([new(CanvasItemKind.Annotation,id)]); });
         _composerLayer = new(() => CurrentMode == OverviewMode.Zooming && !IsStartupIntroActive);
         _missionCards = new(MissionCards, MissionReport, MissionRuntimeLabel, ResolveCardFolder, IsAgentSessionLive, GetAgentTerminal);
@@ -217,6 +218,7 @@ internal sealed partial class OverviewManager
             _unifiedDock.Panel.ModeRequested += SelectAnnotationMode;
             _unifiedDock.Panel.ComposerRequested += () => OpenCanvasComposer();
             _unifiedDock.Panel.AiTeamsToggled += () => ToggleAiTeams();
+            _unifiedDock.Panel.AgentSessionsToggled += ToggleAgentSessions;
             _unifiedDock.Panel.WebResourceRequested += ShowAddWebResource;
             _unifiedDock.Panel.BackgroundsRequested += () => BackgroundsRequested?.Invoke();
             _unifiedDock.Panel.ProjectsRequested += () => ZonePanelRequested?.Invoke();
@@ -767,6 +769,7 @@ internal sealed partial class OverviewManager
         _dissolutionLayer?.Clear();
         AfterModeChanged -= OnTeamTelemetryModeChanged;
         DisposeMissionControl();
+        DisposeAgentSessions();
         _telemetryProvider?.Dispose(); _telemetryProvider=null; _teamPods=null;
     }
 
