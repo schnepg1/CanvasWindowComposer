@@ -541,7 +541,7 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
 
         {
 
-            var pass = new OverviewOverlay(screen, _gestureClock);
+            var pass = new OverviewOverlay(screen, useSharedAnnotationClock: true);
 
             pass.SetDrawingLayers(_drawingLayers);
 
@@ -808,6 +808,7 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
         ClearDesktopStoppingClick();
         RestoreDesktopPanResources();
         CloseSettingsPopup(canvasOnly: true);
+        _annotationAnimationTimer?.Stop();
         CancelVisualFrame();
         CloseActiveMenus();
 
@@ -1288,6 +1289,7 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
         if (_disposed) return;
 
         _disposed = true;
+        _annotationAnimationTimer?.Stop();
         ResetAgentPlugs();
 
         _input.WindowDestroyed -= OnInteractionWindowLost;

@@ -32,6 +32,38 @@ public sealed class AgentPlugStateTests
     }
 
     [Fact]
+    public void VersionOneFileSavesACompactCardClosedWithItsSlotData()
+    {
+        var folder = Directory.CreateTempSubdirectory("canvas-compact-agent-plugs-");
+        try
+        {
+            var path = Path.Combine(folder.FullName, "annotations.json");
+            var slots = new[]
+            {
+                new AgentPlugSlotState(AgentPlugKind.Context, true, new(3, 4), Guid.NewGuid(), new(5, 6), 90),
+                new AgentPlugSlotState(AgentPlugKind.KnowledgeBrain, false, new(-8, 12), SelectedBrainId: "project")
+            };
+            var compact = Card(Guid.NewGuid(), height: 60) with
+            {
+                AgentPlugs = new(true, [.. slots])
+            };
+            File.WriteAllText(path, JsonSerializer.Serialize(new AnnotationPersistence.FileDocument { Items = [compact] }));
+
+            var persistence = new AnnotationPersistence(path);
+            var expected = compact with { AgentPlugs = compact.AgentPlugs with { Expanded = false } };
+            Assert.Equal(expected, Assert.Single(persistence.Document.Items));
+            Assert.True(persistence.Save());
+
+            // Inspect the file before reloading it, since loading would normalize an open value again.
+            var saved = JsonSerializer.Deserialize<AnnotationPersistence.FileDocument>(File.ReadAllText(path))!;
+            Assert.Equal(1, saved.Version);
+            Assert.Equal(expected, Assert.Single(saved.Items));
+            Assert.Equal(expected, Assert.Single(new AnnotationPersistence(path).Document.Items));
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    [Fact]
     public void ToggleRejectsCardsOutsideTheCurrentQueryAndThePill()
     {
         var desktop = Guid.NewGuid();

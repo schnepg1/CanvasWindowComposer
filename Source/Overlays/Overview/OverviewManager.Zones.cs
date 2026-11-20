@@ -266,7 +266,9 @@ internal sealed partial class OverviewManager
     {
         if (_disposed || CurrentMode == OverviewMode.Hidden) return;
         bool reduceMotion = ReduceOverviewMotion;
-        SyncAgentPlugTargets(reduceMotion);
+        long timestamp = _gestureClock.TickCount64;
+        SyncAgentPlugTargets(reduceMotion, timestamp);
+        AdvanceAgentPlugTransitions(timestamp);
         if (_composerWindow is { WaitingForBrowser: true })
         {
             if (_unifiedDock?.IsAlive == true) _unifiedDock.Present(false);
@@ -303,7 +305,7 @@ internal sealed partial class OverviewManager
                 frame ??= OverviewAnnotationSnapshot.Create(zones, camera.X, camera.Y, camera.Zoom, p.Screen.Bounds,
                 _zoneTool.Gesture.Kind == ZoneGestureKind.Draw ? _zoneTool.Gesture.Preview : null,
                 _zoneTool.Gesture.Armed || _zoneTool.Gesture.Kind == ZoneGestureKind.Draw, _zoneTool.Gesture.Ghosts, _annotationCards,
-                !IsStartupIntroActive, _startupIntroFrame, p.Screen.Primary, _interactionError ?? _annotationError, reduceMotion: reduceMotion,
+                !IsStartupIntroActive, _startupIntroFrame, p.Screen.Primary, _interactionError ?? _annotationError, reduceMotion: reduceMotion, timestamp: timestamp,
                 motionActive: MotionActive, selectedZoneId: _zoneTool.SelectedZoneId)
                 with { BackgroundOccluders = BackgroundOccluders(camera), WindowStats = WindowStats(),
                     SimplifyWindowCardsDuringMotion = _appConfig.SimplifyWindowCardsDuringMotion,
@@ -320,6 +322,7 @@ internal sealed partial class OverviewManager
             }
         // Every annotation window is owned by this UI thread/Dispatcher. Prepare
         // all viewports, then service render-priority work once for the whole frame.
+        UpdateAnnotationAnimationTimer();
         foreach (var p in _passes) if (p.Visible) p.PrepareAnnotations();
         if (!MotionActive) firstPass?.FlushAnnotations();
         RefreshAnnotationUi();

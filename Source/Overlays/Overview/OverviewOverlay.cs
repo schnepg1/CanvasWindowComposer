@@ -11,7 +11,7 @@ namespace CanvasDesktop;
 internal sealed class OverviewOverlay : Form
 {
     private const float StandardDpi = 96f;
-    private readonly IClock? _annotationClock;
+    private readonly bool _useSharedAnnotationClock;
     private int? _monitorDpi;
 
     public Screen Screen { get; }
@@ -22,6 +22,7 @@ internal sealed class OverviewOverlay : Form
 
     public GridRenderer? Grid { get; private set; }
     private OverviewAnnotationWindow? _annotations;
+    internal OverviewAnnotationSurface? AnnotationSurface => _annotations?.Surface;
     private IOverviewAnnotationLayer? _backgroundLayer;
     public void SetBackgroundLayer(IOverviewAnnotationLayer? layer) { _backgroundLayer=layer;_annotations?.SetBackgroundLayer(layer); }
     private bool _showTaskbar;
@@ -109,7 +110,7 @@ internal sealed class OverviewOverlay : Form
     {
         if (_annotations == null)
         {
-            _annotations = new OverviewAnnotationWindow(Handle, clock: _annotationClock);
+            _annotations = new OverviewAnnotationWindow(Handle, useSharedAnimationClock: _useSharedAnnotationClock);
             _annotations.SetDrawingLayers(_drawingLayers);
             _annotations.SetBackgroundLayer(_backgroundLayer);
             _annotations.SetTaskbarVisible(Screen.WorkingArea, _showTaskbar, _taskbarPreviews);
@@ -185,9 +186,9 @@ internal sealed class OverviewOverlay : Form
         }
     }
 
-    public OverviewOverlay(Screen screen, IClock? annotationClock = null)
+    public OverviewOverlay(Screen screen, bool useSharedAnnotationClock = false)
     {
-        _annotationClock = annotationClock;
+        _useSharedAnnotationClock = useSharedAnnotationClock;
         Text = "Canvas overview";
         Screen = screen;
 

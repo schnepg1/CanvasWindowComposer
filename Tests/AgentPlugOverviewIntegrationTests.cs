@@ -1,7 +1,9 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Windows.Interop;
 using System.Windows.Forms;
 using System.Windows.Media;
+using System.Windows.Threading;
 using CanvasDesktop.CanvasView;
 using Windows.Win32;
 using Windows.Win32.Foundation;
@@ -88,6 +90,7 @@ public sealed class AgentPlugOverviewIntegrationTests
                 Assert.Null(FrameHover());
                 Assert.True(layer.HasAnimatedContent);
                 clock.Advance(285);
+                TickAnimation(overview);
                 Assert.False(layer.HasAnimatedContent);
                 Assert.Empty(transitions);
                 Assert.Null(FrameHover());
@@ -135,11 +138,11 @@ public sealed class AgentPlugOverviewIntegrationTests
                 Assert.Null(FrameHover());
                 pass.OnMouseMoved!(pass, Gear());
                 Assert.Equal(new AgentPlugChromeHit(card.Id, null), FrameHover());
-                NotifyMonitorDpiChanged(pass);
+                NotifyMonitorDpiChanged(pass.Handle, pass.Bounds, pass.MonitorDpi);
                 Assert.Null(FrameHover());
 
                 // Exercise pass ownership even on test machines with a single physical monitor.
-                using (var otherPass = new OverviewOverlay(pass.Screen, clock))
+                using (var otherPass = new OverviewOverlay(pass.Screen))
                 {
                     var otherPointer = new CanvasPointer(1, new(gearEvent.X, gearEvent.Y),
                         CanvasPointerButton.None, CanvasModifiers.None, view);
@@ -304,34 +307,205 @@ public sealed class AgentPlugOverviewIntegrationTests
             finally { folder.Delete(recursive: true); }
         });
 
+    [Fact]
+    [Trait("Category", "NativeRendering")]
+    public void PublishedAndTimerFramesShareSamplesAcrossMonitorPasses()
+        => WithPlugOverview((overview, pass, clock, card, frames) =>
+        {
+            var document = overview.Annotations!;
+            var passes = Field<List<OverviewOverlay>>(overview, "_passes");
+            using var second = new OverviewOverlay(pass.Screen, useSharedAnnotationClock: true) { Bounds = pass.Bounds };
+            second.SetDrawingLayers(Field<IReadOnlyList<IOverviewAnnotationLayer>>(overview, "_drawingLayers"));
+            second.Show();
+            passes.Add(second);
+            try
+            {
+                var tracks = Field<Dictionary<Guid, AgentPlugAnimationState>>(overview, "_plugTransitions");
+                var start = clock.Now;
+                Assert.True(document.Update(card with { AgentPlugs = new(true) }));
+                var firstSurface = Assert.IsType<OverviewAnnotationSurface>(pass.AnnotationSurface);
+                var secondSurface = Assert.IsType<OverviewAnnotationSurface>(second.AnnotationSurface);
+                var timer = Field<DispatcherTimer>(overview, "_annotationAnimationTimer");
+                Assert.True(timer.IsEnabled);
+
+                AgentPlugAnimationSample Draw(OverviewAnnotationSurface surface, long timestamp)
+                {
+                    DrawSurface(surface);
+                    Assert.Equal(timestamp, frames.Timestamp);
+                    return tracks.TryGetValue(card.Id, out var track)
+                        ? track.Sample(frames.Timestamp) : AgentPlugAnimationSample.Settled(true);
+                }
+
+                Assert.Equal(0, Draw(firstSurface, start).Context);
+                clock.Now = start + 64;
+                Assert.Equal(0, Draw(secondSurface, start).Context);
+                TickAnimation(overview);
+                var beforeStagger = Draw(firstSurface, start + 64);
+                clock.Advance(2);
+                Assert.Equal(0, beforeStagger.Context);
+                Assert.Equal(beforeStagger, Draw(secondSurface, start + 64));
+
+                TickAnimation(overview);
+                var afterStagger = Draw(firstSurface, start + 66);
+                Assert.True(afterStagger.Context > 0);
+                Assert.Equal(afterStagger, Draw(secondSurface, start + 66));
+
+                clock.Now = start + 374;
+                TickAnimation(overview);
+                var beforeEnd = Draw(firstSurface, start + 374);
+                clock.Advance(2);
+                Assert.True(beforeEnd.IsAnimating);
+                Assert.True(Field<MissionCardLayer>(overview, "_missionCards").HasAnimatedContent);
+                Assert.Equal(beforeEnd, Draw(secondSurface, start + 374));
+
+                TickAnimation(overview);
+                Assert.Empty(tracks);
+                Assert.False(timer.IsEnabled);
+                var end = AgentPlugAnimationSample.Settled(true);
+                Assert.Equal(end, Draw(firstSurface, start + 376));
+                Assert.Equal(end, Draw(secondSurface, start + 376));
+            }
+            finally { passes.Remove(second); }
+        });
+
+    [Fact]
+    [Trait("Category", "NativeRendering")]
+    public void MonitorScaleChangeClearsHoverAndKeepsDrawnAndPickedChromeAligned()
+        => WithPlugOverview((overview, pass, clock, card, frames) =>
+        {
+            Assert.True(overview.Annotations!.Update(card with { AgentPlugs = new(true) }));
+            clock.Advance(375);
+            TickAnimation(overview);
+            var surface = Assert.IsType<OverviewAnnotationSurface>(pass.AnnotationSurface);
+            var source = Assert.IsType<HwndSource>(System.Windows.PresentationSource.FromVisual(surface));
+            var scheduler = Field<OverviewFrameScheduler>(overview, "_visualFrames");
+
+            void ChangeScale(int dpi)
+            {
+                NotifyMonitorDpiChanged(source.Handle, pass.Bounds, dpi);
+                NotifyMonitorDpiChanged(pass.Handle, pass.Bounds, dpi);
+                Assert.Equal(dpi, pass.MonitorDpi);
+                DrawSurface(surface);
+                Assert.Equal(dpi / 96.0, frames.View.DpiX);
+                Assert.Null(frames.ByMonitor[(pass.OriginX, pass.OriginY)]);
+            }
+
+            (System.Windows.Rect Gear, System.Windows.Rect Role) FindDrawnChrome()
+            {
+                var drawings = GeometryDrawings(DrawSurface(surface)).ToArray();
+                var gear = Assert.Single(drawings, drawing => drawing.Geometry is RectangleGeometry { RadiusX: 6 } rect
+                    && rect.Rect.Width == 23 && drawing.Pen?.Thickness == 1).Bounds;
+                var socket = Assert.Single(drawings, drawing => drawing.Geometry is EllipseGeometry
+                    && drawing.Pen?.Brush is SolidColorBrush brush && brush.Color == AgentCardLayout.PlugSockets[0].Color).Bounds;
+                var layout = AgentCardLayout.FromDip(frames.View.WorldToDip(card.Bounds));
+                Assert.Equal(layout.PlugGearRect!.Value, gear);
+                Assert.Equal(layout.SocketRect(AgentCardLayout.PlugSockets[0], 1), socket);
+                return (gear, socket);
+            }
+
+            AgentPlugChromeHit? Hover(System.Windows.Rect bounds, double yOffset = 0)
+            {
+                var px = frames.View.DipToLocal(new(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2 + yOffset));
+                pass.OnMouseMoved!(pass, new(MouseButtons.None, 0, (int)Math.Round(px.X), (int)Math.Round(px.Y), 0));
+                scheduler.Flush();
+                return frames.ByMonitor[(pass.OriginX, pass.OriginY)];
+            }
+
+            ChangeScale(96);
+            var at100 = FindDrawnChrome();
+            Assert.Equal(new AgentPlugChromeHit(card.Id, null), Hover(at100.Gear));
+            Assert.Equal(new AgentPlugChromeHit(card.Id, AgentPlugKind.Role), Hover(at100.Role));
+
+            ChangeScale(144);
+            var at150 = FindDrawnChrome();
+            Assert.NotEqual(at100.Gear, at150.Gear);
+            Assert.NotEqual(at100.Role, at150.Role);
+            // This physical pixel lies in the newly extended part of the gear, above the old 100% bounds.
+            Assert.True((at150.Gear.Top + 2) * 1.5 < at100.Gear.Top);
+            Assert.Equal(new AgentPlugChromeHit(card.Id, null), Hover(at150.Gear, yOffset: -10));
+            Assert.Equal(new AgentPlugChromeHit(card.Id, AgentPlugKind.Role), Hover(at150.Role));
+        });
+
+    private static void WithPlugOverview(
+        Action<OverviewManager, OverviewOverlay, FakeClock, CanvasAnnotation, HoverFrames> run)
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            var folder = Directory.CreateTempSubdirectory("canvas-plug-frame-");
+            try
+            {
+                var desktop = Guid.NewGuid();
+                var clock = new FakeClock(1000);
+                var canvas = new Canvas();
+                var api = new FakeWindowApi();
+                var input = new FakeInputRouter();
+                var config = new FakeAppConfig { EnableStartupIntro = false };
+                using var wm = new WindowManager(canvas, api, config, input, clock);
+                using var overview = new OverviewManager(canvas, wm, api, input, config, gestureClock: clock,
+                    prefersReducedStartupMotion: () => false, isSpaceHeld: () => false);
+                overview.HerdrSessions = new MockAgentSessionManager();
+                overview.AttachAnnotations(new FakeVirtualDesktops { CurrentDesktopId = desktop }, Path.Combine(folder.FullName, "annotations.json"));
+                var frames = new HoverFrames(() => Field<MissionCardLayer>(overview, "_missionCards").HasAnimatedContent);
+                overview.SetCanvasTool(null, [frames]);
+                overview.TransitionTo(OverviewMode.Zooming);
+                var pass = Assert.IsType<OverviewOverlay>(Control.FromHandle(overview.MonitorHandles[0]));
+                var origin = frames.View.LocalToWorld(new(240, 220));
+                var card = AgentPlugStateTests.Card(desktop, origin.X, origin.Y, 420 / frames.View.Zoom, 210 / frames.View.Zoom);
+                overview.Annotations!.Put(card);
+                run(overview, pass, clock, card, frames);
+            }
+            finally { folder.Delete(recursive: true); }
+        });
+
+    private static DrawingGroup DrawSurface(OverviewAnnotationSurface surface)
+    {
+        // Draw the staged WPF snapshot without pumping the dispatcher between monitor passes.
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+            typeof(OverviewAnnotationSurface).GetMethod("OnRender", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(surface, [dc]);
+        return visual.Drawing;
+    }
+
+    private static IEnumerable<GeometryDrawing> GeometryDrawings(Drawing drawing) => drawing switch
+    {
+        GeometryDrawing geometry => [geometry],
+        DrawingGroup group => group.Children.SelectMany(GeometryDrawings),
+        _ => []
+    };
+
     private static T Field<T>(OverviewManager owner, string name) =>
         (T)typeof(OverviewManager).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(owner)!;
 
-    private static void NotifyMonitorDpiChanged(OverviewOverlay pass)
+    private static void NotifyMonitorDpiChanged(IntPtr handle, System.Drawing.Rectangle bounds, int dpi)
     {
-        var bounds = pass.Bounds;
         var rect = new RECT { left = bounds.Left, top = bounds.Top, right = bounds.Right, bottom = bounds.Bottom };
         var address = Marshal.AllocHGlobal(Marshal.SizeOf<RECT>());
         try
         {
             Marshal.StructureToPtr(rect, address, false);
-            nuint dpi = (nuint)pass.MonitorDpi;
-            PInvoke.SendMessage((HWND)pass.Handle, PInvoke.WM_DPICHANGED, (WPARAM)(dpi | dpi << 16), (LPARAM)address);
+            nuint value = (nuint)dpi;
+            PInvoke.SendMessage((HWND)handle, PInvoke.WM_DPICHANGED, (WPARAM)(value | value << 16), (LPARAM)address);
         }
         finally { Marshal.FreeHGlobal(address); }
     }
+
+    private static void TickAnimation(OverviewManager overview) =>
+        typeof(OverviewManager).GetMethod("TickAnnotationAnimation", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(overview, null);
 
     private sealed class HoverFrames(Func<bool> getRenderDemand) : IOverviewAnnotationLayer
     {
         public Dictionary<(int, int), AgentPlugChromeHit?> ByMonitor { get; } = new();
         public long Timestamp { get; private set; }
         public bool RenderDemand { get; private set; }
+        public CanvasViewTransform View { get; private set; }
 
         public void Draw(DrawingContext dc, OverviewAnnotationContext context)
         {
             ByMonitor[(context.Frame.Screen.X, context.Frame.Screen.Y)] = context.Frame.AgentPlugHover;
             Timestamp = context.Timestamp;
             RenderDemand = getRenderDemand();
+            View = context.View;
         }
     }
 }

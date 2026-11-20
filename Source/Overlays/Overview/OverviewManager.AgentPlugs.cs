@@ -24,7 +24,7 @@ internal sealed partial class OverviewManager
         && _annotationTool?.Mode is AnnotationMode.Select or AnnotationMode.Navigate
         && _backgroundTool?.SelectedId == null && !_zoneTool.Gesture.Armed && !_isSpaceHeld();
 
-    private void SyncAgentPlugTargets(bool reduceMotion, bool retarget = false)
+    private void SyncAgentPlugTargets(bool reduceMotion, long now, bool retarget = false)
     {
         if (_disposed || CurrentMode != OverviewMode.Zooming || IsStartupIntroActive || DesktopHandoffPending)
         {
@@ -33,7 +33,6 @@ internal sealed partial class OverviewManager
         }
         if (_missionCards == null) return;
 
-        long now = _gestureClock.TickCount64;
         bool animate = !reduceMotion && !CameraActivityInProgress;
         if (!animate) _plugTransitions.Clear();
 
@@ -60,7 +59,7 @@ internal sealed partial class OverviewManager
         }
 
         foreach (var id in _plugTransitions.Keys.ToArray())
-            if (!nextTargets.ContainsKey(id) || !_plugTransitions[id].IsAnimating(now))
+            if (!nextTargets.ContainsKey(id))
                 _plugTransitions.Remove(id);
         _visiblePlugTargets = nextTargets;
 
@@ -91,18 +90,18 @@ internal sealed partial class OverviewManager
             ? transition.Sample(now)
             : AgentPlugAnimationSample.Settled(card.Layout.AgentPlugs?.Expanded == true);
 
-    private bool HasAnimatedAgentPlugs()
+    private bool HasAnimatedAgentPlugs() => _plugTransitions.Count != 0;
+
+    private void AdvanceAgentPlugTransitions(long timestamp)
     {
-        if (_plugTransitions.Count == 0) return false;
+        if (_plugTransitions.Count == 0) return;
         if (CameraActivityInProgress)
         {
             _plugTransitions.Clear();
-            return false;
+            return;
         }
-        long now = _gestureClock.TickCount64;
         foreach (var id in _plugTransitions.Keys.ToArray())
-            if (!_plugTransitions[id].IsAnimating(now)) _plugTransitions.Remove(id);
-        return _plugTransitions.Count != 0;
+            if (!_plugTransitions[id].IsAnimating(timestamp)) _plugTransitions.Remove(id);
     }
 
     private AgentPlugChromeHit? HitAgentPlugChrome(CanvasPointer pointer, long now) =>
