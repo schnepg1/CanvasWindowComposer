@@ -48,6 +48,7 @@ internal sealed partial class OverviewManager
 
         if (e.KeyCode == Keys.Space && _annotationEditor == null && _composerWindow == null)
         {
+            ClearAgentPlugHover();
             foreach (var p in _passes) p.Cursor = Cursors.Hand;
             e.Handled = true;
             e.SuppressKeyPress = true;

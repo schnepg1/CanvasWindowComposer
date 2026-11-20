@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Windows;
+using System.Windows.Media;
 using CanvasDesktop.CanvasView;
 
 namespace CanvasDesktop;
@@ -7,14 +9,48 @@ namespace CanvasDesktop;
 internal readonly record struct AgentCardLayout(Rect Card)
 {
     public const double MaximumTelemetryWidth = 248;
+    public const double SocketRadius = 7;
+    private const double SocketTravel = 10;
+    public static IReadOnlyList<AgentPlugSocket> PlugSockets { get; } = Array.AsReadOnly<AgentPlugSocket>(
+    [
+        new(AgentPlugKind.Role, "Role", new(0, -1), Color.FromRgb(245, 158, 11)),
+        new(AgentPlugKind.Context, "Context", new(1, 0), Color.FromRgb(16, 185, 129)),
+        new(AgentPlugKind.KnowledgeBrain, "Knowledge Brain", new(0, 1), Color.FromRgb(139, 92, 246)),
+        new(AgentPlugKind.Rules, "Rules & Prohibitions", new(-1, 0), Color.FromRgb(239, 68, 68))
+    ]);
 
-    public static bool IsCompact(CanvasRect worldBounds) => worldBounds.Height <= 60;
+    public static bool IsCompact(CanvasRect worldBounds) => worldBounds.Height <= AgentCardPlugsState.CompactCardWorldHeight;
     public static bool IsVisible(CanvasRect dipBounds) => dipBounds.Width >= 6 && dipBounds.Height >= 4;
 
     public static AgentCardLayout FromDip(CanvasRect bounds) =>
         new(new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height));
 
     public bool HasCardControls => Card.Width >= 160 && Card.Height >= 50;
+    public Rect? PlugGearRect => HasCardControls ? new Rect(Card.Left - 6, Card.Top - 16, 24, 24) : null;
+
+    public Point SocketAnchor(AgentPlugSocket socket) => new(
+        Card.Left + Card.Width * (1 + socket.Normal.X) / 2,
+        Card.Top + Card.Height * (1 + socket.Normal.Y) / 2);
+
+    public Point SocketCenter(AgentPlugSocket socket, double progress) =>
+        SocketAnchor(socket) + socket.Normal * (SocketTravel * progress);
+
+    public Rect SocketRect(AgentPlugSocket socket, double progress)
+    {
+        var center = SocketCenter(socket, progress);
+        return new(center.X - SocketRadius, center.Y - SocketRadius, 2 * SocketRadius, 2 * SocketRadius);
+    }
+
+    public Rect PlugVisualBounds(Rect gear, AgentPlugAnimationSample sample)
+    {
+        var bounds = Rect.Union(Card, gear);
+        foreach (var socket in PlugSockets)
+        {
+            double progress = sample.Socket(socket.Kind);
+            if (progress > 0) bounds.Union(SocketRect(socket, progress));
+        }
+        return bounds;
+    }
 
     public Rect? AvatarRect => HasCardControls ? new Rect(Card.X + 10, Card.Y + 10, 26, 26) : null;
     public Rect? CloseRect => HasCardControls ? new Rect(Card.Right - 30, Card.Y + 12, 20, 20) : null;
@@ -34,6 +70,14 @@ internal readonly record struct AgentCardLayout(Rect Card)
     public Rect? TerminalDrawerRect => HasCardControls && Card.Height >= 180
         ? new Rect(Card.X + 10, Card.Y + 102, Math.Max(20, Card.Width - 20), Math.Max(10, Card.Height - 146))
         : null;
+}
+
+internal readonly record struct AgentPlugSocket(AgentPlugKind Kind, string Label, Vector Normal, Color Color);
+
+// A null socket identifies the gear badge.
+internal readonly record struct AgentPlugChromeHit(Guid CardId, AgentPlugKind? Socket)
+{
+    public bool IsGear => Socket == null;
 }
 
 internal static class MissionCardLayout

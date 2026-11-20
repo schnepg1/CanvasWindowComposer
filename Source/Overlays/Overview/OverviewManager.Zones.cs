@@ -265,6 +265,8 @@ internal sealed partial class OverviewManager
     private void RefreshToolPreview()
     {
         if (_disposed || CurrentMode == OverviewMode.Hidden) return;
+        bool reduceMotion = ReduceOverviewMotion;
+        SyncAgentPlugTargets(reduceMotion);
         if (_composerWindow is { WaitingForBrowser: true })
         {
             if (_unifiedDock?.IsAlive == true) _unifiedDock.Present(false);
@@ -292,7 +294,6 @@ internal sealed partial class OverviewManager
                 if (zones[i].Id == movingId) zones[i] = zones[i] with { Bounds = moved };
             }
         }
-        bool reduceMotion = _appConfig.ReduceStartupMotion || _appConfig.LowQualityMode || _prefersReducedStartupMotion();
         OverviewAnnotationSnapshot? frame = null;
         OverviewOverlay? firstPass = null;
         foreach (var p in _passes)
@@ -309,7 +310,12 @@ internal sealed partial class OverviewManager
                     MinimizationStatus = _appConfig.EnableAutomaticMinimization
                     ? "Auto-minimize: on" : "Auto-minimize: off" };
                 var b = p.Screen.Bounds;
-                p.StageAnnotations(frame with { Screen = new(b.X, b.Y, b.Width, b.Height), ShowIntroTitle = p.Screen.Primary });
+                p.StageAnnotations(frame with
+                {
+                    Screen = new(b.X, b.Y, b.Width, b.Height),
+                    ShowIntroTitle = p.Screen.Primary,
+                    AgentPlugHover = _agentPlugHover is { } hover && hover.Pass == p ? hover.Hit : null
+                });
                 firstPass ??= p;
             }
         // Every annotation window is owned by this UI thread/Dispatcher. Prepare

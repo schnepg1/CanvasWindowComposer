@@ -94,7 +94,7 @@ internal sealed partial class OverviewManager
         _annotationRouter=new OverviewAnnotationToolRouter(_annotationTool,_zoneTool,_selectionTool!, _connectionTool, () => { if (_annotationTool.SelectedId is {} id) Selection.Replace([new(CanvasItemKind.Annotation,id)]); });
         _composerLayer = new(() => CurrentMode == OverviewMode.Zooming && !IsStartupIntroActive);
         _missionCards = new(MissionCards, MissionReport, MissionRuntimeLabel, ResolveCardFolder, IsAgentSessionLive,
-            GetAgentTerminal, role => HerdrSessions.FindAgent(role));
+            GetAgentTerminal, role => HerdrSessions.FindAgent(role), SampleAgentPlugs, HasAnimatedAgentPlugs);
         _drawingLayers=[_annotationLayer, _missionCards, _dissolutionLayer!, _composerLayer, _selectionLayer!, _interactionLayer!];
         foreach(var pass in _passes) pass.SetDrawingLayers(_drawingLayers);
         _tools.SetTool(_annotationRouter);
@@ -130,6 +130,7 @@ internal sealed partial class OverviewManager
     }
     private void OnAnnotationsChanged()
     {
+        SyncAgentPlugTargets(ReduceOverviewMotion, retarget: true);
         ObserveTourNotes();
         _annotationStore?.Save();
         if (_annotationDocument!.LastChange==AnnotationChangeKind.Edit) _placeholderWorkspace?.ClearZoneRedoHistory(_annotationDocument.LastChangedDesktop);
@@ -141,6 +142,7 @@ internal sealed partial class OverviewManager
     }
     private void OnAnnotationDesktopChanged()
     {
+        ResetAgentPlugs();
         PauseGuidedTutorial();
         CancelCanvasComposer(); CancelInteraction(); Selection.SwitchDesktop(_annotationDesktop()); CloseMissionControl(); _proximityCircle=null; _annotationTool?.ClearSelection(); _annotationTool?.SetMode(AnnotationMode.Select);
         RefreshToolPreview();

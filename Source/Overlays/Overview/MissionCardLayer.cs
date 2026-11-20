@@ -27,32 +27,54 @@ internal sealed class MissionCardLayer(
     Func<MissionAgentCard, string?>? resolveFolder = null,
     Func<Guid, bool>? isLive = null,
     Func<Guid, HerdrSessions.Terminal?>? getTerminal = null,
-    Func<string?, AgentProfile>? findProfile = null) : IOverviewAnnotationLayer
+    Func<string?, AgentProfile>? findProfile = null,
+    Func<MissionAgentCard, long, AgentPlugAnimationSample>? samplePlugs = null,
+    Func<bool>? hasAnimatedPlugs = null) : IOverviewAnnotationLayer
 {
     private readonly AgentCardChromeRenderer _chrome = new(status, stateOverride, resolveFolder, isLive, getTerminal);
     private readonly AgentSatellitePillRenderer _satellite = new(status);
 
-    public bool HasAnimatedContent => false;
+    public bool HasAnimatedContent => hasAnimatedPlugs?.Invoke() == true;
 
     public void Draw(DrawingContext dc, OverviewAnnotationContext context)
     {
         var items = cards().ToArray();
         _chrome.PruneTelemetry(items);
         var viewport = new Rect(context.Size);
+        (Rect Anchor, string Label)? tooltip = null;
         foreach (var card in items)
         {
             var bounds = context.View.WorldToDip(card.Bounds);
             if (!AgentCardLayout.IsVisible(bounds)) continue;
 
             var layout = AgentCardLayout.FromDip(bounds);
-            if (!layout.Card.IntersectsWith(viewport)) continue;
+            bool compact = AgentCardLayout.IsCompact(card.Bounds);
+            var gear = compact ? null : layout.PlugGearRect;
+            bool expanded = card.Layout.AgentPlugs?.Expanded == true;
+            var sample = gear != null && !context.ReduceMotion && !context.MotionActive && samplePlugs != null
+                ? samplePlugs(card, context.Timestamp) : AgentPlugAnimationSample.Settled(expanded);
+            var visualBounds = gear is { } badge ? layout.PlugVisualBounds(badge, sample) : layout.Card;
+            if (!visualBounds.IntersectsWith(viewport)) continue;
 
             var agent = findProfile?.Invoke(card.Role) ?? HerdrSessions.FindAgent(card.Role);
             var accent = (Color)ColorConverter.ConvertFromString(agent.AccentColorHex);
-            if (AgentCardLayout.IsCompact(card.Bounds))
-                _satellite.Draw(dc, context, card, layout.Card, agent, accent);
-            else
-                _chrome.Draw(dc, context, card, layout, agent, accent);
+            if (layout.Card.IntersectsWith(viewport))
+            {
+                if (compact) _satellite.Draw(dc, context, card, layout.Card, agent, accent);
+                else _chrome.Draw(dc, context, card, layout, agent, accent);
+            }
+            if (gear is not { } gearRect) continue;
+
+            AgentPlugRenderer.Draw(dc, layout, gearRect, sample);
+            if (context.Frame.AgentPlugHover is not { } hover || hover.CardId != card.Id) continue;
+            if (hover.IsGear)
+                tooltip = (gearRect, expanded ? "Hide plugs" : "Show plugs");
+            else if (!sample.IsAnimating && hover.Socket is { } kind && sample.Socket(kind) > 0)
+            {
+                var socket = AgentCardLayout.PlugSockets[(int)kind];
+                tooltip = (layout.SocketRect(socket, sample.Socket(kind)), socket.Label);
+            }
         }
+        if (tooltip is { } hint) AgentPlugRenderer.DrawTooltip(dc, context, hint.Anchor, hint.Label);
     }
 }

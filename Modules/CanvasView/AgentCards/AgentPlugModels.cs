@@ -15,6 +15,8 @@ public sealed record AgentPlugSlotState(
 
 public sealed record AgentCardPlugsState
 {
+    public const double CompactCardWorldHeight = 60;
+
     public bool Expanded { get; init; }
     public ImmutableArray<AgentPlugSlotState>? Slots
     {
