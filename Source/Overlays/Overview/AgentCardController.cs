@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Windows;
+using System.Windows.Media;
 using CanvasDesktop.CanvasView;
 
 namespace CanvasDesktop;
@@ -44,27 +45,60 @@ internal sealed class AgentCardController(
             pointer.View.Monitor.Width, pointer.View.Monitor.Height));
         if (point.X < 0 || point.Y < 0 || point.X >= viewport.Width || point.Y >= viewport.Height) return default;
 
-        foreach (var card in QueryCards().Reverse())
+        foreach (var (card, layout, samplePlugs) in ProjectPlugTargets(pointer.View, now, sample, visualBounds).Reverse())
         {
-            var bounds = pointer.View.WorldToDip(visualBounds?.Invoke(card) ?? card.Bounds);
-            if (!AgentCardLayout.IsVisible(bounds)) continue;
-            var layout = AgentCardLayout.FromDip(bounds);
-            if (!AgentCardLayout.IsCompact(card.Bounds) && layout.PlugGearRect is { } gear)
+            foreach (var (socket, bounds) in PlugChromeAreas(card, layout, samplePlugs))
             {
-                if (gear.Contains(point)) return (new(card.Id, null), null);
-                var progress = sample(card, now);
-                foreach (var socket in AgentCardLayout.PlugSockets)
-                {
-                    double value = progress.Socket(socket.Kind);
-                    if (value <= 0) continue;
-                    var offset = point - layout.SocketCenter(socket, value);
-                    if (offset.LengthSquared <= AgentCardLayout.SocketRadius * AgentCardLayout.SocketRadius)
-                        return (new(card.Id, socket.Kind), null);
-                }
+                if (!bounds.Contains(point)) continue;
+                double radius = AgentCardLayout.SocketRadius;
+                var center = new Point(bounds.X + radius, bounds.Y + radius);
+                if (socket == null || (point - center).LengthSquared <= radius * radius)
+                    return (new(card.Id, socket), null);
             }
             if (layout.Card.Contains(point)) return (null, card.Id);
         }
         return default;
+    }
+
+    private IEnumerable<(MissionAgentCard Card, AgentCardLayout Layout, AgentPlugAnimationSample Sample)> ProjectPlugTargets(
+        CanvasViewTransform view, long now, Func<MissionAgentCard, long, AgentPlugAnimationSample> sample,
+        Func<MissionAgentCard, CanvasRect>? visualBounds)
+    {
+        foreach (var card in QueryCards())
+        {
+            var bounds = view.WorldToDip(visualBounds?.Invoke(card) ?? card.Bounds);
+            if (!AgentCardLayout.IsVisible(bounds)) continue;
+            var layout = AgentCardLayout.FromDip(bounds);
+            var progress = !AgentCardLayout.IsCompact(card.Bounds) && layout.PlugGearRect.HasValue
+                ? sample(card, now) : default;
+            yield return (card, layout, progress);
+        }
+    }
+
+    private static IEnumerable<(AgentPlugKind? Socket, Rect Bounds)> PlugChromeAreas(
+        MissionAgentCard card, AgentCardLayout layout, AgentPlugAnimationSample sample)
+    {
+        if (AgentCardLayout.IsCompact(card.Bounds) || layout.PlugGearRect is not { } gear) yield break;
+        yield return (null, gear);
+        foreach (var socket in AgentCardLayout.PlugSockets)
+        {
+            double progress = sample.Socket(socket.Kind);
+            if (progress > 0) yield return (socket.Kind, layout.SocketRect(socket, progress));
+        }
+    }
+
+    internal IEnumerable<Geometry> PlugTargetOccluders(CanvasViewTransform view, Rect tray, long now,
+        Func<MissionAgentCard, long, AgentPlugAnimationSample> sample, Func<MissionAgentCard, CanvasRect> visualBounds)
+    {
+        foreach (var (card, layout, samplePlugs) in ProjectPlugTargets(view, now, sample, visualBounds))
+        {
+            if (layout.Card.IntersectsWith(tray)) yield return new RectangleGeometry(layout.Card);
+            foreach (var (socket, bounds) in PlugChromeAreas(card, layout, samplePlugs))
+            {
+                if (!bounds.IntersectsWith(tray)) continue;
+                yield return socket == null ? new RectangleGeometry(bounds) : new EllipseGeometry(bounds);
+            }
+        }
     }
 
     public bool TryHandleControlClick(CanvasPointer pointer, MissionAgentCard card, Action onProfileCycle,

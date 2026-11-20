@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
+using System.Windows.Media;
 using CanvasDesktop.CanvasView;
 
 namespace CanvasDesktop;
@@ -53,7 +54,7 @@ internal static class AgentTrayDropClassifier
         {
             var zone = zones[i];
             if (front != -1 && front != i) continue;
-            if (!zone.Active || zone.NoteId != null || zone.Tray.IsEmpty
+            if (!zone.Active || zone.Tray.IsEmpty
                 || !zone.Activation.IntersectsWith(movedNote)) continue;
             var edge = zone.ClosestTrayPoint(point);
             double distance = (point - edge).LengthSquared;
@@ -252,7 +253,7 @@ internal sealed partial class OverviewManager
             _agentCardController.TryEjectDockedTextCard(zone.Key, id, origin,
                 anchor => bounds.TryGetValue(anchor, out var value) ? value : null);
         }
-        else QueueDockedTextEdit(zone.Key, id, target.Pass);
+        else QueueDockedTextEdit(zone.Key, id, target.Pass, target.Pointer.Position);
         return true;
     }
 
@@ -284,7 +285,7 @@ internal sealed partial class OverviewManager
         return fallback ?? new(note.Bounds.X, note.Bounds.Y);
     }
 
-    private void QueueDockedTextEdit(AgentCableKey tray, Guid noteId, OverviewOverlay pass)
+    private void QueueDockedTextEdit(AgentCableKey tray, Guid noteId, OverviewOverlay pass, CanvasPoint click)
     {
         if (!pass.IsHandleCreated || pass.IsDisposed) return;
         var note = _annotationDocument?.Items.FirstOrDefault(item => item.Id == noteId);
@@ -294,11 +295,11 @@ internal sealed partial class OverviewManager
         pass.BeginInvoke((Action)(() =>
         {
             if (generation != _annotationEditGeneration || !TrayEnvironmentReady || _annotationEditor != null) return;
-            OpenAnnotationTextEdit(note, null, session);
+            OpenAnnotationTextEdit(note, null, session, click);
         }));
     }
 
-    private (CanvasViewTransform View, CanvasPoint Anchor)? DockedEditorPlacement(DockedTrayEdit session)
+    private (CanvasViewTransform View, CanvasPoint Anchor)? DockedEditorPlacement(DockedTrayEdit session, CanvasPoint? click = null)
     {
         if (_disposed || CurrentMode != OverviewMode.Zooming || DesktopHandoffPending
             || !_passes.Contains(session.Pass) || !session.Pass.Visible
@@ -307,25 +308,47 @@ internal sealed partial class OverviewManager
 
         var view = AgentPlugView(session.Pass, SceneCamera);
         var zones = TrayZones(session.Pass, view);
-        var zone = zones.FirstOrDefault(zone => zone.Key == session.Key);
+        int index = Array.FindIndex(zones, zone => zone.Key == session.Key);
+        if (index < 0) return null;
+        var zone = zones[index];
         if (!zone.Active || zone.NoteId != session.Note.Id || zone.Tray.IsEmpty) return null;
-        var tray = zone.Tray;
-        var center = new Point(tray.Left + tray.Width / 2, tray.Top + tray.Height / 2);
-        Point[] probes =
-        [
-            center, new(tray.Left + 0.1, center.Y), new(tray.Right - 0.1, center.Y),
-            new(center.X, tray.Top + 0.1), new(center.X, tray.Bottom - 0.1)
-        ];
-        int surface = _passes.IndexOf(session.Pass);
-        if (!probes.Any(point =>
-        {
-            var local = view.DipToLocal(new CanvasPoint(point.X, point.Y));
-            var pointer = new CanvasPointer(surface, local, CanvasPointerButton.None, CanvasModifiers.None, view);
-            return PickTray(session.Pass, pointer, Rect.Empty, zones).Zone?.Key == session.Key;
-        })) return null;
         var pose = _cablePoses.First(pose => pose.Key == session.Key);
-        var anchor = new AgentPlugNodeLayout(AgentCableRenderer.VisibleEnd(pose, view)).Tray.TopLeft;
+        var layout = new AgentPlugNodeLayout(AgentCableRenderer.VisibleEnd(pose, view));
+        if (click is { } local)
+        {
+            var pointer = new CanvasPointer(_passes.IndexOf(session.Pass), local, CanvasPointerButton.Left, CanvasModifiers.None, view);
+            if (layout.Eject.Contains(TrayPointerDip(pointer))
+                || PickTray(session.Pass, pointer, Rect.Empty, zones).Zone?.Key != session.Key) return null;
+        }
+        else if (!HasVisibleTrayText(session.Pass, view, layout, zones, index)) return null;
+
+        var anchor = layout.Tray.TopLeft;
         return (view, view.LocalToWorld(view.DipToLocal(new CanvasPoint(anchor.X, anchor.Y))));
+    }
+
+    private bool HasVisibleTrayText(OverviewOverlay pass, CanvasViewTransform view, AgentPlugNodeLayout layout,
+        AgentTrayDropZone[] zones, int index)
+    {
+        var tray = zones[index].Tray;
+        var occluders = new GeometryGroup { FillRule = FillRule.Nonzero };
+        occluders.Children.Add(new RectangleGeometry(layout.Eject));
+        for (int i = index + 1; i < zones.Length; i++)
+            if (zones[i].Node.IntersectsWith(tray))
+                occluders.Children.Add(new RectangleGeometry(zones[i].Node));
+
+        foreach (var geometry in _agentCardController.PlugTargetOccluders(view, tray, _gestureClock.TickCount64,
+            SampleAgentPlugs, VisualAgentCardBounds))
+            occluders.Children.Add(geometry);
+
+        foreach (var cutout in pass.TaskbarPreviewCutouts)
+        {
+            var dip = view.LocalToDip(new CanvasRect(cutout.X - view.Monitor.X, cutout.Y - view.Monitor.Y,
+                cutout.Width, cutout.Height));
+            var bounds = new Rect(dip.X, dip.Y, dip.Width, dip.Height);
+            if (bounds.IntersectsWith(tray)) occluders.Children.Add(new RectangleGeometry(bounds));
+        }
+
+        return Geometry.Combine(new RectangleGeometry(tray), occluders, GeometryCombineMode.Exclude, null).GetArea() > 0;
     }
 
     private void RefreshDockedTrayEditor()

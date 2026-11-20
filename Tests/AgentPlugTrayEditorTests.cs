@@ -58,6 +58,62 @@ public sealed class AgentPlugTrayEditorTests
 
     [Fact]
     [Trait("Category", "NativeRendering")]
+    public void TrayEditorOpensOnExposedTextAndTracksPartialAndFullOcclusion() =>
+        WorkspaceViewTests.OnSta(() =>
+        {
+            using var host = new AgentPlugTrayTestHost();
+            var view = View(host.Overview, host.Pass);
+            CanvasPoint World(double x, double y) => view.LocalToWorld(view.DipToLocal(new CanvasPoint(x, y)));
+            CanvasAnnotation CardAt(double x, double y, double width, double height)
+            {
+                var a = World(x, y);
+                var b = World(x + width, y + height);
+                return AgentPlugStateTests.Card(host.Desktop, a.X, a.Y, b.X - a.X, b.Y - a.Y);
+            }
+
+            var doc = host.Document;
+            var note = Note(host.Desktop);
+            var agent = CardAt(60, 105, 285, 150);
+            var target = World(400, 160);
+            var owner = agent with { AgentPlugs = new(true, [new(AgentPlugKind.Role, true,
+                new(target.X - agent.A.X, target.Y - agent.A.Y), note.Id)]) };
+            doc.ApplyBatch(0, host.Desktop, [owner, note]);
+
+            var tray = new AgentPlugNodeLayout(AgentCableRenderer.VisibleEnd(Assert.Single(Frame(host.Pass).AgentCables), view)).Tray;
+            // Bodies cover the old center and edge samples, leaving the upper-left text exposed.
+            var lower = CardAt(tray.Left - 10, tray.Top + 10, tray.Width + 20, 80);
+            var middle = CardAt(tray.Left + 75, tray.Top - 35, 55, 45);
+            Assert.True(doc.ApplyBatch(doc.Revision, host.Desktop, [lower, middle]));
+            var click = AgentPlugTrayTestHost.At(view.DipToLocal(new CanvasPoint(tray.Left + 34, tray.Top + 5)));
+            host.Click(click);
+            var editor = Assert.IsType<AnnotationTextEditor>(host.Overview.AnnotationEditor);
+            Assert.Equal(note.Id, editor.CurrentItem.Id);
+            Assert.Equal(note.Id, Frame(host.Pass).EditingDockedNote);
+
+            // The initial click can become obscured while another part of the text area stays visible.
+            var coverClick = CardAt(tray.Left - 2, tray.Top - 3, 60, 24);
+            doc.Put(coverClick);
+            Assert.Same(editor, host.Overview.AnnotationEditor);
+            editor.Editor.Text = "Discard this draft when the tray is covered";
+
+            var coverTray = CardAt(tray.Left - 6, tray.Top - 5, tray.Width + 12, tray.Height + 20);
+            doc.Put(coverTray);
+            Assert.Null(host.Overview.AnnotationEditor);
+            Assert.Null(Frame(host.Pass).EditingDockedNote);
+            Assert.Equal(note, doc.Items.Single(item => item.Id == note.Id));
+
+            doc.Delete(host.Desktop, coverTray.Id);
+            doc.Delete(host.Desktop, coverClick.Id);
+            host.Down(click);
+            doc.Put(coverClick);
+            host.Up(click);
+            Application.DoEvents();
+            Assert.Null(host.Overview.AnnotationEditor);
+            Assert.True(doc.IsDocked(note.Id));
+        });
+
+    [Fact]
+    [Trait("Category", "NativeRendering")]
     public void TrayClickReusesEditorAndPreservesOriginalThroughCancelSaveAndInvalidation() =>
         WorkspaceViewTests.OnSta(() =>
         {

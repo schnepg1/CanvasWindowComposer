@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Windows.Forms;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using CanvasDesktop.CanvasView;
 using static CanvasDesktop.Tests.AgentCableOverviewIntegrationTests;
 using static CanvasDesktop.Tests.AgentPlugDockingDocumentTests;
@@ -10,6 +11,62 @@ namespace CanvasDesktop.Tests;
 [Collection("ShellViews")]
 public sealed class AgentPlugTrayOverviewIntegrationTests
 {
+    [Fact]
+    [Trait("Category", "NativeRendering")]
+    public void AnimatedTrayEntersRangeOfStationaryDragAndReleasesTheTimerAfterDrop()
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            using var host = new AgentPlugTrayTestHost();
+            var view = View(host.Overview, host.Pass);
+            CanvasPoint World(double x, double y) => view.LocalToWorld(view.DipToLocal(new CanvasPoint(x, y)));
+            var scale = view.DpiX / view.Zoom;
+            var origin = World(55, 65);
+            var anchor = World(370, 130);
+            var note = Note(host.Desktop) with { A = World(65, 350), B = World(170, 398) };
+            var owner = AgentPlugStateTests.Card(host.Desktop, origin.X, origin.Y, 220 * scale, 140 * scale) with
+            {
+                AgentPlugs = new(false, [new(AgentPlugKind.Rules, true, new(anchor.X - origin.X, anchor.Y - origin.Y))])
+            };
+            var doc = host.Document;
+            doc.ApplyBatch(0, host.Desktop, [owner, note]);
+            Assert.True(doc.Update(owner with { AgentPlugs = owner.AgentPlugs! with { Expanded = true } }));
+
+            host.Clock.Advance(225);
+            Tick(host.Overview);
+            var moving = Assert.Single(Frame(host.Pass).AgentCables);
+            Assert.True(moving.Animated);
+            var atRest = new AgentPlugNodeLayout(AgentCableRenderer.Project(view, anchor)).Tray;
+            var point = new System.Windows.Point(atRest.Right + 18, atRest.Top + 15);
+            var early = new AgentPlugNodeLayout(AgentCableRenderer.VisibleEnd(moving, view)).Tray;
+            Assert.True(point.X - early.Right > AgentTrayDropZone.Proximity);
+            var press = AgentPlugTrayTestHost.At(view.DipToLocal(new CanvasPoint(115, 366)));
+            var release = AgentPlugTrayTestHost.At(view.DipToLocal(new CanvasPoint(point.X, point.Y)));
+            host.Down(press);
+            Assert.True(host.Pass.Capture);
+            host.Move(release);
+            Assert.Null(Frame(host.Pass).AgentTrayHighlight);
+
+            host.Clock.Advance(150);
+            Tick(host.Overview);
+            Assert.True(host.Pass.Capture);
+            Assert.Equal(new AgentCableKey(owner.Id, AgentPlugKind.Rules), Frame(host.Pass).AgentTrayHighlight);
+            var timer = Field<DispatcherTimer>(host.Overview, "_annotationAnimationTimer");
+            Assert.True(timer.IsEnabled);
+
+            long revision = doc.Revision;
+            host.Up(release);
+            Assert.Equal(revision + 1, doc.Revision);
+            Assert.True(doc.IsDocked(note.Id));
+            Assert.False(host.Pass.Capture);
+            Assert.Null(Frame(host.Pass).AgentTrayHighlight);
+            for (int i = 0; i < 40 && timer.IsEnabled; i++)
+            {
+                host.Clock.Advance(40);
+                Tick(host.Overview);
+            }
+            Assert.False(timer.IsEnabled);
+        });
+
     [Fact]
     [Trait("Category", "NativeRendering")]
     public void CapturedSelectionDocksAcrossMixedDpiAndRoutesExclusiveReleases() =>

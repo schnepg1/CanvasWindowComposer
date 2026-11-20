@@ -449,9 +449,9 @@ internal sealed partial class OverviewManager
             OpenAnnotationTextEdit(item,screenPoint);
         }));
     }
-    private void OpenAnnotationTextEdit(CanvasAnnotation item, Point? screenPoint, DockedTrayEdit? docked = null)
+    private void OpenAnnotationTextEdit(CanvasAnnotation item, Point? screenPoint, DockedTrayEdit? docked = null, CanvasPoint? dockedClick = null)
     {
-        var placement = docked == null ? null : DockedEditorPlacement(docked);
+        var placement = docked == null ? null : DockedEditorPlacement(docked, dockedClick);
         if (docked == null ? HiddenByPlugDocking(item) : placement == null) return;
         CancelAnnotationEdit();
         if (docked == null)
