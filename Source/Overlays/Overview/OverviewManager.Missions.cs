@@ -611,7 +611,7 @@ internal sealed partial class OverviewManager
         {
             foreach (var item in _annotationDocument.Items)
             {
-                if (item.DesktopId == desktopId && !item.InInventory && item.Id != excludeId)
+                if (item.DesktopId == desktopId && !item.InInventory && item.Id != excludeId && !HiddenByPlugDocking(item))
                 {
                     list.Add(item.Bounds);
                 }

@@ -15,7 +15,7 @@ internal sealed partial class OverviewManager
     internal CanvasComposerWindow? ComposerWindow => _composerWindow;
 
     private IReadOnlyList<CanvasAnnotation> CurrentComposerNotes() => _annotationDocument?.Items
-        .Where(a => a.DesktopId == _annotationDesktop() && a.AgentTaskId.Length == 0).ToArray() ?? [];
+        .Where(a => a.DesktopId == _annotationDesktop() && a.AgentTaskId.Length == 0 && !HiddenByPlugDocking(a)).ToArray() ?? [];
 
     internal void OpenCanvasComposer(ICanvasComposerProvider? provider = null, IComposerCredentials? credentials = null, IChatGptAccounts? accounts = null)
     {
@@ -69,13 +69,14 @@ internal sealed partial class OverviewManager
             throw new ArgumentException("Share up to 20 context items and 32,000 characters.");
         var desktop = _annotationDesktop();
         foreach (var item in shared)
-            if (item.DesktopId != desktop || item.AgentTaskId.Length > 0 || !_annotationDocument.Items.Contains(item))
+            if (item.DesktopId != desktop || item.AgentTaskId.Length > 0 || HiddenByPlugDocking(item)
+                || !_annotationDocument.Items.Contains(item))
                 throw new InvalidOperationException("A shared note changed. Reopen the composer and try again.");
         var available = CurrentComposerReferences();
         if (references.Any(r => !available.Contains(r))) throw new InvalidOperationException("A shared window or project changed. Reopen the composer.");
         var primary = _screens.PrimaryWorkingArea;
         var anchor = _camera.WorldFromVirtual(primary.X + 80, primary.Y + 100);
-        var obstacles = _annotationDocument.Items.Where(a => a.DesktopId == desktop).Select(a => a.Bounds)
+        var obstacles = _annotationDocument.Items.Where(a => a.DesktopId == desktop && !HiddenByPlugDocking(a)).Select(a => a.Bounds)
             .Concat(_windows.Windows.Where(w => !w.ScreenFixed).Select(w => new CanvasRect(w.World.X, w.World.Y, w.World.W, w.World.H))).ToArray();
         var selected = shared.Select(a => a.Bounds).Concat(references.Select(r => r.Bounds)).ToArray();
         var origin = selected.Length == 0 ? new CanvasPoint(anchor.x, anchor.y) : new CanvasPoint(selected.Min(r => r.X), selected.Min(r => r.Y));

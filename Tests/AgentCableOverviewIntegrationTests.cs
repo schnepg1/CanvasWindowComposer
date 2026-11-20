@@ -328,7 +328,7 @@ public sealed class AgentCableOverviewIntegrationTests
     private static MouseEventArgs At(CanvasPoint point) =>
         new(MouseButtons.Left, 1, (int)Math.Round(point.X), (int)Math.Round(point.Y), 0);
 
-    private static CanvasViewTransform View(OverviewManager overview, OverviewOverlay pass)
+    internal static CanvasViewTransform View(OverviewManager overview, OverviewOverlay pass)
     {
         var camera = overview.ViewCamera;
         var screen = pass.Screen.Bounds;
@@ -336,16 +336,16 @@ public sealed class AgentCableOverviewIntegrationTests
         return new(camera.X, camera.Y, camera.Zoom, new(screen.X, screen.Y, screen.Width, screen.Height), dpi, dpi);
     }
 
-    private static OverviewAnnotationSnapshot Frame(OverviewOverlay pass) =>
+    internal static OverviewAnnotationSnapshot Frame(OverviewOverlay pass) =>
         Field<OverviewAnnotationSnapshot>(pass.AnnotationSurface!, "_frame");
 
-    private static T Field<T>(object owner, string name) =>
+    internal static T Field<T>(object owner, string name) =>
         (T)owner.GetType().GetField(name, PrivateInstance)!.GetValue(owner)!;
 
-    private static void Tick(OverviewManager overview) =>
+    internal static void Tick(OverviewManager overview) =>
         typeof(OverviewManager).GetMethod("TickAnnotationAnimation", PrivateInstance)!.Invoke(overview, null);
 
-    private static void SendPrimaryMouse(OverviewOverlay pass, uint message, MouseEventArgs e)
+    internal static void SendPrimaryMouse(OverviewOverlay pass, uint message, MouseEventArgs e)
     {
         // Win32 truncates and sign-extends each coordinate independently, including captured negative positions.
         uint packed = unchecked((ushort)checked((short)e.X)) | ((uint)unchecked((ushort)checked((short)e.Y)) << 16);
@@ -353,7 +353,7 @@ public sealed class AgentCableOverviewIntegrationTests
         PInvoke.SendMessage((HWND)pass.Handle, message, (WPARAM)buttons, (LPARAM)(nint)packed);
     }
 
-    private static Screen ScreenWithBounds(Screen original, Rectangle bounds)
+    internal static Screen ScreenWithBounds(Screen original, Rectangle bounds)
     {
         // Keep the real monitor handle for WinForms, with deterministic nonoverlapping virtual bounds.
         var clone = (Screen)typeof(object).GetMethod("MemberwiseClone", PrivateInstance)!.Invoke(original, null)!;
@@ -363,7 +363,7 @@ public sealed class AgentCableOverviewIntegrationTests
         return clone;
     }
 
-    private static void SetDpi(IntPtr handle, Rectangle bounds, int dpi)
+    internal static void SetDpi(IntPtr handle, Rectangle bounds, int dpi)
     {
         var rect = new RECT { left = bounds.Left, top = bounds.Top, right = bounds.Right, bottom = bounds.Bottom };
         var address = Marshal.AllocHGlobal(Marshal.SizeOf<RECT>());

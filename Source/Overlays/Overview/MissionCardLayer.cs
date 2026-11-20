@@ -47,10 +47,11 @@ internal sealed class MissionCardLayer(
             AgentCableRenderer.Draw(dc, context, pose);
         foreach (var pose in visibleCables)
         {
-            if (!pose.ShowNode) continue;
-            var anchor = AgentCableRenderer.VisibleEnd(pose, context.View);
-            if (AgentPlugNodeRenderer.Bounds(anchor).IntersectsWith(viewport))
-                AgentPlugNodeRenderer.Draw(dc, context, pose.Key.Kind, anchor, pose.Trim);
+            if (!AgentPlugNodeLayout.TryProject(pose, context.View, viewport, out var node)) continue;
+            context.Frame.DockedNotes.TryGetValue(pose.Key, out var note);
+            AgentPlugNodeRenderer.Draw(dc, context, pose.Key.Kind, node.Anchor, pose.Trim, note,
+                note != null && context.Frame.EditingDockedNote == note.Id,
+                context.Frame.AgentTrayHighlight == pose.Key);
         }
 
         (Rect Anchor, string Label)? tooltip = null;

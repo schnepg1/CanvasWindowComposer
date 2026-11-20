@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -43,6 +44,7 @@ internal sealed class OverviewOverlay : Form
         _annotations?.SetTaskbarVisible(Screen.WorkingArea, visible, _taskbarPreviews);
     }
     internal bool ClampBelowTaskbar => _showTaskbar;
+    internal IReadOnlyList<Rectangle> TaskbarPreviewCutouts => _showTaskbar ? _taskbarPreviews : [];
 
     internal bool IsOutsideTaskbarRegion(int screenX, int screenY) =>
         !_taskbarRegion.ContainsLocalPoint(screenX - Bounds.Left, screenY - Bounds.Top);

@@ -154,6 +154,18 @@ internal sealed partial class OverviewManager
     {
         if (!CanUseAgentPlugChrome || _agentCardController.GetPlugDragSource(source.CardId, source.Kind) != source)
             return default;
+        if (ProjectAgentPlugPointer(pointer) is not { } projected) return default;
+        var destination = projected.Pointer;
+        var (chrome, body) = _agentCardController.HitPlugTarget(destination, _gestureClock.TickCount64, SampleAgentPlugs);
+        if (chrome is { } hit)
+            return hit.CardId == source.CardId && hit.Socket == source.Kind ? new(AgentPlugDropKind.Return, destination.World) : default;
+        if (body is { } id)
+            return id == source.CardId ? new(AgentPlugDropKind.Return, destination.World) : default;
+        return new(AgentPlugDropKind.Canvas, destination.World);
+    }
+
+    private (OverviewOverlay Pass, CanvasPointer Pointer)? ProjectAgentPlugPointer(CanvasPointer pointer)
+    {
         var screen = new CanvasPoint(pointer.View.Monitor.X + pointer.Position.X,
             pointer.View.Monitor.Y + pointer.Position.Y);
         for (int i = 0; i < _passes.Count; i++)
@@ -165,12 +177,7 @@ internal sealed partial class OverviewManager
             if (pass.IsOutsideTaskbarRegion((int)screen.X, (int)screen.Y)) return default;
             var local = new CanvasPoint(screen.X - bounds.X, screen.Y - bounds.Y);
             var destination = pointer with { SurfaceId = i, Position = local, View = AgentPlugView(pass, SceneCamera) };
-            var (chrome, body) = _agentCardController.HitPlugTarget(destination, _gestureClock.TickCount64, SampleAgentPlugs);
-            if (chrome is { } hit)
-                return hit.CardId == source.CardId && hit.Socket == source.Kind ? new(AgentPlugDropKind.Return, destination.World) : default;
-            if (body is { } id)
-                return id == source.CardId ? new(AgentPlugDropKind.Return, destination.World) : default;
-            return new(AgentPlugDropKind.Canvas, destination.World);
+            return (pass, destination);
         }
         return default;
     }
@@ -344,6 +351,8 @@ internal sealed partial class OverviewManager
     private void ResetAgentPlugs()
     {
         CancelAgentPlugDrag();
+        ClearTrayDropIntent();
+        _lastTrayClick = null;
         _agentPlugHover = null;
         _plugTransitions.Clear();
         _visiblePlugTargets.Clear();

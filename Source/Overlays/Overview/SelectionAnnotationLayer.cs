@@ -6,7 +6,8 @@ using System.Windows.Media;
 namespace CanvasDesktop;
 
 internal sealed class SelectionAnnotationLayer(CanvasSelection selection, Func<IReadOnlyList<CanvasSelectionItem>> items,
-    CanvasSelectionTool tool, Func<(CanvasPoint Center,double Radius)?> circle, Func<bool> visible, ConnectionCanvasTool? connectionTool = null) : IOverviewAnnotationLayer
+    CanvasSelectionTool tool, Func<(CanvasPoint Center,double Radius)?> circle, Func<bool> visible,
+    ConnectionCanvasTool? connectionTool = null, Func<CanvasAnnotation, bool>? hidden = null) : IOverviewAnnotationLayer
 {
     public void Draw(DrawingContext dc, OverviewAnnotationContext context)
     {
@@ -69,6 +70,7 @@ internal sealed class SelectionAnnotationLayer(CanvasSelection selection, Func<I
         if (tool.Offset != default)
             foreach (var item in tool.Ghosts)
             {
+                if (item.Annotation is { } annotation && hidden?.Invoke(annotation) == true) continue;
                 if (item.Key.Kind == CanvasItemKind.Annotation && context.Frame.VisualAgentCardBounds.ContainsKey(item.Key.Id)) continue;
                 dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(45,0,191,255)),new Pen(Brushes.White,1) { DashStyle=DashStyles.Dash },
                     Project(item.Bounds with { X=item.Bounds.X+tool.Offset.X,Y=item.Bounds.Y+tool.Offset.Y }));

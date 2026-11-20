@@ -38,27 +38,28 @@ public sealed class AgentPlugStateTests
         try
         {
             var path = Path.Combine(folder.FullName, "annotations.json");
+            var note = AgentPlugDockingDocumentTests.Note(Guid.NewGuid());
             var slots = new[]
             {
-                new AgentPlugSlotState(AgentPlugKind.Context, true, new(3, 4), Guid.NewGuid(), new(5, 6), 90),
+                new AgentPlugSlotState(AgentPlugKind.Context, true, new(3, 4), note.Id, new(5, 6), 90),
                 new AgentPlugSlotState(AgentPlugKind.KnowledgeBrain, false, new(-8, 12), SelectedBrainId: "project")
             };
-            var compact = Card(Guid.NewGuid(), height: 60) with
+            var compact = Card(note.DesktopId, height: 60) with
             {
                 AgentPlugs = new(true, [.. slots])
             };
-            File.WriteAllText(path, JsonSerializer.Serialize(new AnnotationPersistence.FileDocument { Items = [compact] }));
+            File.WriteAllText(path, JsonSerializer.Serialize(new AnnotationPersistence.FileDocument { Items = [compact, note] }));
 
             var persistence = new AnnotationPersistence(path);
             var expected = compact with { AgentPlugs = compact.AgentPlugs with { Expanded = false } };
-            Assert.Equal(expected, Assert.Single(persistence.Document.Items));
+            Assert.Equal(new[] { expected, note }, persistence.Document.Items);
             Assert.True(persistence.Save());
 
             // Inspect the file before reloading it, since loading would normalize an open value again.
             var saved = JsonSerializer.Deserialize<AnnotationPersistence.FileDocument>(File.ReadAllText(path))!;
             Assert.Equal(1, saved.Version);
-            Assert.Equal(expected, Assert.Single(saved.Items));
-            Assert.Equal(expected, Assert.Single(new AnnotationPersistence(path).Document.Items));
+            Assert.Equal(new[] { expected, note }, saved.Items);
+            Assert.Equal(new[] { expected, note }, new AnnotationPersistence(path).Document.Items);
         }
         finally { folder.Delete(recursive: true); }
     }
@@ -87,10 +88,11 @@ public sealed class AgentPlugStateTests
     [InlineData("derived")]
     public void CompactCardAlwaysClosesAndKeepsItsSlots(string path)
     {
-        var slot = new AgentPlugSlotState(AgentPlugKind.Context, true, new(3, 4), Guid.NewGuid(), new(5, 6), 90);
-        var full = Card(Guid.NewGuid()) with { AgentPlugs = new(true, [slot]) };
+        var note = AgentPlugDockingDocumentTests.Note(Guid.NewGuid());
+        var slot = new AgentPlugSlotState(AgentPlugKind.Context, true, new(3, 4), note.Id, new(5, 6), 90);
+        var full = Card(note.DesktopId) with { AgentPlugs = new(true, [slot]) };
         var pill = full with { B = new(full.B.X, full.A.Y + 60) };
-        var document = new AnnotationDocument(path == "load" ? [pill] : [full]);
+        var document = new AnnotationDocument([path == "load" ? pill : full, note]);
         switch (path)
         {
             case "put": document.Put(pill); break;
@@ -99,7 +101,7 @@ public sealed class AgentPlugStateTests
             case "derived": Assert.True(document.ApplyDerivedChange(full.DesktopId, [pill])); break;
         }
 
-        Assert.Equal(60, Assert.Single(document.Items).Bounds.Height);
+        Assert.Equal(60, document.Items[0].Bounds.Height);
         Assert.Equal(full.AgentPlugs with { Expanded = false }, document.Items[0].AgentPlugs);
         var revision = document.Revision;
         document.Put(pill);

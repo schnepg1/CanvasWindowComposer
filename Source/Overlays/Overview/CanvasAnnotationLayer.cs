@@ -12,6 +12,7 @@ internal sealed class CanvasAnnotationLayer(AnnotationDocument document, Annotat
 {
     public bool HasAnimatedContent => visible() && document.Items.Any(item => item.DesktopId == desktop()
         && item.Kind != AnnotationKind.Arrow && !item.InBackground && !MissionAgentCard.IsCard(item)
+        && !document.IsHiddenByPlugDocking(item)
         && telemetryState?.Invoke(item) is { State: not AgentExecutionState.Idle });
     private readonly Dictionary<Guid, (AgentExecutionState State, string Detail, double Width, TelemetryStatusPill Pill)> _pills = [];
     private readonly Dictionary<Guid,(CanvasAnnotation Item,double Dpi,DrawingGroup Drawing)> _artwork = [];
@@ -34,9 +35,9 @@ internal sealed class CanvasAnnotationLayer(AnnotationDocument document, Annotat
         var preview = tool.Preview;
         var conn = connectionPreview?.Invoke();
         var items = document.Items.Where(a => a.DesktopId == desktop() && !a.InInventory && a.Id != preview?.Id
-            && !MissionAgentCard.IsCard(a) && hidden?.Invoke(a.Id) != true).ToList();
-        if (preview != null && preview.DesktopId == desktop()) items.Add(preview);
-        if (conn != null && conn.DesktopId == desktop()) items.Add(conn);
+            && !MissionAgentCard.IsCard(a) && hidden?.Invoke(a.Id) != true && !document.IsHiddenByPlugDocking(a)).ToList();
+        if (preview != null && preview.DesktopId == desktop() && !document.IsHiddenByPlugDocking(preview)) items.Add(preview);
+        if (conn != null && conn.DesktopId == desktop() && !document.IsHiddenByPlugDocking(conn)) items.Add(conn);
         foreach (var item in items)
         {
             if (item.Kind == AnnotationKind.Arrow)

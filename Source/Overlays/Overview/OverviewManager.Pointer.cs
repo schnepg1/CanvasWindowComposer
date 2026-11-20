@@ -10,6 +10,8 @@ internal sealed partial class OverviewManager
     private void HandleMouseDown(OverviewOverlay pass, MouseEventArgs e)
     {
         if (OwnsAgentPlugDrag) return;
+        if (IsRepeatedTrayClick(pass, e)) return;
+        _lastTrayClick = null;
         bool allowPlugToggle = e.Button == MouseButtons.Left && CanUseAgentPlugChrome;
         ClearAgentPlugHover();
         if (DesktopHandoffPending) { StopDesktopPanWithClick(pass, e); return; }
@@ -71,6 +73,7 @@ internal sealed partial class OverviewManager
             BeginPan();
             return;
         }
+        if (TryUseOccupiedTray(pointer)) return;
         if (e.Clicks <= 1 && !_tools.Active && _tools.TryBeginTool(pointer, _agentPlugTool))
         {
             ApplyPointerCapture();
@@ -277,6 +280,12 @@ internal sealed partial class OverviewManager
         if (TryCollectInventoryDrop(pass, e)) return;
         if (CompleteDesktopStoppingClick(pass, e)) return;
         _visualFrames.Flush();
+        if (_tools.OwnsSurface(_passes.IndexOf(pass)) && e.Button == MouseButtons.Left && HasBlockingModalOrDropdownUi
+            && TrayDragSource(_selectionTool?.MovePreview) != null)
+        {
+            CancelInteraction();
+            return;
+        }
         if (e.Button == MouseButtons.Right && ((_windowContextMenu != null && _windowContextMenu.Visible)
             || (_interactionMenu != null && _interactionMenu.Visible)
             || (_activeCardMenu != null && _activeCardMenu.Visible)
@@ -291,7 +300,12 @@ internal sealed partial class OverviewManager
         if (_tools.Kind == CanvasInteractionKind.Tool)
         {
             try { _tools.CompleteTool(pointer); }
-            finally { ApplyPointerCapture(); RefreshToolPreview(); }
+            finally
+            {
+                if (_selectionTool?.HasPendingInteraction != true) ClearTrayDropIntent();
+                ApplyPointerCapture();
+                RefreshToolPreview();
+            }
             return;
         }
         var ended = _tools.EndNavigation(pointer);
@@ -410,6 +424,7 @@ internal sealed partial class OverviewManager
     private void HandleDoubleClick(OverviewOverlay pass, MouseEventArgs e)
     {
         if (OwnsAgentPlugDrag) return;
+        if (IsRepeatedTrayClick(pass, e)) return;
         if (DesktopHandoffPending) return;
         if (PlacingWebResource) return;
         bool plugHit = e.Button == MouseButtons.Left

@@ -8,7 +8,7 @@ namespace CanvasDesktop;
 
 internal static class AgentPlugNodeRenderer
 {
-    public const double Width = 228, Height = 84;
+    public const double Width = AgentPlugNodeLayout.Width, Height = AgentPlugNodeLayout.Height;
     private static readonly Brush Fill = Freeze(new SolidColorBrush(Color.FromRgb(25, 28, 39)));
     private static readonly Brush Text = Freeze(new SolidColorBrush(Color.FromRgb(225, 231, 243)));
     private static readonly Brush Disabled = Freeze(new SolidColorBrush(Color.FromRgb(147, 152, 167)));
@@ -26,20 +26,23 @@ internal static class AgentPlugNodeRenderer
     private static readonly Geometry Search = Icon("M 7,1 A 6,6 0 1 1 6.99,1 Z M 11,11 L 18,18");
     private static readonly Geometry Chevron = Icon("M 0,0 L 4,4 L 8,0");
 
-    public static Rect Bounds(Point anchor) => new(anchor - new Vector(5, 5), new Size(Width + 6, Height + 6));
+    private static readonly Geometry EjectIcon = Icon("M 1,8 L 5,3 L 9,8 Z M 1,11 H 9");
+    public static Rect Bounds(Point anchor) => new AgentPlugNodeLayout(anchor).PaintBounds;
 
-    public static void Draw(DrawingContext dc, OverviewAnnotationContext context, AgentPlugKind kind, Point anchor, double opacity)
+    public static void Draw(DrawingContext dc, OverviewAnnotationContext context, AgentPlugKind kind, Point anchor,
+        double opacity, CanvasAnnotation? note = null, bool editing = false, bool highlight = false)
     {
         if (opacity <= 0) return;
         var accent = Accents[(int)kind];
         dc.PushOpacity(opacity);
         dc.PushTransform(new TranslateTransform(anchor.X, anchor.Y));
-        dc.DrawRoundedRectangle(Fill, accent, new Rect(0, 0, Width, Height), 8, 8);
+        var layout = new AgentPlugNodeLayout(default);
+        dc.DrawRoundedRectangle(Fill, accent, layout.Node, 8, 8);
         dc.DrawEllipse(accent.Brush, null, new Point(), 4, 4);
         DrawIcon(dc, Icons[(int)kind], accent, 14, 12);
         var title = kind == AgentPlugKind.Rules ? "Rules" : AgentCardLayout.PlugSockets[(int)kind].Label;
         dc.DrawText(context.Text(title, 14, Text), new Point(43, 13));
-        var tile = new Rect(14, 41, Width - 28, 30);
+        var tile = layout.Tray;
         if (kind == AgentPlugKind.KnowledgeBrain)
         {
             dc.DrawRoundedRectangle(null, Outline, tile, 4, 4);
@@ -48,10 +51,46 @@ internal static class AgentPlugNodeRenderer
         }
         else
         {
-            dc.DrawRoundedRectangle(null, Dashed, tile, 4, 4);
+            if (note != null) DrawInsertedCard(dc, context, layout, accent, note, editing);
+            else if (highlight) DrawHighlight(dc, context, accent, tile);
+            else dc.DrawRoundedRectangle(null, Dashed, tile, 4, 4);
             if (kind == AgentPlugKind.Context) DrawIcon(dc, Search, accent, 193, 13);
         }
         dc.Pop();
+        dc.Pop();
+    }
+
+    private static void DrawInsertedCard(DrawingContext dc, OverviewAnnotationContext context,
+        AgentPlugNodeLayout layout, Pen accent, CanvasAnnotation note, bool editing)
+    {
+        var tray = layout.Tray;
+        dc.DrawRoundedRectangle(Fill, Outline, tray, 4, 4);
+        dc.DrawRoundedRectangle(accent.Brush, null, new Rect(tray.X + 2, tray.Y + 3, 3, tray.Height - 6), 1, 1);
+        var eject = layout.Eject;
+        dc.DrawRoundedRectangle(null, Outline, eject, 4, 4);
+        DrawIcon(dc, EjectIcon, Outline, eject.X + 5, eject.Y + 4);
+        if (editing) return;
+        var excerpt = layout.Excerpt;
+        var text = context.Text(note.Text, 11, Text);
+        text.LineHeight = 12.5;
+        text.MaxTextWidth = excerpt.Width;
+        text.MaxTextHeight = excerpt.Height;
+        text.MaxLineCount = 2;
+        text.Trimming = TextTrimming.CharacterEllipsis;
+        dc.PushClip(new RectangleGeometry(excerpt));
+        dc.DrawText(text, excerpt.TopLeft);
+        dc.Pop();
+    }
+
+    private static void DrawHighlight(DrawingContext dc, OverviewAnnotationContext context, Pen accent, Rect tray)
+    {
+        dc.PushTransform(new ScaleTransform(1.03, 1.03, tray.X + tray.Width / 2, tray.Y + tray.Height / 2));
+        dc.PushOpacity(0.24);
+        dc.DrawRoundedRectangle(null, new Pen(accent.Brush, 7), tray, 4, 4);
+        dc.Pop();
+        double offset = context.ReduceMotion ? 0 : -(context.Timestamp % 175) * 0.04;
+        var ants = new Pen(accent.Brush, 1) { DashStyle = new DashStyle([4, 3], offset) };
+        dc.DrawRoundedRectangle(Fill, ants, tray, 4, 4);
         dc.Pop();
     }
 
