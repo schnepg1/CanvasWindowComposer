@@ -79,6 +79,11 @@ public sealed record CanvasAnnotation
 
     public CanvasRect Bounds => new(Math.Min(A.X, B.X), Math.Min(A.Y, B.Y), Math.Abs(B.X - A.X), Math.Abs(B.Y - A.Y));
     public bool IsAgentCard() => AgentTaskId.Length != 0 && AgentRole.Length != 0 && Kind != AnnotationKind.Arrow && !InBackground;
+    internal CanvasAnnotation NormalizeCompactAgentPlugs() =>
+        AgentPlugs is { Expanded: true } plugs && Bounds.Height <= AgentCardPlugsState.CompactCardWorldHeight
+            ? this with { AgentPlugs = plugs with { Expanded = false } }
+            : this;
+
     public CanvasAnnotation Translate(double x, double y) => this with { A = new(A.X + x, A.Y + y), B = new(B.X + x, B.Y + y) };
 }
 
@@ -103,7 +108,8 @@ public sealed class AnnotationDocument
     public AnnotationDocument(IEnumerable<CanvasAnnotation>? items = null)
     {
         var list = items?.ToArray() ?? [];
-        Validate(list); _items.AddRange(list);
+        Validate(list);
+        _items.AddRange(list.Select(item => item.NormalizeCompactAgentPlugs()));
     }
     public static void Validate(IEnumerable<CanvasAnnotation> items)
     {
@@ -170,6 +176,7 @@ public sealed class AnnotationDocument
         var batch = upserts.ToArray();
         Validate(batch);
         if (batch.Any(a => a.DesktopId != desktop)) throw new ArgumentException("The edit belongs to another desktop.");
+        for (int i = 0; i < batch.Length; i++) batch[i] = batch[i].NormalizeCompactAgentPlugs();
         var ids = batch.Select(a => a.Id).ToHashSet();
         if (_items.Any(a => ids.Contains(a.Id) && a.DesktopId != desktop)) throw new ArgumentException("Cannot change another desktop.");
         var next = _items.Select(a => batch.FirstOrDefault(b => b.Id == a.Id) ?? a).ToList();
@@ -198,6 +205,7 @@ public sealed class AnnotationDocument
         var batch = upserts.ToArray();
         Validate(batch);
         if (batch.Any(a => a.DesktopId != desktop)) throw new ArgumentException("The change belongs to another desktop.");
+        for (int i = 0; i < batch.Length; i++) batch[i] = batch[i].NormalizeCompactAgentPlugs();
         var ids = batch.Select(a => a.Id).ToHashSet();
         if (_items.Any(a => ids.Contains(a.Id) && a.DesktopId != desktop)) throw new ArgumentException("Cannot change another desktop.");
         // Every replaced item was validated above and everything else is untouched.
@@ -215,6 +223,7 @@ public sealed class AnnotationDocument
 
     public void Put(CanvasAnnotation item)
     {
+        item = item.NormalizeCompactAgentPlugs();
         var index = _items.FindIndex(a => a.Id == item.Id);
         if (index >= 0 && _items[index].DesktopId != item.DesktopId) throw new ArgumentException("Cannot move an annotation between desktops.");
         if (index >= 0 && _items[index] == item) return;
@@ -264,6 +273,7 @@ public sealed class AnnotationDocument
 
     public bool Update(CanvasAnnotation item, ZOrderAction zOrder = ZOrderAction.None)
     {
+        item = item.NormalizeCompactAgentPlugs();
         var index = _items.FindIndex(a => a.Id == item.Id);
         if (index < 0) return false;
         if (_items[index].DesktopId != item.DesktopId) throw new ArgumentException("Cannot move an annotation between desktops.");

@@ -30,6 +30,38 @@ internal sealed class AgentCardController(
             AgentCardLayout.IsVisible(pointer.View.WorldToDip(card.Bounds))
             && CanvasSelection.Contains(card.Bounds, pointer.World));
 
+    public AgentPlugChromeHit? HitPlugChrome(CanvasPointer pointer, long now,
+        Func<MissionAgentCard, long, AgentPlugAnimationSample> sample)
+    {
+        var local = pointer.View.LocalToDip(pointer.Position);
+        var point = new Point(local.X, local.Y);
+        var viewport = pointer.View.LocalToDip(new CanvasRect(0, 0,
+            pointer.View.Monitor.Width, pointer.View.Monitor.Height));
+        if (point.X < 0 || point.Y < 0 || point.X >= viewport.Width || point.Y >= viewport.Height) return null;
+
+        foreach (var card in QueryCards().Reverse())
+        {
+            var bounds = pointer.View.WorldToDip(card.Bounds);
+            if (!AgentCardLayout.IsVisible(bounds)) continue;
+            var layout = AgentCardLayout.FromDip(bounds);
+            if (!AgentCardLayout.IsCompact(card.Bounds) && layout.PlugGearRect is { } gear)
+            {
+                if (gear.Contains(point)) return new(card.Id, null);
+                var progress = sample(card, now);
+                foreach (var socket in AgentCardLayout.PlugSockets)
+                {
+                    double value = progress.Socket(socket.Kind);
+                    if (value <= 0) continue;
+                    var offset = point - layout.SocketCenter(socket, value);
+                    if (offset.LengthSquared <= AgentCardLayout.SocketRadius * AgentCardLayout.SocketRadius)
+                        return new(card.Id, socket.Kind);
+                }
+            }
+            if (layout.Card.Contains(point)) return null;
+        }
+        return null;
+    }
+
     public bool TryHandleControlClick(CanvasPointer pointer, MissionAgentCard card, Action onProfileCycle,
         Action onSessionToggle, Action onDrawerToggle, Action onDelete, Action onFolderChange)
     {
@@ -75,6 +107,20 @@ internal sealed class AgentCardController(
     {
         return getDocument() is { } document && FindCard(document, cardId) is { } current
             && document.Update(current with { AgentRole = roleId });
+    }
+
+    public bool SetPlugsExpanded(Guid cardId, bool expanded)
+    {
+        if (getDocument() is not { } document
+            || QueryCards().FirstOrDefault(card => card.Id == cardId) is not { } card
+            || AgentCardLayout.IsCompact(card.Bounds)) return false;
+
+        var current = card.Layout;
+        if ((current.AgentPlugs?.Expanded == true) == expanded) return false;
+        return document.Update(current with
+        {
+            AgentPlugs = (current.AgentPlugs ?? new()) with { Expanded = expanded }
+        });
     }
 
     public bool ExpandAgentCard(Guid cardId)

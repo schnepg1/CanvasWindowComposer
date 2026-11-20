@@ -36,7 +36,7 @@ internal sealed partial class OverviewManager
     private CanvasPointer Pointer(OverviewOverlay pass, MouseEventArgs e)
     {
         var b = pass.Screen.Bounds;
-        double dpi = pass.DeviceDpi / 96.0;
+        double dpi = pass.MonitorDpi / 96.0;
         var view = new CanvasViewTransform(_camera.X, _camera.Y, _camera.Zoom,
             new(b.X, b.Y, b.Width, b.Height), dpi, dpi);
         var modifiers = _dispatchInteractionKeys ?? Control.ModifierKeys;

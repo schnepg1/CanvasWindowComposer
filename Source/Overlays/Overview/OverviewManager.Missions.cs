@@ -651,11 +651,12 @@ internal sealed partial class OverviewManager
         return handled;
     }
 
-    internal bool TryInspectMission(CanvasPointer pointer)
+    internal bool TryInspectMission(CanvasPointer pointer, int clicks = 1, bool allowPlugToggle = true)
     {
         if (pointer.Button != CanvasPointerButton.Left || pointer.Modifiers != CanvasModifiers.None || _tools.Active
             || _annotationTool?.Mode is not (AnnotationMode.Select or AnnotationMode.Navigate)
             || _backgroundTool?.SelectedId != null || _zoneTool.Gesture.Armed) return false;
+        if (allowPlugToggle && TryToggleAgentPlugs(pointer, clicks)) return true;
         var header = (_zones?.Items ?? []).LastOrDefault(z => z.IsMission
             && ZoneLabelLayout.Get(z.Bounds, pointer.View) is { } label
             && label.Contains(pointer.Position.X, pointer.Position.Y));

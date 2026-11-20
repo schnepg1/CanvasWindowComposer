@@ -11,13 +11,18 @@ namespace CanvasDesktop;
 internal sealed class OverviewOverlay : Form
 {
     private const float StandardDpi = 96f;
+    private readonly bool _useSharedAnnotationClock;
+    private int? _monitorDpi;
 
     public Screen Screen { get; }
     public int OriginX { get { return Screen.Bounds.X; } }
     public int OriginY { get { return Screen.Bounds.Y; } }
+    internal int MonitorDpi => _monitorDpi ?? DeviceDpi;
+    internal event Action? MonitorDpiChanged;
 
     public GridRenderer? Grid { get; private set; }
     private OverviewAnnotationWindow? _annotations;
+    internal OverviewAnnotationSurface? AnnotationSurface => _annotations?.Surface;
     private IOverviewAnnotationLayer? _backgroundLayer;
     public void SetBackgroundLayer(IOverviewAnnotationLayer? layer) { _backgroundLayer=layer;_annotations?.SetBackgroundLayer(layer); }
     private bool _showTaskbar;
@@ -105,7 +110,7 @@ internal sealed class OverviewOverlay : Form
     {
         if (_annotations == null)
         {
-            _annotations = new OverviewAnnotationWindow(Handle);
+            _annotations = new OverviewAnnotationWindow(Handle, useSharedAnimationClock: _useSharedAnnotationClock);
             _annotations.SetDrawingLayers(_drawingLayers);
             _annotations.SetBackgroundLayer(_backgroundLayer);
             _annotations.SetTaskbarVisible(Screen.WorkingArea, _showTaskbar, _taskbarPreviews);
@@ -181,8 +186,9 @@ internal sealed class OverviewOverlay : Form
         }
     }
 
-    public OverviewOverlay(Screen screen)
+    public OverviewOverlay(Screen screen, bool useSharedAnnotationClock = false)
     {
+        _useSharedAnnotationClock = useSharedAnnotationClock;
         Text = "Canvas overview";
         Screen = screen;
 
@@ -335,8 +341,10 @@ internal sealed class OverviewOverlay : Form
             PInvoke.SetWindowPos((HWND)Handle, HWND.Null, rect.left, rect.top, w, h,
                 SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
 
+            _monitorDpi = dpi;
             Grid?.Resize(w, h);
             Grid?.SetDpiScale(dpi / StandardDpi);
+            MonitorDpiChanged?.Invoke();
 
             m.Result = IntPtr.Zero;
             return;

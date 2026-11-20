@@ -15,7 +15,9 @@ namespace CanvasDesktop;
 /// </summary>
 internal sealed class OverviewAnnotationWindow : Window
 {
-    private OverviewAnnotationSurface _drawing = new();
+    private OverviewAnnotationSurface _drawing;
+    private readonly bool _useSharedAnimationClock;
+    internal OverviewAnnotationSurface Surface => _drawing;
     private readonly IntPtr _handle;
     internal IntPtr WindowHandle => _handle;
     private readonly PerformanceDiagnostics _diagnostics;
@@ -48,14 +50,16 @@ internal sealed class OverviewAnnotationWindow : Window
         // Drop both input snapshots and WPF's retained drawing when hidden.
         _drawing.ClearAnimation();
         Content = null;
-        _drawing = new OverviewAnnotationSurface();
+        _drawing = new OverviewAnnotationSurface(_useSharedAnimationClock);
         _drawing.SetDrawingLayers(_layers);
         _drawing.SetBackgroundLayer(_backgroundLayer);
         Content = _drawing;
     }
 
-    public OverviewAnnotationWindow(IntPtr owner, PerformanceDiagnostics? diagnostics = null)
+    public OverviewAnnotationWindow(IntPtr owner, PerformanceDiagnostics? diagnostics = null, bool useSharedAnimationClock = false)
     {
+        _useSharedAnimationClock = useSharedAnimationClock;
+        _drawing = new OverviewAnnotationSurface(useSharedAnimationClock);
         _diagnostics = diagnostics ?? PerformanceDiagnostics.Shared;
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;

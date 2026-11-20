@@ -19,6 +19,7 @@ internal sealed record OverviewAnnotationSnapshot(
     public string WindowStats { get; init; } = "Active: 0  ·  Minimized: 0 (auto: 0)";
     public string MinimizationStatus { get; init; } = "Auto-minimize: off";
     public bool SimplifyWindowCardsDuringMotion { get; init; }
+    public AgentPlugChromeHit? AgentPlugHover { get; init; }
 
     public static OverviewAnnotationSnapshot Create(IReadOnlyList<ZoneView> zones,
         double x, double y, double zoom, System.Drawing.Rectangle screen, WorldRect? preview, bool drawing,
@@ -67,26 +68,22 @@ internal sealed class OverviewAnnotationSurface : FrameworkElement
     private readonly OverviewHudLayer _hud = new();
     private IReadOnlyList<IOverviewAnnotationLayer> _drawingLayers = Array.Empty<IOverviewAnnotationLayer>();
     private OverviewAnnotationSnapshot? _frame;
-    private readonly System.Windows.Threading.DispatcherTimer _glowTimer;
-    private bool _hasActiveCards;
+    private readonly System.Windows.Threading.DispatcherTimer? _glowTimer;
 
-    public OverviewAnnotationSurface()
+    public OverviewAnnotationSurface(bool useSharedAnimationClock = false)
     {
+        if (useSharedAnimationClock) return;
+
         _glowTimer = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Render)
         {
             Interval = TimeSpan.FromMilliseconds(16)
         };
         _glowTimer.Tick += (_, _) =>
         {
-            if (!HasAnimatedFrameContent() || Opacity <= 0)
-            {
-                _glowTimer.Stop();
-                InvalidateVisual();
-                return;
-            }
+            if (!HasAnimatedFrameContent) _glowTimer.Stop();
             InvalidateVisual();
         };
-        Unloaded += (_, _) => { _glowTimer.Stop(); _hasActiveCards = false; };
+        Unloaded += (_, _) => _glowTimer.Stop();
     }
     private IOverviewAnnotationLayer? _backgroundLayer;
     public void SetBackgroundLayer(IOverviewAnnotationLayer? layer) { _backgroundLayer=layer;InvalidateVisual(); }
@@ -102,28 +99,27 @@ internal sealed class OverviewAnnotationSurface : FrameworkElement
         _frame = frame;
         Opacity = frame.Intro?.RevealOpacity ?? 1;
         _placeholders.Clear();
-        _hasActiveCards = HasAnimatedFrameContent();
-        if (_hasActiveCards)
+        if (_glowTimer is { } timer)
         {
-            if (!_glowTimer.IsEnabled) _glowTimer.Start();
-        }
-        else
-        {
-            _glowTimer.Stop();
+            if (HasAnimatedFrameContent) timer.Start();
+            else timer.Stop();
         }
         InvalidateVisual();
     }
 
-    private bool HasAnimatedFrameContent()
-        => _frame is { ReduceMotion: false, MotionActive: false } frame
+    internal bool HasAnimatedFrameContent
+        => Opacity > 0 && _frame is { ReduceMotion: false, MotionActive: false } frame
             && (frame.Placeholders.Any(p => (p.IsActiveWindow || p.IsMinimizedWindow) && p.Opacity >= 0.99)
                 || _drawingLayers.Any(layer => layer.HasAnimatedContent));
 
-    public void ClearAnimation()
+    internal void AdvanceAnimationFrame(long timestamp)
     {
-        _glowTimer.Stop();
-        _hasActiveCards = false;
+        if (_frame is not { } frame) return;
+        _frame = frame with { Timestamp = timestamp };
+        InvalidateVisual();
     }
+
+    public void ClearAnimation() => _glowTimer?.Stop();
 
     public IntPtr HitPlaceholderLabel(int x, int y)
     {

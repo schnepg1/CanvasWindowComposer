@@ -9,6 +9,8 @@ internal sealed partial class OverviewManager
 {
     private void HandleMouseDown(OverviewOverlay pass, MouseEventArgs e)
     {
+        bool allowPlugToggle = e.Button == MouseButtons.Left && CanUseAgentPlugChrome;
+        ClearAgentPlugHover();
         if (DesktopHandoffPending) { StopDesktopPanWithClick(pass, e); return; }
         if (PeekWorking && RoutePeekMouse(new(new(e.X + pass.OriginX, e.Y + pass.OriginY), e.Button, true, false,
             Clicks: e.Clicks, Modifiers: InteractionKeys))) return;
@@ -58,7 +60,7 @@ internal sealed partial class OverviewManager
             return;
         }
 
-        bool isSpaceDown = (PInvoke.GetAsyncKeyState((int)VIRTUAL_KEY.VK_SPACE) & 0x8000) != 0;
+        bool isSpaceDown = _isSpaceHeld();
         if (e.Button == MouseButtons.Middle || (e.Button == MouseButtons.Left && isSpaceDown))
         {
             _tools.TryBeginNavigation(CanvasInteractionKind.Pan, pointer);
@@ -68,7 +70,7 @@ internal sealed partial class OverviewManager
             BeginPan();
             return;
         }
-        if (TryInspectMission(pointer)) return;
+        if (TryInspectMission(pointer, e.Clicks, allowPlugToggle)) return;
         if (_tools.TryBeginTool(pointer)) { ApplyPointerCapture(); RefreshToolPreview(); return; }
         if (e.Button == MouseButtons.Left)
         {
@@ -123,6 +125,8 @@ internal sealed partial class OverviewManager
 
     private void HandleMouseMove(OverviewOverlay pass, MouseEventArgs e)
     {
+        var pointer = Pointer(pass, e);
+        bool plugHit = ObserveAgentPlugHover(pass, pointer);
         if (DesktopHandoffPending) return;
         if (PeekWorking && RoutePeekMouse(new(new(e.X + pass.OriginX, e.Y + pass.OriginY), MouseButtons.None, false, false,
             Modifiers: InteractionKeys))) return;
@@ -169,10 +173,10 @@ internal sealed partial class OverviewManager
         }
         UpdateInventoryDropHover(pass, e);
         if (!_cfg.InputEnabled || _annotationEditor != null || _shapeEditor != null) return;
-        ObserveWindowPeek(pass, new(vx, vy));
+        if (plugHit) ResetPeekHover();
+        else ObserveWindowPeek(pass, new(vx, vy));
         if (RouteCanvasWindowPointer(pass, e)) return;
 
-        var pointer = Pointer(pass, e);
         if (_tools.MoveTool(pointer)) { RefreshToolPreview(); return; }
         if (_tools.Active && !_tools.OwnsSurface(pointer.SurfaceId)) return;
         var hoverWorld = _camera.WorldFromVirtual(vx, vy);
@@ -184,7 +188,7 @@ internal sealed partial class OverviewManager
             _hoveredPlaceholder = hovered;
             _visualFrames.Request();
         }
-        bool isSpaceDown = (PInvoke.GetAsyncKeyState((int)VIRTUAL_KEY.VK_SPACE) & 0x8000) != 0;
+        bool isSpaceDown = _isSpaceHeld();
         pass.Cursor = _tools.Kind == CanvasInteractionKind.Pan || (isSpaceDown && _annotationEditor == null)
             ? Cursors.Hand
             : _tools.CursorAt(pointer) switch
@@ -298,6 +302,7 @@ internal sealed partial class OverviewManager
 
     private void HandleMouseWheel(OverviewOverlay pass, int x, int y, int delta, bool horizontal, bool control, bool shift, bool isTouchpad = false)
     {
+        ClearAgentPlugHover();
         if (DesktopHandoffPending) return;
         if (PeekWorking && RoutePeekMouse(new(new(x + pass.OriginX, y + pass.OriginY), MouseButtons.None, false, false,
             Wheel: true, Delta: delta, Horizontal: horizontal, Modifiers: InteractionKeys))) return;
@@ -323,6 +328,7 @@ internal sealed partial class OverviewManager
 
     private void HandleGestureZoom(OverviewOverlay pass, int x, int y, double notches)
     {
+        ClearAgentPlugHover();
         if (DesktopHandoffPending) return;
         if (PeekWorking) CloseWindowPeek();
         ResetPeekHover();
@@ -382,6 +388,8 @@ internal sealed partial class OverviewManager
     {
         if (DesktopHandoffPending) return;
         if (PlacingWebResource) return;
+        bool gearHit = e.Button == MouseButtons.Left
+            && HitAgentPlugChrome(Pointer(pass, e), _gestureClock.TickCount64) is { IsGear: true };
         CancelSmoothZoom();
         _visualFrames.RequestAndFlush();
         if (CloseActiveMenus()) return;
@@ -408,6 +416,7 @@ internal sealed partial class OverviewManager
             return;
         }
         if (_composerWindow != null || ((_dispatchInteractionKeys ?? Control.ModifierKeys) & Keys.Control) != 0) return;
+        if (gearHit) return;
         if (e.Button == MouseButtons.Left && HitMissionCard(Pointer(pass, e)) is { } missionCard)
         {
             ExpandAndFlyToAgentCard(missionCard);

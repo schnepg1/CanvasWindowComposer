@@ -315,7 +315,8 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
 
         Func<bool>? prefersReducedStartupMotion = null, IClock? gestureClock = null, IDwmThumbnailApi? dwm = null,
 
-        IWindowInteractionApi? interactionApi = null, Func<Task<bool>?>? requestDesktopPlacement = null)
+        IWindowInteractionApi? interactionApi = null, Func<Task<bool>?>? requestDesktopPlacement = null,
+        Func<bool>? isSpaceHeld = null)
 
     {
 
@@ -333,6 +334,7 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
         _appConfig = appConfig;
 
         _gestureClock = gestureClock ?? SystemClock.Instance;
+        _isSpaceHeld = isSpaceHeld ?? ReadSpaceNavigationKey;
 
         _inertia = new InertiaTracker(_gestureClock);
         _smoothZoom = new SmoothZoomTracker(_gestureClock);
@@ -539,21 +541,26 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
 
         {
 
-            var pass = new OverviewOverlay(screen);
+            var pass = new OverviewOverlay(screen, useSharedAnnotationClock: true);
 
             pass.SetDrawingLayers(_drawingLayers);
 
             pass.SetBackgroundLayer(_backgroundLayer);
-            pass.DpiChanged += (_, _) =>
+            pass.MonitorDpiChanged += () =>
 
             {
 
+                ClearAgentPlugHover(pass);
                 if (!_disposed && CurrentMode != OverviewMode.Hidden) ReconcileVisuals();
 
             };
 
             pass.OnSettingsRequested = (owner, zoomOnly) => ShowSettings(zoomOnly, owner);
-            pass.Deactivate += (_, _) => CloseActiveMenus();
+            pass.Deactivate += (_, _) =>
+            {
+                ClearAgentPlugHover(pass);
+                CloseActiveMenus();
+            };
             pass.Activated += (_, _) => RaiseCanvasPanels();
             pass.OnKey = HandleKeyDown;
 
@@ -564,6 +571,7 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
             pass.OnMouseMoved = HandleMouseMove;
             pass.MouseLeave += (_, _) =>
             {
+                ClearAgentPlugHover(pass);
                 if (_peekWindow == null) ResetPeekHover();
                 if (_hoveredResizeWindow != IntPtr.Zero && _tools.Kind != CanvasInteractionKind.WindowResize)
                 {
@@ -583,6 +591,7 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
 
             {
 
+                ClearAgentPlugHover(pass);
                 if (_desktopStopSurface == pass)
                 {
                     ClearDesktopStoppingClick();
@@ -664,6 +673,7 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
 
 
         OverviewMode from = CurrentMode;
+        if (target != from) ResetAgentPlugs();
 
         if (target != OverviewMode.Zooming && _tour?.Active==true)
         {
@@ -798,6 +808,7 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
         ClearDesktopStoppingClick();
         RestoreDesktopPanResources();
         CloseSettingsPopup(canvasOnly: true);
+        _annotationAnimationTimer?.Stop();
         CancelVisualFrame();
         CloseActiveMenus();
 
@@ -1278,6 +1289,8 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
         if (_disposed) return;
 
         _disposed = true;
+        _annotationAnimationTimer?.Stop();
+        ResetAgentPlugs();
 
         _input.WindowDestroyed -= OnInteractionWindowLost;
 
