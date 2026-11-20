@@ -121,6 +121,19 @@ public sealed class AgentCableOverviewIntegrationTests
                     Assert.Equal(revision + 1, document.Revision);
                     Assert.Equal(offset, Slot().RelativeOffset);
 
+                    // Native capture also delivers releases inside a taskbar preview cutout.
+                    pass.SetTaskbarPreviews([new(pass.OriginX + 95, pass.OriginY + 80, 100, 65)]);
+                    pass.SetTaskbarVisible(true);
+                    var clippedRelease = At(new(120, 110));
+                    Assert.True(pass.IsOutsideTaskbarRegion(pass.OriginX + clippedRelease.X, pass.OriginY + clippedRelease.Y));
+                    Down(press);
+                    Move(clippedRelease);
+                    Up(clippedRelease);
+                    Assert.Equal(revision + 1, document.Revision);
+                    Assert.Equal(offset, Slot().RelativeOffset);
+                    pass.SetTaskbarVisible(false);
+                    pass.SetTaskbarPreviews([]);
+
                     // Escape, actual capture loss and loss of focus restore the deployed pose.
                     foreach (Action cancel in new Action[]
                     {
@@ -184,7 +197,14 @@ public sealed class AgentCableOverviewIntegrationTests
                     var movedContact = movedLayout.SocketCenter(AgentCardLayout.PlugSockets[(int)AgentPlugKind.Rules], 1);
                     Down(At(view.DipToLocal(new(movedContact.X, movedContact.Y))));
                     Move(movedBody);
-                    Up(movedBody);
+                    AgentCablePose? atReturn = null;
+                    void ObserveReturn() => atReturn = Assert.Single(Frame(pass).AgentCables);
+                    document.Changed += ObserveReturn;
+                    try { Up(movedBody); }
+                    finally { document.Changed -= ObserveReturn; }
+                    Assert.NotNull(atReturn);
+                    Assert.False(atReturn.ShowNode);
+                    Assert.Equal(1, atReturn.Trim);
                     Assert.False(Slot().Deployed);
                     Assert.Equal(offset, Slot().RelativeOffset);
                     Assert.False(Cable().ShowNode);
@@ -203,6 +223,14 @@ public sealed class AgentCableOverviewIntegrationTests
                     Assert.Null(Cable().PulseStart);
                     Assert.False(timer.IsEnabled);
                     Assert.Same(Frame(pass).AgentCables, Frame(second).AgentCables);
+
+                    var bounds = Current().Bounds;
+                    var anchor = AgentCardLayout.SocketWorldAnchor(bounds, AgentPlugKind.Rules);
+                    var coincident = Slot() with { RelativeOffset = new(anchor.X - bounds.X, anchor.Y - bounds.Y) };
+                    Assert.True(document.Update(Current() with { AgentPlugs = new(true, [coincident]) }));
+                    Assert.True(Cable().ShowNode);
+                    Assert.Equal(0, Cable().Path.Length);
+                    Assert.False(timer.IsEnabled);
                 }
                 finally { passes.Remove(second); }
             }

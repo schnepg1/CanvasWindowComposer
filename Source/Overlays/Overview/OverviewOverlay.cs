@@ -44,6 +44,9 @@ internal sealed class OverviewOverlay : Form
     }
     internal bool ClampBelowTaskbar => _showTaskbar;
 
+    internal bool IsOutsideTaskbarRegion(int screenX, int screenY) =>
+        !_taskbarRegion.ContainsLocalPoint(screenX - Bounds.Left, screenY - Bounds.Top);
+
     internal bool IsAnySurfaceAbove(IntPtr window)
     {
         if (window == IntPtr.Zero) return false;

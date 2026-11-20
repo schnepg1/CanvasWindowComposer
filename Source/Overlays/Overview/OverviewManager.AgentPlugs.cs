@@ -15,6 +15,7 @@ internal sealed partial class OverviewManager
     private readonly AgentPlugCanvasTool _agentPlugTool;
     private readonly Dictionary<AgentCableKey, AgentCableTrack> _cableTracks = new();
     private readonly Dictionary<AgentCableKey, AgentCableRetraction> _cableRetractions = new();
+    private AgentCableKey? _deployingCable;
     private IReadOnlyList<AgentCablePose> _cablePoses = [];
     private IReadOnlyDictionary<Guid, CanvasRect> _visualAgentCardBounds = new Dictionary<Guid, CanvasRect>();
     private bool _hasAnimatedCables;
@@ -161,6 +162,7 @@ internal sealed partial class OverviewManager
             var bounds = pass.Screen.Bounds;
             if (!pass.Visible || screen.X < bounds.Left || screen.X >= bounds.Right
                 || screen.Y < bounds.Top || screen.Y >= bounds.Bottom) continue;
+            if (pass.IsOutsideTaskbarRegion((int)screen.X, (int)screen.Y)) return default;
             var local = new CanvasPoint(screen.X - bounds.X, screen.Y - bounds.Y);
             var destination = pointer with { SurfaceId = i, Position = local, View = AgentPlugView(pass, SceneCamera) };
             var (chrome, body) = _agentCardController.HitPlugTarget(destination, _gestureClock.TickCount64, SampleAgentPlugs);
@@ -175,22 +177,25 @@ internal sealed partial class OverviewManager
 
     private void CommitAgentPlugDrop(AgentPlugDragPreview drag, AgentPlugDrop drop)
     {
+        var key = new AgentCableKey(drag.Source.CardId, drag.Source.Kind);
         if (drop.Kind == AgentPlugDropKind.Canvas)
         {
-            _agentCardController.TrySetPlugDeployment(drag.Source, drop.World);
+            _deployingCable = key;
+            try { _agentCardController.TrySetPlugDeployment(drag.Source, drop.World); }
+            finally { _deployingCable = null; }
             return;
         }
 
-        var key = new AgentCableKey(drag.Source.CardId, drag.Source.Kind);
+        if (drag.Source.Slot is not { Deployed: true }) return;
         long now = _gestureClock.TickCount64;
-        AgentCablePose? preview = null;
         if (CanAnimateAgentCables && AgentCardController.IsValidPlugAnchor(drop.World))
         {
             var track = GetCableTrack(key);
-            preview = track.Sample(key, drag.Source.Bounds, drop.World, 1, showNode: false, animate: true, now);
+            var preview = track.Sample(key, drag.Source.Bounds, drop.World, 1, showNode: false, animate: true, now);
+            // Changed publishes synchronously. The first frame after the return already needs this pose.
+            if (preview.VisibleLength > 0) _cableRetractions[key] = new(preview, preview.Path.Curve.Start, now, 120);
         }
-        if (_agentCardController.TrySetPlugDeployment(drag.Source, null) && preview is { VisibleLength: > 0 })
-            _cableRetractions[key] = new(preview, preview.Path.Curve.Start, now, 120);
+        if (!_agentCardController.TrySetPlugDeployment(drag.Source, null)) _cableRetractions.Remove(key);
     }
 
     private bool OwnsAgentPlugDrag => _tools.OwnsTool(_agentPlugTool);
@@ -271,7 +276,8 @@ internal sealed partial class OverviewManager
                 var target = dragging ? drag!.Value.World : DeploymentAnchor(bounds, slot!);
                 if (target is not { } end || !AgentCardController.IsValidPlugAnchor(end)) continue;
                 bool trimming = _plugTransitions.TryGetValue(card.Id, out var transition) && transition.IsSocketAnimating(key.Kind, now);
-                var pose = GetCableTrack(key).Sample(key, bounds, end, progress, !dragging, animate, now, trimming);
+                var pose = GetCableTrack(key).Sample(key, bounds, end, progress, !dragging, animate, now, trimming,
+                    deploying: _deployingCable == key);
                 if (!CableVisible(pose, views)) continue;
                 activeTracks.Add(key);
                 next.Add(pose);
@@ -295,7 +301,7 @@ internal sealed partial class OverviewManager
     }
 
     private static bool CableVisible(AgentCablePose pose, CanvasViewTransform[] views) =>
-        pose.VisibleLength > 0 && views.Any(view => AgentCableRenderer.MeetsLod(view, pose.CardBounds)
+        (pose.VisibleLength > 0 || pose.ShowNode) && views.Any(view => AgentCableRenderer.MeetsLod(view, pose.CardBounds)
             && AgentCableRenderer.ControlBounds(pose, view).IntersectsWith(AgentPlugViewport(view)));
 
     private bool TryToggleAgentPlugs(CanvasPointer pointer, int clicks)
@@ -360,11 +366,13 @@ internal sealed class AgentCableTrack
     private bool _lastShowNode;
 
     public AgentCablePose Sample(AgentCableKey key, CanvasRect bounds, CanvasPoint end, double progress,
-        bool showNode, bool animate, long now, bool trimming = false)
+        bool showNode, bool animate, long now, bool trimming = false, bool deploying = false)
     {
         var start = AgentCardLayout.SocketWorldAnchor(bounds, key.Kind);
-        bool moved = _path == null || _path.Curve.Start != start || _path.Curve.End != end;
-        bool active = moved || progress != _lastProgress || (showNode && !_lastShowNode);
+        bool moved = _path != null && (_path.Curve.Start != start || _path.Curve.End != end);
+        bool active = deploying || (_path == null
+            ? !showNode || trimming
+            : moved || progress != _lastProgress || showNode != _lastShowNode);
         if (!animate)
         {
             _pulseStart = null;
@@ -392,8 +400,9 @@ internal sealed class AgentCableTrack
         _lastProgress = progress;
         _lastShowNode = showNode;
         if (_path == null || _path.Curve != _physics.CurrentCurve) _path = new(_physics.CurrentCurve);
+        var pulse = _path.Length > 0 ? _pulseStart : null;
         return new(key, bounds, _path, Math.Clamp(progress, 0, 1), progress, 1, showNode,
-            animate && (!_physics.IsSettled || _pulseStart != null || trimming), _pulseStart);
+            animate && (!_physics.IsSettled || pulse != null || trimming), pulse);
     }
 }
 

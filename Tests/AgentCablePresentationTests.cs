@@ -43,6 +43,18 @@ public sealed class AgentCablePresentationTests
     }
 
     [Fact]
+    public void PersistedCablesAppearAtRestWhileANewDeploymentPulses()
+    {
+        var persisted = new AgentCableTrack().Sample(Key, Bounds, End, 1, true, true, 100);
+        Assert.Null(persisted.PulseStart);
+        Assert.False(persisted.Animated);
+        var deployed = new AgentCableTrack().Sample(Key, Bounds, End, 1, true, true, 100, deploying: true);
+        Assert.Equal(100, deployed.PulseStart);
+        Assert.True(deployed.Animated);
+        Assert.Equal(persisted.Path.Curve, deployed.Path.Curve);
+    }
+
+    [Fact]
     public void GearRetractionUsesSocketStaggerAndResumesFromCurrentProgress()
     {
         var gear = new AgentPlugAnimationState(true);
