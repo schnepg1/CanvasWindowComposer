@@ -6,6 +6,7 @@
 > **Phase-1-Implementierungsfreigabe:** Commit `54819363681a2b0b308a1139de607e91191feec8` ist mit der nativen Baseline-Ausnahme und der Ablageentscheidung gemäß §1.5 architektonisch freigegeben.
 > **Phase-2-Planungsfreigabe:** [APPROVED für isolierte Implementierung](ARCHITECT_REVIEW_phase_2.md) auf `agent_card_plugs_refactoring` ab Merge `357a8b10fd8a138e6f4e07614a1d0ecd8cd082ab`.
 > **Phase-3-Planungsfreigabe:** [APPROVED für isolierte Implementierung](ARCHITECT_REVIEW_phase_3.md) auf `agent_card_plugs_refactoring` ab Merge `dc54e52dc838fe531b734e9766626a8b1676c559`.
+> **Phase-3-Implementierungsfreigabe:** Commit `56bc12fa2f5ce5ac8142e936266ebae8a9815b64` ist mit der nativen Baseline-Ausnahme in §3.4 zum Merge nach `agent_card_plugs_refactoring` freigegeben.
 
 ---
 
@@ -304,6 +305,22 @@ dotnet build CanvasDesktop.slnx -c Release --no-restore
 powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Run-Tests.ps1 -Configuration Release -NoBuild -NoPrompt -Filter 'FullyQualifiedName~AgentCable|FullyQualifiedName~AgentPlug|FullyQualifiedName~AgentCard|FullyQualifiedName~AgentPromptDropTests|FullyQualifiedName~CanvasToolControllerTests|FullyQualifiedName~SpatialSelectionOverviewTests|FullyQualifiedName~OverviewAnnotationLayerTests|FullyQualifiedName~ZoneOverviewIntegrationTests|FullyQualifiedName~CanvasLayerCoordinatorTests|FullyQualifiedName~CanvasPeekIntegrationTests|FullyQualifiedName~CanvasPeekPolicyTests|FullyQualifiedName~UnifiedDockTests|FullyQualifiedName~UnifiedCanvasControlTests'
 powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Run-Tests.ps1 -Configuration Release -NoBuild -NoPrompt
 ```
+
+##### Phase-3-Mergefreigabe und native Baseline-Ausnahme
+
+Der Architect akzeptiert die Implementierung aus `56bc12fa2f5ce5ac8142e936266ebae8a9815b64` auf `agent/phase3-cables-physics` und gibt den Merge nach `agent_card_plugs_refactoring` frei. Code-Review Iteration 2 bestätigt alle fünf Schritte aus §7 einschließlich der korrigierten Kabelrückgabe und der nativen Capture-Tests. Der finale Release-Lauf meldet **205 fokussierte und 2.099 nicht-native Tests ohne Fehler**, dazu **305 bestandene native Tests und fünf native Fehler**. Beide neuen nativen Kabeltests bestanden. Die Phase-3-Baseline `ffbe3f2fb7af89d68417cd060f573d5132809087` meldet 303 bestandene native Tests und dieselben fünf Fehler. [Phase-3-Testnachweise](PHASE_3_NATIVE_VERIFICATION.md#release-evidence) · [Architect-Freigabe](ARCHITECT_REVIEW_phase_3.md#implementation-and-merge-clearance)
+
+Für Phase 3 sind ausschließlich die folgenden fünf nativen Baseline-Signaturen zulässig. Testfall einschließlich Theorieparameter, exakte Fehlermeldung und erster Testquellcode-Frame mit Zeile stimmen in den Release-TRX von Branch und Baseline überein. Die Fälle entsprechen der Ausnahmeliste aus §1.5 und der Phase-2-Code-Review. [Phase-1-Ausnahmen](#15-implementierungsfreigabe-und-native-baseline-ausnahme) · [Phase-2-Testergebnisse](REVIEW_REPORT_phase_2.md#release-test-evidence)
+
+| Akzeptierter nativer Testfall | Fehlersignatur |
+| --- | --- |
+| `WebResourcePlacementNativeTests.SmallWorkAreaCanZoomOutAndPanWithoutCancellingPlacement` mit `keyboard: false` | `Nullable object must have a value.` in `WebResourcePlacementNativeTests.cs:143`. |
+| `WebResourcePlacementNativeTests.SmallWorkAreaCanZoomOutAndPanWithoutCancellingPlacement` mit `keyboard: true` | `Nullable object must have a value.` in `WebResourcePlacementNativeTests.cs:143`. |
+| `OverviewToolIntegrationTests.WindowDoubleClickStillNavigatesAfterTheSecondMouseDownAcquiresOwnership` | Erwartet `Hidden`, erhalten `Zooming` in `OverviewToolIntegrationTests.cs:30`. |
+| `ShapeEditorTests.ShapeEditorUIAllowsStylingDepthAndDimensions` | `Sequence contains no matching element` in `ShapeEditorTests.cs:127`. |
+| `OverviewWindowInteractionIntegrationTests.InteractControlWheelPansCanvasWithoutActivatingApp` | Erwartet `1`, erhalten `0,90000000000000002` in `OverviewWindowInteractionIntegrationTests.cs:288`. |
+
+Der vollständige Release-Lauf unter `Global\CanvasWindowComposer.Tests` und fehlerfreie fokussierte und nicht-native Tests bleiben Voraussetzungen für §7. Jeder weitere oder abweichende native Fehler blockiert die Abnahme. Die fünf zusätzlichen Fälle aus Review Iteration 1 bestanden im finalen Branch-Lauf und im Baseline-Vergleich. Der Runner weist die fünf akzeptierten Fälle weiterhin als Fehler aus. [Vergleich der zusätzlichen Review-Fälle](PHASE_3_NATIVE_VERIFICATION.md#five-additional-failures-from-the-review-run)
 
 ---
 
