@@ -315,7 +315,8 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
 
         Func<bool>? prefersReducedStartupMotion = null, IClock? gestureClock = null, IDwmThumbnailApi? dwm = null,
 
-        IWindowInteractionApi? interactionApi = null, Func<Task<bool>?>? requestDesktopPlacement = null)
+        IWindowInteractionApi? interactionApi = null, Func<Task<bool>?>? requestDesktopPlacement = null,
+        Func<bool>? isSpaceHeld = null)
 
     {
 
@@ -333,6 +334,7 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
         _appConfig = appConfig;
 
         _gestureClock = gestureClock ?? SystemClock.Instance;
+        _isSpaceHeld = isSpaceHeld ?? ReadSpaceNavigationKey;
 
         _inertia = new InertiaTracker(_gestureClock);
         _smoothZoom = new SmoothZoomTracker(_gestureClock);
@@ -539,12 +541,12 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
 
         {
 
-            var pass = new OverviewOverlay(screen);
+            var pass = new OverviewOverlay(screen, _gestureClock);
 
             pass.SetDrawingLayers(_drawingLayers);
 
             pass.SetBackgroundLayer(_backgroundLayer);
-            pass.DpiChanged += (_, _) =>
+            pass.MonitorDpiChanged += () =>
 
             {
 

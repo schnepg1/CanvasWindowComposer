@@ -71,8 +71,9 @@ internal sealed class OverviewAnnotationSurface : FrameworkElement
     private readonly System.Windows.Threading.DispatcherTimer _glowTimer;
     private bool _hasActiveCards;
 
-    public OverviewAnnotationSurface()
+    public OverviewAnnotationSurface(IClock? clock = null)
     {
+        _clock = clock ?? SystemClock.Instance;
         _glowTimer = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Render)
         {
             Interval = TimeSpan.FromMilliseconds(16)
@@ -89,6 +90,7 @@ internal sealed class OverviewAnnotationSurface : FrameworkElement
         };
         Unloaded += (_, _) => { _glowTimer.Stop(); _hasActiveCards = false; };
     }
+    private readonly IClock _clock;
     private IOverviewAnnotationLayer? _backgroundLayer;
     public void SetBackgroundLayer(IOverviewAnnotationLayer? layer) { _backgroundLayer=layer;InvalidateVisual(); }
 
@@ -149,7 +151,7 @@ internal sealed class OverviewAnnotationSurface : FrameworkElement
         bool tracing = trace.IsEnabled();
         long started = tracing ? Stopwatch.GetTimestamp() : 0;
         var dpi = VisualTreeHelper.GetDpi(this);
-        var context = new OverviewAnnotationContext(_frame, View(_frame, dpi), dpi, RenderSize) { Timestamp = _frame.Timestamp ?? Environment.TickCount64 };
+        var context = new OverviewAnnotationContext(_frame, View(_frame, dpi), dpi, RenderSize) { Timestamp = _frame.Timestamp ?? _clock.TickCount64 };
         dc.PushClip(new RectangleGeometry(new Rect(RenderSize)));
         _backgroundLayer?.Draw(dc, context);
         long cardsStarted = tracing ? Stopwatch.GetTimestamp() : 0;

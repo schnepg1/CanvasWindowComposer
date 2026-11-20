@@ -11,10 +11,14 @@ namespace CanvasDesktop;
 internal sealed class OverviewOverlay : Form
 {
     private const float StandardDpi = 96f;
+    private readonly IClock? _annotationClock;
+    private int? _monitorDpi;
 
     public Screen Screen { get; }
     public int OriginX { get { return Screen.Bounds.X; } }
     public int OriginY { get { return Screen.Bounds.Y; } }
+    internal int MonitorDpi => _monitorDpi ?? DeviceDpi;
+    internal event Action? MonitorDpiChanged;
 
     public GridRenderer? Grid { get; private set; }
     private OverviewAnnotationWindow? _annotations;
@@ -105,7 +109,7 @@ internal sealed class OverviewOverlay : Form
     {
         if (_annotations == null)
         {
-            _annotations = new OverviewAnnotationWindow(Handle);
+            _annotations = new OverviewAnnotationWindow(Handle, clock: _annotationClock);
             _annotations.SetDrawingLayers(_drawingLayers);
             _annotations.SetBackgroundLayer(_backgroundLayer);
             _annotations.SetTaskbarVisible(Screen.WorkingArea, _showTaskbar, _taskbarPreviews);
@@ -181,8 +185,9 @@ internal sealed class OverviewOverlay : Form
         }
     }
 
-    public OverviewOverlay(Screen screen)
+    public OverviewOverlay(Screen screen, IClock? annotationClock = null)
     {
+        _annotationClock = annotationClock;
         Text = "Canvas overview";
         Screen = screen;
 
@@ -335,8 +340,10 @@ internal sealed class OverviewOverlay : Form
             PInvoke.SetWindowPos((HWND)Handle, HWND.Null, rect.left, rect.top, w, h,
                 SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
 
+            _monitorDpi = dpi;
             Grid?.Resize(w, h);
             Grid?.SetDpiScale(dpi / StandardDpi);
+            MonitorDpiChanged?.Invoke();
 
             m.Result = IntPtr.Zero;
             return;

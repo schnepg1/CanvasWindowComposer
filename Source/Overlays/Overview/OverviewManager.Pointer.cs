@@ -60,7 +60,7 @@ internal sealed partial class OverviewManager
             return;
         }
 
-        bool isSpaceDown = SpaceNavigationHeld;
+        bool isSpaceDown = _isSpaceHeld();
         if (e.Button == MouseButtons.Middle || (e.Button == MouseButtons.Left && isSpaceDown))
         {
             _tools.TryBeginNavigation(CanvasInteractionKind.Pan, pointer);
@@ -188,7 +188,7 @@ internal sealed partial class OverviewManager
             _hoveredPlaceholder = hovered;
             _visualFrames.Request();
         }
-        bool isSpaceDown = SpaceNavigationHeld;
+        bool isSpaceDown = _isSpaceHeld();
         pass.Cursor = _tools.Kind == CanvasInteractionKind.Pan || (isSpaceDown && _annotationEditor == null)
             ? Cursors.Hand
             : _tools.CursorAt(pointer) switch
@@ -389,7 +389,7 @@ internal sealed partial class OverviewManager
         if (DesktopHandoffPending) return;
         if (PlacingWebResource) return;
         bool gearHit = e.Button == MouseButtons.Left
-            && HitAgentPlugChrome(Pointer(pass, e), Environment.TickCount64) is { IsGear: true };
+            && HitAgentPlugChrome(Pointer(pass, e), _gestureClock.TickCount64) is { IsGear: true };
         CancelSmoothZoom();
         _visualFrames.RequestAndFlush();
         if (CloseActiveMenus()) return;

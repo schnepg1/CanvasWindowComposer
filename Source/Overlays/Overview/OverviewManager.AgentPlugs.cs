@@ -11,17 +11,18 @@ internal sealed partial class OverviewManager
     private Dictionary<Guid, bool> _visiblePlugTargets = new();
     private readonly Dictionary<Guid, AgentPlugAnimationState> _plugTransitions = new();
     private (OverviewOverlay Pass, AgentPlugChromeHit Hit, CanvasPointer Pointer)? _agentPlugHover;
+    private readonly Func<bool> _isSpaceHeld;
 
     private bool ReduceOverviewMotion =>
         _appConfig.ReduceStartupMotion || _appConfig.LowQualityMode || _prefersReducedStartupMotion();
 
-    private static bool SpaceNavigationHeld => (PInvoke.GetAsyncKeyState((int)VIRTUAL_KEY.VK_SPACE) & 0x8000) != 0;
+    private static bool ReadSpaceNavigationKey() => (PInvoke.GetAsyncKeyState((int)VIRTUAL_KEY.VK_SPACE) & 0x8000) != 0;
 
     private bool CanUseAgentPlugChrome => !_disposed && _cfg.InputEnabled && CurrentMode == OverviewMode.Zooming
         && InteractionToolReady && !CanvasInputSuspended && !CameraActivityInProgress
         && !_windowInteraction.Active && !PeekWorking && !HasBlockingModalOrDropdownUi
         && _annotationTool?.Mode is AnnotationMode.Select or AnnotationMode.Navigate
-        && _backgroundTool?.SelectedId == null && !_zoneTool.Gesture.Armed && !SpaceNavigationHeld;
+        && _backgroundTool?.SelectedId == null && !_zoneTool.Gesture.Armed && !_isSpaceHeld();
 
     private void SyncAgentPlugTargets(bool reduceMotion, bool retarget = false)
     {
@@ -32,7 +33,7 @@ internal sealed partial class OverviewManager
         }
         if (_missionCards == null) return;
 
-        long now = Environment.TickCount64;
+        long now = _gestureClock.TickCount64;
         bool animate = !reduceMotion && !CameraActivityInProgress;
         if (!animate) _plugTransitions.Clear();
 
@@ -73,7 +74,7 @@ internal sealed partial class OverviewManager
     private static CanvasViewTransform AgentPlugView(OverviewOverlay pass, CanvasCamera camera)
     {
         var bounds = pass.Screen.Bounds;
-        double dpi = pass.DeviceDpi / 96.0;
+        double dpi = pass.MonitorDpi / 96.0;
         return new(camera.X, camera.Y, camera.Zoom, new(bounds.X, bounds.Y, bounds.Width, bounds.Height), dpi, dpi);
     }
 
@@ -98,7 +99,7 @@ internal sealed partial class OverviewManager
             _plugTransitions.Clear();
             return false;
         }
-        long now = Environment.TickCount64;
+        long now = _gestureClock.TickCount64;
         foreach (var id in _plugTransitions.Keys.ToArray())
             if (!_plugTransitions[id].IsAnimating(now)) _plugTransitions.Remove(id);
         return _plugTransitions.Count != 0;
@@ -111,7 +112,7 @@ internal sealed partial class OverviewManager
 
     private bool TryToggleAgentPlugs(CanvasPointer pointer, int clicks)
     {
-        if (HitAgentPlugChrome(pointer, Environment.TickCount64) is not { IsGear: true } hit) return false;
+        if (HitAgentPlugChrome(pointer, _gestureClock.TickCount64) is not { IsGear: true } hit) return false;
         if (clicks <= 1 && MissionCards().FirstOrDefault(card => card.Id == hit.CardId) is { } current)
             _agentCardController.SetPlugsExpanded(hit.CardId, current.Layout.AgentPlugs?.Expanded != true);
         return true;
@@ -119,7 +120,7 @@ internal sealed partial class OverviewManager
 
     private bool ObserveAgentPlugHover(OverviewOverlay pass, CanvasPointer pointer)
     {
-        long now = Environment.TickCount64;
+        long now = _gestureClock.TickCount64;
         var hit = HitAgentPlugChrome(pointer, now);
         var target = hit;
         if (hit is { IsGear: false } socket && _plugTransitions.TryGetValue(socket.CardId, out var transition)
@@ -142,6 +143,9 @@ internal sealed partial class OverviewManager
         _agentPlugHover = null;
         _visualFrames.Request();
     }
+
+    private AgentPlugChromeHit? AgentPlugHoverForPass(OverviewOverlay pass) =>
+        _agentPlugHover is { } hover && hover.Pass == pass ? hover.Hit : null;
 
     private void ResetAgentPlugs()
     {

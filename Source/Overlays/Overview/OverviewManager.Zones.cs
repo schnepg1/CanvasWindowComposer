@@ -314,7 +314,7 @@ internal sealed partial class OverviewManager
                 {
                     Screen = new(b.X, b.Y, b.Width, b.Height),
                     ShowIntroTitle = p.Screen.Primary,
-                    AgentPlugHover = _agentPlugHover is { } hover && hover.Pass == p ? hover.Hit : null
+                    AgentPlugHover = AgentPlugHoverForPass(p)
                 });
                 firstPass ??= p;
             }
