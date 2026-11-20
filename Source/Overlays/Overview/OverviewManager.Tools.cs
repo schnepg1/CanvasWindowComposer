@@ -32,6 +32,7 @@ internal sealed partial class OverviewManager
         RefreshToolPreview();
     }
 
+    // Keep Position in local pixels for input consumers. Card controls convert it to DIPs at hit testing.
     private CanvasPointer Pointer(OverviewOverlay pass, MouseEventArgs e)
     {
         var b = pass.Screen.Bounds;

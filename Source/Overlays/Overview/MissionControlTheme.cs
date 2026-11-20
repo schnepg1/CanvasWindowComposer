@@ -8,7 +8,13 @@ namespace CanvasDesktop;
 /// </summary>
 internal static class MissionControlTheme
 {
-    public static SolidColorBrush Brush(string hex) => (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!;
+    public static SolidColorBrush Brush(string hex)
+    {
+        var brush = (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!;
+        // Shared palette brushes are used by windows on different WPF dispatchers.
+        brush.Freeze();
+        return brush;
+    }
 
     public static readonly SolidColorBrush WindowBackground = Brush("#0F172A");
     public static readonly SolidColorBrush ForegroundBright = Brush("#F8FAFC");

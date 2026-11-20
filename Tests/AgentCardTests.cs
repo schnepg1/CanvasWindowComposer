@@ -91,7 +91,7 @@ public class AgentCardTests
                 layer.Draw(dc, highContext);
             }
             Assert.NotNull(highVisual.Drawing);
-            Assert.True(MissionCardLayer.HasCardControls(280, 140));
+            Assert.True(AgentCardLayout.FromDip(highTransform.WorldToDip(card.Bounds)).HasCardControls);
 
             // Zoom 0.25 (70x35 DIPs): HasCardControls is false, renders mini label
             var lowTransform = new CanvasViewTransform(0, 0, 0.25, new CanvasRect(0, 0, 1920, 1080));
@@ -102,7 +102,7 @@ public class AgentCardTests
                 layer.Draw(dc, lowContext);
             }
             Assert.NotNull(lowVisual.Drawing);
-            Assert.False(MissionCardLayer.HasCardControls(60, 28));
+            Assert.False(AgentCardLayout.FromDip(lowTransform.WorldToDip(card.Bounds)).HasCardControls);
         });
 
     [Fact]
@@ -283,12 +283,13 @@ public class AgentCardTests
     public void AgentCardLayout_ReservesTopRightCornerForCloseAndKeepsControlsApart()
     {
         var card = new Rect(100, 100, 280, 140);
-        var close = MissionCardLayout.CloseRect(card);
-        var console = MissionCardLayout.ConsoleToggleRect(card);
-        var play = MissionCardLayout.PlayStopRect(card);
+        var layout = new AgentCardLayout(card);
+        var close = Assert.IsType<Rect>(layout.CloseRect);
+        var console = Assert.IsType<Rect>(layout.ConsoleToggleRect);
+        var play = Assert.IsType<Rect>(layout.PlayStopRect);
 
-        Assert.Equal(card.Right - 8, close.Right);
-        Assert.Equal(card.Y + 11, close.Y);
+        Assert.Equal(card.Right - 10, close.Right);
+        Assert.Equal(card.Y + 12, close.Y);
         Assert.Equal(card.Bottom - 8, console.Bottom);
         Assert.True(console.Height >= 24);
         Assert.True(console.Width > 100);

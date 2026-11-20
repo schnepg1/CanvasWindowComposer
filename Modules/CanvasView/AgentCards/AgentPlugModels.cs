@@ -1,0 +1,47 @@
+using System.Collections.Immutable;
+
+namespace CanvasDesktop.CanvasView;
+
+public enum AgentPlugKind { Role, Context, KnowledgeBrain, Rules }
+
+public sealed record AgentPlugSlotState(
+    AgentPlugKind Kind,
+    bool Deployed,
+    CanvasPoint RelativeOffset,
+    Guid? DockedTextCardId = null,
+    CanvasPoint? ContextCenter = null,
+    double? ContextRadius = null,
+    string? SelectedBrainId = null);
+
+public sealed record AgentCardPlugsState
+{
+    public bool Expanded { get; init; }
+    public ImmutableArray<AgentPlugSlotState>? Slots
+    {
+        get;
+        init => field = value is { IsDefaultOrEmpty: false } slots
+            ? ImmutableArray.Create(slots.AsSpan())
+            : null;
+    }
+
+    public AgentCardPlugsState(bool Expanded = false, ImmutableArray<AgentPlugSlotState>? Slots = null)
+    {
+        this.Expanded = Expanded;
+        this.Slots = Slots;
+    }
+
+    public bool Equals(AgentCardPlugsState? other) =>
+        ReferenceEquals(this, other) || (other is not null && Expanded == other.Expanded
+            && SlotsByKind().SequenceEqual(other.SlotsByKind()));
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(Expanded);
+        foreach (var slot in SlotsByKind()) hash.Add(slot);
+        return hash.ToHashCode();
+    }
+
+    private IEnumerable<AgentPlugSlotState> SlotsByKind() =>
+        (Slots ?? []).OrderBy(slot => slot?.Kind);
+}

@@ -36,6 +36,8 @@ public sealed record CanvasAnnotation
     public string AgentRole { get; init; } = "";
     public string? AgentWorkingFolder { get; init; }
     public string? AgentPrompt { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public AgentCardPlugsState? AgentPlugs { get; init; }
 
     [System.Text.Json.Serialization.JsonConstructor]
     public CanvasAnnotation(Guid Id, Guid DesktopId, AnnotationKind Kind,
@@ -76,6 +78,7 @@ public sealed record CanvasAnnotation
     }
 
     public CanvasRect Bounds => new(Math.Min(A.X, B.X), Math.Min(A.Y, B.Y), Math.Abs(B.X - A.X), Math.Abs(B.Y - A.Y));
+    public bool IsAgentCard() => AgentTaskId.Length != 0 && AgentRole.Length != 0 && Kind != AnnotationKind.Arrow && !InBackground;
     public CanvasAnnotation Translate(double x, double y) => this with { A = new(A.X + x, A.Y + y), B = new(B.X + x, B.Y + y) };
 }
 
@@ -120,8 +123,30 @@ public sealed class AnnotationDocument
                     : item.Bounds.Width < 1 || item.Bounds.Height < 1)
                 || (item.Kind == AnnotationKind.Text && string.IsNullOrWhiteSpace(item.Text)))
                 throw new ArgumentException("Invalid canvas annotation.");
+            ValidateAgentPlugs(item);
         }
     }
+
+    private static void ValidateAgentPlugs(CanvasAnnotation item)
+    {
+        if (item.AgentPlugs is not { } plugs) return;
+        if (!item.IsAgentCard()) throw new ArgumentException("Only agent cards can have plug state.");
+        if (plugs.Slots is not { } slots) return;
+        if (slots.Length > 4) throw new ArgumentException("An agent card can have at most four plug slots.");
+
+        var kinds = new HashSet<AgentPlugKind>();
+        foreach (var slot in slots)
+        {
+            if (slot is null || !Enum.IsDefined(slot.Kind) || !kinds.Add(slot.Kind))
+                throw new ArgumentException("Agent card plug slots must have unique, defined kinds.");
+            if (!IsFinite(slot.RelativeOffset) || (slot.ContextCenter is { } center && !IsFinite(center)))
+                throw new ArgumentException("Agent card plug coordinates must be finite.");
+            if (slot.ContextRadius is { } radius && (!double.IsFinite(radius) || radius <= 0 || radius > 100000))
+                throw new ArgumentException("Agent card plug radius must be positive and at most 100000.");
+        }
+    }
+
+    private static bool IsFinite(CanvasPoint point) => double.IsFinite(point.X) && double.IsFinite(point.Y);
     private static bool ValidPoint(CanvasPoint p) => double.IsFinite(p.X) && double.IsFinite(p.Y) && Math.Abs(p.X) <= 10000000 && Math.Abs(p.Y) <= 10000000;
     public static bool ValidColor(string? s) => s is { Length: 7 } && s[0] == '#' && s.AsSpan(1).IndexOfAnyExcept("0123456789ABCDEFabcdef") < 0;
     private (List<HistoryState> Undo, List<HistoryState> Redo) History(Guid desktop)
@@ -261,6 +286,11 @@ public sealed class AnnotationDocument
 
         if (!propsChanged && !zChanged) return false;
 
+        if (zChanged)
+        {
+            if (zOrder == ZOrderAction.SendToBack) item = item with { InBackground = true };
+            else if (zOrder is ZOrderAction.BringToFront or ZOrderAction.BringForward) item = item with { InBackground = false };
+        }
         var next = _items.Select(a => a.Id == item.Id ? item : a).ToArray();
         Validate(next);
 
@@ -269,7 +299,7 @@ public sealed class AnnotationDocument
 
         if (zChanged)
         {
-            if (zOrder == ZOrderAction.SendToBack) item = item with { InBackground = true }; else if (zOrder is ZOrderAction.BringToFront or ZOrderAction.BringForward) item = item with { InBackground = false }; _items.RemoveAt(index);
+            _items.RemoveAt(index);
             if (zOrder == ZOrderAction.BringToFront)
             {
                 int target = _items.FindLastIndex(a => a.DesktopId == desktop);

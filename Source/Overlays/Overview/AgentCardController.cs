@@ -1,0 +1,149 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using CanvasDesktop.CanvasView;
+
+namespace CanvasDesktop;
+
+internal sealed class AgentCardController(
+    Func<AnnotationDocument?> getDocument,
+    Func<Guid> getDesktop,
+    Func<OverviewMode> getMode,
+    Func<bool> isStartupIntroActive,
+    Func<Guid, Guid?, IReadOnlyList<CanvasRect>> getObstacles,
+    Func<CanvasAnnotation, CanvasRect?> getContainerZone,
+    Func<IAgentSessionManager> getSessionManager)
+{
+    public IEnumerable<MissionAgentCard> QueryCards()
+    {
+        if (getMode() != OverviewMode.Zooming || isStartupIntroActive() || getDocument() is not { } document)
+            return [];
+
+        var desktop = getDesktop();
+        return document.Items.Where(item => item.DesktopId == desktop && !item.InInventory && MissionAgentCard.IsCard(item))
+            .Select(item => new MissionAgentCard(item));
+    }
+
+    public MissionAgentCard? HitCard(CanvasPointer pointer) =>
+        QueryCards().LastOrDefault(card =>
+            AgentCardLayout.IsVisible(pointer.View.WorldToDip(card.Bounds))
+            && CanvasSelection.Contains(card.Bounds, pointer.World));
+
+    public bool TryHandleControlClick(CanvasPointer pointer, MissionAgentCard card, Action onProfileCycle,
+        Action onSessionToggle, Action onDrawerToggle, Action onDelete, Action onFolderChange)
+    {
+        var bounds = pointer.View.WorldToDip(card.Bounds);
+        if (!AgentCardLayout.IsVisible(bounds)) return false;
+
+        var layout = AgentCardLayout.FromDip(bounds);
+        var localDip = pointer.View.LocalToDip(pointer.Position);
+        var point = new Point(localDip.X, localDip.Y);
+        if (!layout.Card.Contains(point)) return false;
+        if (AgentCardLayout.IsCompact(card.Bounds)) return ExpandAgentCard(card.Id);
+
+        Action? action = null;
+        if (layout.AvatarRect?.Contains(point) == true) action = onProfileCycle;
+        else if (layout.PlayStopRect?.Contains(point) == true) action = onSessionToggle;
+        else if (layout.ConsoleToggleRect?.Contains(point) == true) action = onDrawerToggle;
+        else if (layout.CloseRect?.Contains(point) == true) action = onDelete;
+        else if (layout.EnvironmentRect?.Contains(point) == true) action = onFolderChange;
+
+        if (action == null) return false;
+        action();
+        return true;
+    }
+
+    public bool CycleAgentProfile(Guid cardId)
+    {
+        if (getDocument() is not { } document || FindCard(document, cardId) is not { } current) return false;
+
+        var sessions = getSessionManager();
+        var profiles = sessions.SupportedAgents;
+        if (profiles.Count == 0) return false;
+        var previous = sessions.FindAgent(current.AgentRole);
+        int index = 0;
+        while (index < profiles.Count && !string.Equals(profiles[index].Id, previous.Id, StringComparison.OrdinalIgnoreCase))
+            index++;
+
+        var next = profiles[index + 1 < profiles.Count ? index + 1 : 0];
+        string text = IsDefaultTitle(current.Text, previous) ? next.DisplayName : current.Text;
+        return document.Update(current with { AgentRole = next.Id, Text = text });
+    }
+
+    public bool SetAgentProfile(Guid cardId, string roleId)
+    {
+        return getDocument() is { } document && FindCard(document, cardId) is { } current
+            && document.Update(current with { AgentRole = roleId });
+    }
+
+    public bool ExpandAgentCard(Guid cardId)
+    {
+        if (getDocument() is not { } document || FindCard(document, cardId) is not { } current) return false;
+
+        var obstacles = getObstacles(current.DesktopId, cardId);
+        var zone = getContainerZone(current);
+        var inPlace = new CanvasRect(current.Bounds.X, current.Bounds.Y,
+            SubagentPlacementPlanner.FullCardWidth, SubagentPlacementPlanner.FullCardHeight);
+        var bounds = Fits(inPlace, obstacles, zone)
+            ? inPlace
+            : SubagentPlacementPlanner.PlanPlacement(current.Bounds, obstacles, zone);
+
+        document.Update(WithBounds(current, bounds));
+        return true;
+    }
+
+    public bool CollapseAgentCard(Guid cardId, Action? closeTerminalOverlay = null)
+    {
+        if (getDocument() is not { } document || FindCard(document, cardId) is not { } current) return false;
+
+        // Dispose and unregister the native overlay while its card still has the drawer bounds.
+        closeTerminalOverlay?.Invoke();
+        var bounds = new CanvasRect(current.Bounds.X, current.Bounds.Y,
+            SubagentPlacementPlanner.CompactPillWidth, SubagentPlacementPlanner.CompactPillHeight);
+        document.Update(WithBounds(current, bounds));
+        return true;
+    }
+
+    public bool ToggleAgentCardSize(Guid cardId, Action? closeTerminalOverlay = null)
+    {
+        if (FindCard(getDocument(), cardId) is not { } current) return false;
+        return AgentCardLayout.IsCompact(current.Bounds) ? ExpandAgentCard(cardId) : CollapseAgentCard(cardId, closeTerminalOverlay);
+    }
+
+    public CanvasAnnotation SpawnSubagent(Guid parentCardId, string name, string? profileId = null, string? worktreeFolder = null)
+    {
+        var document = getDocument() ?? throw new InvalidOperationException("Annotation document is not available.");
+        var parent = FindCard(document, parentCardId)
+            ?? throw new ArgumentException($"Parent agent card with ID {parentCardId} not found.", nameof(parentCardId));
+        var obstacles = getObstacles(parent.DesktopId, parentCardId);
+        var placement = SubagentPlacementPlanner.PlanPlacement(parent.Bounds, obstacles, getContainerZone(parent));
+        var subagent = new CanvasAnnotation(Guid.NewGuid(), parent.DesktopId, AnnotationKind.Text,
+            new CanvasPoint(placement.X, placement.Y), new CanvasPoint(placement.Right, placement.Bottom),
+            Text: name, AgentTaskId: parent.AgentTaskId, AgentRole: profileId ?? parent.AgentRole)
+        {
+            AgentWorkingFolder = worktreeFolder ?? parent.AgentWorkingFolder
+        };
+
+        document.Put(subagent);
+        return subagent;
+    }
+
+    private static CanvasAnnotation? FindCard(AnnotationDocument? document, Guid cardId) =>
+        document?.Items.FirstOrDefault(item => item.Id == cardId && MissionAgentCard.IsCard(item));
+
+    private static bool IsDefaultTitle(string text, AgentProfile profile) =>
+        string.IsNullOrWhiteSpace(text) || text == "AI agent"
+        || string.Equals(text, profile.DisplayName, StringComparison.OrdinalIgnoreCase);
+
+    private static CanvasAnnotation WithBounds(CanvasAnnotation card, CanvasRect bounds) =>
+        card with { A = new(bounds.X, bounds.Y), B = new(bounds.Right, bounds.Bottom) };
+
+    private static bool Fits(CanvasRect slot, IReadOnlyList<CanvasRect> obstacles, CanvasRect? container)
+    {
+        if (container is { } zone && (slot.X < zone.X || slot.Right > zone.Right || slot.Y < zone.Y || slot.Bottom > zone.Bottom))
+            return false;
+
+        return !obstacles.Any(slot.IntersectsWith);
+    }
+}
