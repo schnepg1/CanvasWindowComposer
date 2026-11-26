@@ -32,12 +32,13 @@ internal static class AgentPlugNodeRenderer
 
     public static void Draw(DrawingContext dc, OverviewAnnotationContext context, AgentPlugKind kind, Point anchor,
         double opacity, CanvasAnnotation? note = null, bool editing = false, bool highlight = false,
-        AgentContextHeader? contextHover = null, KnowledgeBrainDescription? brain = null)
+        AgentContextHeader? contextHover = null, KnowledgeBrainDescription? brain = null, double scale = 1)
     {
-        if (opacity <= 0) return;
+        if (opacity <= 0 || scale <= 0) return;
         var accent = Accents[(int)kind];
         dc.PushOpacity(opacity);
         dc.PushTransform(new TranslateTransform(anchor.X, anchor.Y));
+        dc.PushTransform(new ScaleTransform(scale, scale));
         var layout = new AgentPlugNodeLayout(default);
         dc.DrawRoundedRectangle(Fill, accent, layout.Node, 8, 8);
         dc.DrawEllipse(accent.Brush, null, new Point(), 4, 4);
@@ -73,6 +74,7 @@ internal static class AgentPlugNodeRenderer
             else if (highlight) DrawHighlight(dc, context, accent, tile);
             else dc.DrawRoundedRectangle(null, Dashed, tile, 4, 4);
         }
+        dc.Pop();
         dc.Pop();
         dc.Pop();
     }

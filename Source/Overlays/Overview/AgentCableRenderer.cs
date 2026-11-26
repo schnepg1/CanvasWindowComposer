@@ -50,8 +50,8 @@ internal static class AgentCableRenderer
         if (pose.ShowNode)
         {
             // The trimmed endpoint can move anywhere inside the control hull.
-            bounds.Width += AgentPlugNodeRenderer.Width;
-            bounds.Height += AgentPlugNodeRenderer.Height;
+            bounds.Width += AgentPlugNodeRenderer.Width * view.Zoom;
+            bounds.Height += AgentPlugNodeRenderer.Height * view.Zoom;
         }
         return bounds;
     }

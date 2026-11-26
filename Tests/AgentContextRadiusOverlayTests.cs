@@ -28,8 +28,9 @@ public sealed class AgentContextRadiusOverlayTests
                 path, 1, 1, 1, true, false, null);
             var viewport = new Rect(0, 0, 1100 / dpi, 700 / dpi);
             Assert.True(AgentPlugNodeLayout.TryProject(pose, view, viewport, out var node));
-            Assert.Equal(new Rect(node.Anchor.X + 186, node.Anchor.Y + 8, 28, 28), node.Search);
-            Assert.Equal(new Rect(node.Anchor.X + 8, node.Anchor.Y + 7, 30, 30), node.Pinboard);
+            double s = view.Zoom;
+            Assert.Equal(new Rect(node.Anchor.X + 186 * s, node.Anchor.Y + 8 * s, 28 * s, 28 * s), node.Search);
+            Assert.Equal(new Rect(node.Anchor.X + 8 * s, node.Anchor.Y + 7 * s, 30 * s, 30 * s), node.Pinboard);
             Assert.False(node.Search.IntersectsWith(node.Tray));
             Assert.False(node.Search.IntersectsWith(node.Eject));
             Assert.False(node.Pinboard.IntersectsWith(node.Tray));

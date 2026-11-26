@@ -244,7 +244,7 @@ internal sealed partial class OverviewManager
             return false;
         var note = _annotationDocument.Items.First(item => item.Id == id);
         var pose = _cablePoses.First(pose => pose.Key == zone.Key);
-        var layout = new AgentPlugNodeLayout(AgentCableRenderer.VisibleEnd(pose, target.Pointer.View));
+        var layout = AgentPlugNodeLayout.For(AgentCableRenderer.VisibleEnd(pose, target.Pointer.View), target.Pointer.View);
         _lastTrayClick = (target.Pass, new((int)target.Pointer.Position.X, (int)target.Pointer.Position.Y));
         if (layout.Eject.Contains(TrayPointerDip(target.Pointer)))
         {
@@ -313,7 +313,7 @@ internal sealed partial class OverviewManager
         var zone = zones[index];
         if (!zone.Active || zone.NoteId != session.Note.Id || zone.Tray.IsEmpty) return null;
         var pose = _cablePoses.First(pose => pose.Key == session.Key);
-        var layout = new AgentPlugNodeLayout(AgentCableRenderer.VisibleEnd(pose, view));
+        var layout = AgentPlugNodeLayout.For(AgentCableRenderer.VisibleEnd(pose, view), view);
         if (click is { } local)
         {
             var pointer = new CanvasPointer(_passes.IndexOf(session.Pass), local, CanvasPointerButton.Left, CanvasModifiers.None, view);

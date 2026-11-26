@@ -110,8 +110,8 @@ internal sealed partial class OverviewManager
             // The maximum control point displacement includes sag and the bounded spring error.
             hull.Inflate((96 + 56) * 4 / 3.0 * view.Zoom / view.DpiX + 17,
                 (96 + 56) * 4 / 3.0 * view.Zoom / view.DpiY + 17);
-            hull.Width += AgentPlugNodeRenderer.Width;
-            hull.Height += AgentPlugNodeRenderer.Height;
+            hull.Width += AgentPlugNodeRenderer.Width * view.Zoom;
+            hull.Height += AgentPlugNodeRenderer.Height * view.Zoom;
             if (hull.IntersectsWith(AgentPlugViewport(view))) return true;
         }
         return false;

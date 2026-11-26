@@ -105,6 +105,33 @@ public sealed class AgentCableRenderingTests
             Assert.DoesNotContain(Flatten(hidden).OfType<GeometryDrawing>(), d => d.Pen is { Thickness: 7 });
         });
 
+    [Fact]
+    public void ZoomingOutScalesPlugNodeAndItsTextProportionally()
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            var card = new CanvasRect(0, 0, 320, 180);
+            var pose = Pose(AgentPlugKind.Role, card, new(400, 100));
+            var viewport = new Rect(0, 0, 1000, 800);
+            var fullView = new CanvasViewTransform(0, 0, 1.0, new(0, 0, 1000, 800));
+            var zoomedOutView = new CanvasViewTransform(0, 0, 0.5, new(0, 0, 1000, 800));
+
+            Assert.True(AgentPlugNodeLayout.TryProject(pose, fullView, viewport, out var fullNode));
+            Assert.True(AgentPlugNodeLayout.TryProject(pose, zoomedOutView, viewport, out var zoomedNode));
+            Assert.Equal(228, fullNode.Node.Width);
+            Assert.Equal(114, zoomedNode.Node.Width);
+            Assert.Equal(42, zoomedNode.Node.Height);
+            Assert.Equal(fullNode.Tray.Width * 0.5, zoomedNode.Tray.Width);
+
+            var context = Context(new(0, 0, 1000, 800));
+            var fullDrawing = Draw(dc => AgentPlugNodeRenderer.Draw(dc, context, AgentPlugKind.Role,
+                fullNode.Anchor, 1, scale: fullNode.Scale));
+            var zoomedDrawing = Draw(dc => AgentPlugNodeRenderer.Draw(dc, context, AgentPlugKind.Role,
+                zoomedNode.Anchor, 1, scale: zoomedNode.Scale));
+
+            Assert.Equal(fullDrawing.Bounds.Width * 0.5, zoomedDrawing.Bounds.Width, 3);
+            Assert.Equal(fullDrawing.Bounds.Height * 0.5, zoomedDrawing.Bounds.Height, 3);
+        });
+
     private static AgentCablePose Pose(AgentPlugKind kind, CanvasRect card, CanvasPoint end, double trim = 1)
     {
         var physics = new AgentCablePhysics();
