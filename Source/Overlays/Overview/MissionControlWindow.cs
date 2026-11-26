@@ -686,7 +686,8 @@ internal sealed class MissionControlWindow : FluentWindow
         launch.Click += async (_, _) => await Run(async token =>
         {
             if (start == null) return;
-            var result = await start(GetSelectedAgent(), directory.Text.Trim(), token);
+            // Closing Mission Control must not abort an in-flight launch or initial plug injection.
+            var result = await start(GetSelectedAgent(), directory.Text.Trim(), CancellationToken.None);
             if (token.IsCancellationRequested) return;
             if (result.Terminal != null) UpdateObservedTerminal(result.Terminal, true);
             if (result.Delivery.Message != null)
@@ -695,7 +696,7 @@ internal sealed class MissionControlWindow : FluentWindow
         _resendContext.Click += async (_, _) =>
         {
             if (resend == null || _runtimeView?.Action != AgentContextAction.Pending) return;
-            var result = await resend(_lifetime.Token);
+            var result = await resend(CancellationToken.None);
             if (!_lifetime.IsCancellationRequested && result.Delivery.Message != null)
                 _runtimeFeedback.Text = result.Delivery.Message;
         };
