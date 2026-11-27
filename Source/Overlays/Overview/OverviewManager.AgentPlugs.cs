@@ -46,7 +46,8 @@ internal sealed partial class OverviewManager
         return _skillLibrary;
     }
 
-    internal void OpenSkillsPicker(AgentCableKey key, Point anchorScreenPx, System.Drawing.Rectangle workingArea)
+    internal void OpenSkillsPicker(AgentCableKey key, Point anchorScreenPx, System.Drawing.Rectangle workingArea,
+        double? dpiScale = null)
     {
         if (_disposed || _annotationDocument == null || key.Kind != AgentPlugKind.Skills) return;
         var card = ResolveRuntimeCard(key.CardId, _annotationDesktop());
@@ -71,8 +72,9 @@ internal sealed partial class OverviewManager
         _skillsPicker.SetCanvasOwner(CanvasPanelOwner);
         var slot = card.AgentPlugs?.Slots?.FirstOrDefault(s => s.Kind == AgentPlugKind.Skills);
         _skillsPicker.Bind(card.Id, slot);
-        _skillsPicker.PositionNear(anchorScreenPx, workingArea);
+        _skillsPicker.PositionNear(anchorScreenPx, workingArea, dpiScale, dpiScale);
         if (!_skillsPicker.IsVisible) _skillsPicker.Show();
+        _skillsPicker.PositionNear(anchorScreenPx, workingArea, dpiScale, dpiScale);
         _skillsPicker.Activate();
         _layerCoordinator.RaiseAbove(CanvasLayerTier.AgentTerminal);
     }

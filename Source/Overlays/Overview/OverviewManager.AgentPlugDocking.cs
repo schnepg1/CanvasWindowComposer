@@ -294,25 +294,39 @@ internal sealed partial class OverviewManager
     private void AttachDroppedSkill(AgentCableKey tray, string skillPathOrSlug)
     {
         var library = EnsureSkillLibrary();
-        string? skillId = null;
 
         if (HasSkillManifest(skillPathOrSlug))
         {
-            var importer = new SkillLibraryImporter(library.LibraryRoot);
-            var imported = importer.ImportFolder(skillPathOrSlug);
-            if (imported != null)
-            {
-                skillId = imported.Id;
-                _ = library.RefreshAsync(runImport: false);
-            }
-        }
-        else
-        {
-            skillId = library.FindById(skillPathOrSlug)?.Id ?? skillPathOrSlug;
+            _ = AttachDroppedSkillFolderAsync(tray, library, skillPathOrSlug);
+            return;
         }
 
+        string? skillId = library.FindById(skillPathOrSlug)?.Id ?? skillPathOrSlug;
         if (!string.IsNullOrWhiteSpace(skillId))
             _agentCardController.TryAttachSkill(tray, skillId);
+    }
+
+    private async System.Threading.Tasks.Task AttachDroppedSkillFolderAsync(
+        AgentCableKey tray,
+        SkillLibraryService library,
+        string folderPath)
+    {
+        try
+        {
+            SkillManifest? imported = await library.ImportFolderAsync(folderPath).ConfigureAwait(false);
+            if (_disposed || imported == null) return;
+
+            await _agentRuntimeDispatcher.InvokeAsync(() =>
+            {
+                if (_disposed) return;
+                _agentCardController.TryAttachSkill(tray, imported.Id);
+                _visualFrames.Request();
+            });
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            // Keep UI responsive and avoid unobserved task exceptions on failed external folder imports.
+        }
     }
 
     private IReadOnlyDictionary<AgentCableKey, CanvasAnnotation> DockedNotesForFrame()
@@ -358,7 +372,7 @@ internal sealed partial class OverviewManager
 
             var anchorLocal = target.Pointer.View.DipToLocal(new CanvasPoint(skillsLayout.Tray.Left, skillsLayout.Tray.Bottom));
             var anchorScreen = new Point(target.Pass.OriginX + anchorLocal.X, target.Pass.OriginY + anchorLocal.Y);
-            OpenSkillsPicker(zone.Key, anchorScreen, target.Pass.Screen.WorkingArea);
+            OpenSkillsPicker(zone.Key, anchorScreen, target.Pass.Screen.WorkingArea, target.Pass.MonitorDpi / 96.0);
             return true;
         }
 

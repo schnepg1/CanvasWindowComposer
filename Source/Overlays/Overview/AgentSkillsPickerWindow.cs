@@ -12,7 +12,7 @@ using CanvasDesktop.CanvasView;
 
 namespace CanvasDesktop;
 
-internal sealed class AgentSkillsPickerWindow : CanvasPanelWindow
+internal sealed class AgentSkillsPickerWindow : CanvasPanelWindow, IDisposable
 {
     private static readonly Brush SurfaceBg = Freeze(Color.FromRgb(17, 21, 30));
     private static readonly Brush CardBg = Freeze(Color.FromRgb(25, 28, 39));
@@ -38,6 +38,7 @@ internal sealed class AgentSkillsPickerWindow : CanvasPanelWindow
     private bool _ignoreTeam;
     private bool _updatingUi;
     private bool _isImporting;
+    private bool _disposing;
 
     public event Action<Guid, ImmutableArray<string>, bool, bool>? SelectionChanged;
     public event Action? CloseRequested;
@@ -234,15 +235,12 @@ internal sealed class AgentSkillsPickerWindow : CanvasPanelWindow
         RebuildList();
     }
 
-    public void PositionNear(Point screenAnchorPx, System.Drawing.Rectangle workingArea)
+    public void PositionNear(Point screenAnchorPx, System.Drawing.Rectangle workingArea,
+        double? dpiScaleX = null, double? dpiScaleY = null)
     {
-        double dpiX = 1.0;
-        double dpiY = 1.0;
-        if (PresentationSource.FromVisual(this)?.CompositionTarget is { } target)
-        {
-            dpiX = target.TransformToDevice.M11;
-            dpiY = target.TransformToDevice.M22;
-        }
+        var transform = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformToDevice;
+        double dpiX = dpiScaleX is > 0 ? dpiScaleX.Value : transform?.M11 ?? 1.0;
+        double dpiY = dpiScaleY is > 0 ? dpiScaleY.Value : transform?.M22 ?? 1.0;
 
         double workLeft = workingArea.Left / dpiX;
         double workTop = workingArea.Top / dpiY;
@@ -267,32 +265,54 @@ internal sealed class AgentSkillsPickerWindow : CanvasPanelWindow
             CanvasZOrder.PlaceAtCeiling(handle, ShouldClampBelowTaskbar);
     }
 
-    internal async Task<SkillImportResult?> ImportExternalSkillsAsync()
+    internal async Task ImportExternalSkillsAsync()
     {
-        if (_isImporting) return null;
+        if (_isImporting) return;
         _isImporting = true;
         _importButton.IsEnabled = false;
         _statusText.Text = "Importing external skills…";
         try
         {
-            await _library.RefreshAsync(runImport: true).ConfigureAwait(false);
-            await Dispatcher.InvokeAsync(() =>
+            await _library.RefreshAsync(runImport: true);
+            void ApplySuccess()
             {
+                _isImporting = false;
+                _importButton.IsEnabled = true;
                 _statusText.Text = $"Library: {_library.Skills.Count} skills";
                 RebuildList();
-            });
-            return null;
+            }
+            if (Dispatcher.CheckAccess()) ApplySuccess();
+            else await Dispatcher.InvokeAsync(ApplySuccess);
         }
         catch (Exception ex)
         {
-            await Dispatcher.InvokeAsync(() => _statusText.Text = $"Import failed: {ex.Message}");
-            return null;
+            void ApplyError()
+            {
+                _isImporting = false;
+                _importButton.IsEnabled = true;
+                _statusText.Text = $"Import failed: {ex.Message}";
+            }
+            if (Dispatcher.CheckAccess()) ApplyError();
+            else await Dispatcher.InvokeAsync(ApplyError);
         }
-        finally
+    }
+
+    public void Dispose()
+    {
+        _disposing = true;
+        Close();
+    }
+
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        if (!_disposing)
         {
-            _isImporting = false;
-            await Dispatcher.InvokeAsync(() => _importButton.IsEnabled = true);
+            e.Cancel = true;
+            Hide();
+            CloseRequested?.Invoke();
+            return;
         }
+        base.OnClosing(e);
     }
 
     private void OnLibraryChanged()

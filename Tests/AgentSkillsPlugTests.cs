@@ -72,15 +72,50 @@ public sealed class AgentSkillsPlugTests
                     Assert.True(latest.Value.NoProj);
                     Assert.False(latest.Value.NoTeam);
 
-                    // Clamp position inside working area
-                    var work = new System.Drawing.Rectangle(0, 0, 800, 600);
-                    picker.PositionNear(new Point(790, 590), work);
-                    Assert.True(picker.Left + picker.Width <= work.Right);
-                    Assert.True(picker.Top + picker.Height <= work.Bottom);
+                    // Clamp position inside working area (including 150% DPI before Show)
+                    var work = new System.Drawing.Rectangle(0, 0, 1200, 900);
+                    picker.PositionNear(new Point(1180, 880), work, dpiScaleX: 1.5, dpiScaleY: 1.5);
+                    Assert.True(picker.Left + picker.Width <= work.Right / 1.5);
+                    Assert.True(picker.Top + picker.Height <= work.Bottom / 1.5);
                 }
                 finally
                 {
-                    picker.Close();
+                    picker.Dispose();
+                }
+            }
+            finally
+            {
+                temp.Delete(recursive: true);
+            }
+        });
+
+    [Fact]
+    public void CloseWithoutDisposeHidesPickerAndAllowsReopening() =>
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var temp = Directory.CreateTempSubdirectory("canvas-skills-close-");
+            try
+            {
+                string libRoot = Path.Combine(temp.FullName, "library");
+                using var library = new SkillLibraryService(libRoot, new SkillLibraryImporter(libRoot, []), enableWatcher: false);
+                var picker = new AgentSkillsPickerWindow(library);
+                int closeRequests = 0;
+                picker.CloseRequested += () => closeRequests++;
+                try
+                {
+                    picker.Show();
+                    Assert.True(picker.IsVisible);
+
+                    picker.Close(); // Simulates Alt+F4 when not disposing
+                    Assert.False(picker.IsVisible);
+                    Assert.Equal(1, closeRequests);
+
+                    picker.Show(); // Must remain reusable without InvalidOperationException
+                    Assert.True(picker.IsVisible);
+                }
+                finally
+                {
+                    picker.Dispose();
                 }
             }
             finally
@@ -169,9 +204,100 @@ public sealed class AgentSkillsPlugTests
                 Assert.Equal(new AgentCableKey(owner.Id, AgentPlugKind.Skills), Frame(host.Pass).AgentTrayHighlight);
                 host.Up(dropOnTray);
 
+                var deadline = Environment.TickCount64 + 3000;
+                while (Environment.TickCount64 < deadline)
+                {
+                    System.Windows.Forms.Application.DoEvents();
+                    var slot = doc.Items.Single(i => i.Id == owner.Id).AgentPlugs!.Slots!.Value.Single(s => s.Kind == AgentPlugKind.Skills);
+                    if (slot.SelectedSkillIds is { IsDefaultOrEmpty: false } ids && ids.Contains("dropped-folder-skill"))
+                        break;
+                    System.Threading.Thread.Sleep(15);
+                }
+
                 var afterFolderDrop = doc.Items.Single(i => i.Id == owner.Id).AgentPlugs!.Slots!.Value.Single(s => s.Kind == AgentPlugKind.Skills);
                 Assert.Contains("dropped-folder-skill", afterFolderDrop.SelectedSkillIds!.Value);
                 Assert.True(Directory.Exists(Path.Combine(libRoot, "dropped-folder-skill")));
+            }
+            finally
+            {
+                temp.Delete(recursive: true);
+            }
+        });
+
+    [Fact]
+    [Trait("Category", "NativeRendering")]
+    public void DroppingWorkspaceItemFolderIntoSkillsTrayImportsAndAttachesSkill() =>
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var temp = Directory.CreateTempSubdirectory("canvas-skills-ws-drop-");
+            try
+            {
+                string libRoot = Path.Combine(temp.FullName, "library");
+                string extRoot = Path.Combine(temp.FullName, "external");
+                string droppedSkillDir = Path.Combine(extRoot, "ws-folder-skill");
+                WriteSkill(extRoot, "ws-folder-skill", "WS Folder Skill", "Imported from WorkspaceItem folder.");
+
+                using var host = new AgentPlugTrayTestHost();
+                using var library = new SkillLibraryService(libRoot, new SkillLibraryImporter(libRoot, []), enableWatcher: false);
+                host.Overview.SkillLibrary = library;
+
+                using var wsHarness = new WorkspaceHarness();
+                var view = View(host.Overview, host.Pass);
+                CanvasPoint World(double x, double y) => view.LocalToWorld(view.DipToLocal(new CanvasPoint(x, y)));
+                var scale = view.DpiX / view.Zoom;
+                var origin = World(60, 80);
+                var anchor = World(380, 140);
+
+                var owner = AgentPlugStateTests.Card(host.Desktop, origin.X, origin.Y, 240 * scale, 140 * scale) with
+                {
+                    AgentPlugs = new(true, [new(AgentPlugKind.Skills, true, new(anchor.X - origin.X, anchor.Y - origin.Y))])
+                };
+                host.Document.ApplyBatch(0, host.Desktop, [owner]);
+
+                var folderStart = World(60, 340);
+                var folderItem = new WorkspaceItem
+                {
+                    DesktopId = host.Desktop,
+                    IsFolder = true,
+                    Target = droppedSkillDir,
+                    Name = "WS Folder Skill",
+                    Bounds = new WorldRect { X = folderStart.X, Y = folderStart.Y, W = 120 * scale, H = 80 * scale }
+                };
+                wsHarness.Workspace.Document.Items.Add(folderItem);
+                host.Overview.AttachPlaceholderWorkspace(wsHarness.Workspace);
+                Tick(host.Overview);
+
+                var pose = Assert.Single(Frame(host.Pass).AgentCables);
+                var tray = new AgentPlugNodeLayout(AgentCableRenderer.VisibleEnd(pose, view)).Tray;
+                var dropLocal = view.DipToLocal(new CanvasPoint(tray.Left + 30, tray.Top + 14));
+                var dropWorld = view.LocalToWorld(dropLocal);
+                var pointer = new CanvasPointer(0, dropLocal, CanvasPointerButton.Left, CanvasModifiers.None, view);
+                var before = new CanvasSelectionItem(
+                    new(CanvasItemKind.Window, folderItem.Id),
+                    new(folderItem.Bounds.X, folderItem.Bounds.Y, folderItem.Bounds.W, folderItem.Bounds.H),
+                    folderItem.Name);
+                var move = new CanvasSelectionMove(
+                    [before],
+                    dropWorld.X - folderStart.X,
+                    dropWorld.Y - folderStart.Y,
+                    dropWorld,
+                    pointer);
+
+                host.Overview.MoveSelection(move);
+
+                var deadline = Environment.TickCount64 + 3000;
+                while (Environment.TickCount64 < deadline)
+                {
+                    System.Windows.Forms.Application.DoEvents();
+                    var slot = host.Document.Items.Single(i => i.Id == owner.Id).AgentPlugs!.Slots!.Value.Single(s => s.Kind == AgentPlugKind.Skills);
+                    if (slot.SelectedSkillIds is { IsDefaultOrEmpty: false } ids && ids.Contains("ws-folder-skill"))
+                        break;
+                    System.Threading.Thread.Sleep(15);
+                }
+
+                var updatedSlot = host.Document.Items.Single(i => i.Id == owner.Id).AgentPlugs!.Slots!.Value.Single(s => s.Kind == AgentPlugKind.Skills);
+                Assert.Contains("ws-folder-skill", updatedSlot.SelectedSkillIds!.Value);
+                Assert.True(Directory.Exists(Path.Combine(libRoot, "ws-folder-skill")));
             }
             finally
             {
