@@ -104,6 +104,35 @@ public class CanvasAnnotationTests
         Assert.All(doc.Items.Where(a=>targets.Contains(a.Id)),a=>{Assert.Equal(first.Color,a.Color);Assert.Equal(first.Stroke,a.Stroke);});
         Assert.False(doc.Undo(Desktop));
     }
+    [Fact]
+    public void RestylingAnExistingItemDoesNotBecomeTheCreationBorderThickness()
+    {
+        var first=Item(AnnotationKind.Rectangle); var second=Item(AnnotationKind.Rectangle);
+        var doc=new AnnotationDocument([first,second]);
+        var tool=new AnnotationCanvasTool(doc,()=>Desktop); tool.SetMode(AnnotationMode.Select); tool.Select(first.Id);
+
+        // Restyling a selection lands on the elements only, never on the creation defaults.
+        tool.SetStyle("#34D399",8,targets:[first.Id]);
+        Assert.Equal(8,doc.Items.Single(a=>a.Id==first.Id).Stroke);
+        Assert.Equal(3,tool.Stroke);
+        tool.SetStyle("#34D399",12,targets:[first.Id,second.Id]);
+        Assert.All(doc.Items,a=>Assert.Equal(12,a.Stroke));
+        Assert.Equal(3,tool.Stroke);
+
+        // The next created rectangle keeps the default thickness instead of the last edit.
+        tool.SetMode(AnnotationMode.Rectangle);
+        tool.PointerDown(Pointer(100,100)); tool.PointerUp(Pointer(200,180));
+        Assert.Equal(3,doc.Items.Last().Stroke);
+
+        // Only an explicit style choice with nothing selected configures the next creation.
+        tool.SetMode(AnnotationMode.Select); tool.ClearSelection();
+        tool.SetStyle("#FBBF24",6);
+        Assert.Equal(6,tool.Stroke);
+        tool.SetMode(AnnotationMode.Rectangle);
+        tool.PointerDown(Pointer(300,100)); tool.PointerUp(Pointer(400,180));
+        Assert.Equal(6,doc.Items.Last().Stroke);
+    }
+
     [Theory]
     [InlineData(AnnotationMode.Arrow,AnnotationKind.Arrow)]
     [InlineData(AnnotationMode.Rectangle,AnnotationKind.Rectangle)]

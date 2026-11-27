@@ -28,10 +28,15 @@ public sealed class AnnotationCanvasTool(AnnotationDocument document, Func<Guid>
     public event Action<CanvasAnnotation>? EditTextRequested;
     public void SetMode(AnnotationMode mode) { Cancel(); Mode=mode; if (mode==AnnotationMode.Navigate) SelectedId=null; }
     public void ClearSelection() { Cancel(); SelectedId=null; }
+    /// <summary>
+    /// Restyling existing elements never becomes the standard for later creations: the border
+    /// thickness only changes when nothing is selected and the shelf configures the next one.
+    /// </summary>
     public void SetStyle(string color, double stroke, IReadOnlyCollection<Guid>? targets = null)
     {
         if (!AnnotationDocument.ValidColor(color) || !double.IsFinite(stroke) || stroke < AnnotationDocument.MinimumStroke || stroke > AnnotationDocument.MaximumStroke) throw new ArgumentException("Invalid style.");
-        Cancel(); Color=color; Stroke=stroke;
+        Cancel(); Color=color;
+        if (ResolveTargets(targets).Length == 0) Stroke=stroke;
         ApplyToTargets(targets, item => item with { Color=color,Stroke=stroke });
     }
     public void SetFontSize(double fontSize, IReadOnlyCollection<Guid>? targets = null)
@@ -62,15 +67,14 @@ public sealed class AnnotationCanvasTool(AnnotationDocument document, Func<Guid>
             return item.Kind == AnnotationKind.Arrow ? updated : FitText(updated);
         });
     }
-    /// <summary>
-    /// Style edits always refresh the creation defaults; they also land on the focused element or,
-    /// for a same-kind multi-selection, on every member as a single undoable step.
-    /// </summary>
+    /// <summary>The focused element, or the explicitly requested same-kind group.</summary>
+    private CanvasAnnotation[] ResolveTargets(IReadOnlyCollection<Guid>? targets) => targets is { Count: > 0 }
+        ? document.Items.Where(a => targets.Contains(a.Id) && a.DesktopId == desktop() && a.AgentTaskId.Length == 0).ToArray()
+        : Selected is {} selected ? [selected] : [];
+    /// <summary>Applies a style edit to the focused element or every group member as one undoable step.</summary>
     private void ApplyToTargets(IReadOnlyCollection<Guid>? targets, Func<CanvasAnnotation, CanvasAnnotation> edit)
     {
-        var items = targets is { Count: > 0 }
-            ? document.Items.Where(a => targets.Contains(a.Id) && a.DesktopId == desktop() && a.AgentTaskId.Length == 0).ToArray()
-            : Selected is {} selected ? [selected] : [];
+        var items = ResolveTargets(targets);
         if (items.Length == 0) return;
         document.ApplyBatch(document.Revision, desktop(), items.Select(edit).ToArray());
     }

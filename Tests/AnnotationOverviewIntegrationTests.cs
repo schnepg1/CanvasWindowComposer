@@ -1,5 +1,6 @@
 using CanvasDesktop;
 using CanvasDesktop.CanvasView;
+using System.Drawing;
 using System.Windows.Forms;
 
 namespace CanvasDesktop.Tests;
@@ -218,7 +219,7 @@ public class AnnotationOverviewIntegrationTests
 
     [Fact]
     [Trait("Category", "NativeRendering")]
-    public void CopyCutPasteShortcuts_DuplicateAndMoveAnnotationsWithCascadingOffset()
+    public void CopyCutPasteShortcuts_AnchorPastedAnnotationsAtTheMouseTip()
         => WorkspaceViewTests.OnSta(() =>
         {
             var folder = Path.Combine(Path.GetTempPath(), "canvas-copypaste-" + Guid.NewGuid().ToString("N"));
@@ -244,19 +245,24 @@ public class AnnotationOverviewIntegrationTests
                 pass.OnKey!(pass, new KeyEventArgs(Keys.Control | Keys.C));
                 Application.DoEvents();
 
-                // Ctrl+V (first paste: +32, +32)
-                pass.OnKey!(pass, new KeyEventArgs(Keys.Control | Keys.V));
-                Application.DoEvents();
+                // Pasting puts the copy's top-left corner on the mouse tip.
+                var pointer = new Point(400, 300);
+                var (tipX, tipY) = overview.Camera.WorldFromVirtual(pointer.X, pointer.Y);
+                Assert.True(overview.PasteAnnotations(pointer));
 
                 Assert.Equal(2, overview.Annotations.Items.Count);
                 var pasted1 = overview.Annotations.Items.First(a => a.Id != initial.Id);
-                Assert.Equal(132, pasted1.A.X);
-                Assert.Equal(132, pasted1.A.Y);
+                Assert.Equal(tipX, pasted1.Bounds.X, 6);
+                Assert.Equal(tipY, pasted1.Bounds.Y, 6);
 
-                // Ctrl+V again (second paste: +64, +64 from original)
-                pass.OnKey!(pass, new KeyEventArgs(Keys.Control | Keys.V));
-                Application.DoEvents();
+                // A paste at a new pointer position follows the mouse again instead of cascading.
+                pointer = new Point(600, 500);
+                (tipX, tipY) = overview.Camera.WorldFromVirtual(pointer.X, pointer.Y);
+                Assert.True(overview.PasteAnnotations(pointer));
                 Assert.Equal(3, overview.Annotations.Items.Count);
+                var pasted2 = overview.Annotations.Items.Last(a => a.Id != initial.Id && a.Id != pasted1.Id);
+                Assert.Equal(tipX, pasted2.Bounds.X, 6);
+                Assert.Equal(tipY, pasted2.Bounds.Y, 6);
 
                 // Cut currently selected items
                 pass.OnKey!(pass, new KeyEventArgs(Keys.Control | Keys.X));

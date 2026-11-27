@@ -10,16 +10,12 @@ namespace CanvasDesktop;
 
 internal sealed partial class OverviewManager
 {
-    private int _annotationPasteOffsetCount;
-    private bool _isPasting;
-
     public bool CopySelectedAnnotations()
     {
         if (_annotationDocument == null) return false;
         var selected = GetSelectedAnnotations();
         if (selected.Count == 0) return false;
 
-        _annotationPasteOffsetCount = 0;
         try
         {
             string json = AnnotationClipboard.Serialize(selected);
@@ -61,6 +57,9 @@ internal sealed partial class OverviewManager
     {
         if (_annotationDocument == null) return false;
         var desktop = _annotationDesktop();
+        // Pasted content is anchored at the pointer: the group's top-left corner lands on the mouse tip.
+        var anchor = screenPoint ?? Cursor.Position;
+        var (anchorX, anchorY) = _camera.WorldFromVirtual(anchor.X, anchor.Y);
 
         IDataObject? data = null;
         try
@@ -89,11 +88,9 @@ internal sealed partial class OverviewManager
                     AnnotationClipboard.TryDeserialize(json, out var sourceItems) &&
                     sourceItems.Count > 0)
                 {
-                    int step = (_annotationPasteOffsetCount % 10) + 1;
-                    _annotationPasteOffsetCount++;
-                    double offset = step * AnnotationClipboard.DefaultPasteOffset;
-
-                    var prepared = AnnotationClipboard.PrepareForPaste(sourceItems, desktop, offset, offset);
+                    double left = sourceItems.Min(a => a.Bounds.X);
+                    double top = sourceItems.Min(a => a.Bounds.Y);
+                    var prepared = AnnotationClipboard.PrepareForPaste(sourceItems, desktop, anchorX - left, anchorY - top);
                     if (prepared.Count == 0) return false;
 
                     try
@@ -106,17 +103,9 @@ internal sealed partial class OverviewManager
                         return false;
                     }
 
-                    _isPasting = true;
-                    try
-                    {
-                        Selection.Replace(prepared.Select(p => new CanvasItemId(CanvasItemKind.Annotation, p.Id)));
-                        if (prepared.Count == 1) _annotationTool?.Select(prepared[0].Id);
-                        else _annotationTool?.ClearSelection();
-                    }
-                    finally
-                    {
-                        _isPasting = false;
-                    }
+                    Selection.Replace(prepared.Select(p => new CanvasItemId(CanvasItemKind.Annotation, p.Id)));
+                    if (prepared.Count == 1) _annotationTool?.Select(prepared[0].Id);
+                    else _annotationTool?.ClearSelection();
 
                     _annotationStore?.Save();
                     ReconcileConnectedArrows();
@@ -147,28 +136,11 @@ internal sealed partial class OverviewManager
 
                 if (!string.IsNullOrWhiteSpace(text))
                 {
-                    CanvasPoint targetPoint;
-                    if (screenPoint is { } sp)
-                    {
-                        var (wx, wy) = _camera.WorldFromVirtual(sp.X, sp.Y);
-                        targetPoint = new CanvasPoint(wx, wy);
-                    }
-                    else
-                    {
-                        var (cx, cy) = _camera.WorldFromVirtual(
-                            _screens.PrimaryWorkingArea.X + _screens.PrimaryWorkingArea.Width / 2,
-                            _screens.PrimaryWorkingArea.Y + _screens.PrimaryWorkingArea.Height / 2);
-                        int step = (_annotationPasteOffsetCount % 10);
-                        _annotationPasteOffsetCount++;
-                        double offset = step * AnnotationClipboard.DefaultPasteOffset;
-                        targetPoint = new CanvasPoint(cx + offset, cy + offset);
-                    }
-
                     var tool = _annotationTool;
                     var item = AnnotationClipboard.CreateFromPlainText(
                         text,
                         desktop,
-                        targetPoint,
+                        new CanvasPoint(anchorX, anchorY),
                         color: tool?.Color ?? "#FBBF24",
                         stroke: tool?.Stroke ?? 3,
                         fontSize: tool?.FontSize ?? AnnotationDocument.DefaultFontSize,
@@ -188,16 +160,8 @@ internal sealed partial class OverviewManager
                         return false;
                     }
 
-                    _isPasting = true;
-                    try
-                    {
-                        Selection.Replace([new CanvasItemId(CanvasItemKind.Annotation, item.Id)]);
-                        _annotationTool?.Select(item.Id);
-                    }
-                    finally
-                    {
-                        _isPasting = false;
-                    }
+                    Selection.Replace([new CanvasItemId(CanvasItemKind.Annotation, item.Id)]);
+                    _annotationTool?.Select(item.Id);
 
                     _annotationStore?.Save();
                     RefreshToolPreview();
