@@ -220,7 +220,17 @@ internal sealed partial class OverviewManager
                             }
                         }),
                         onToggleExpandCollapse: () => pass.BeginInvoke(() => { if (!_disposed) ToggleAgentCardSize(note.Id); }),
-                        onInspect: () => pass.BeginInvoke(() => ShowMissionAgent(card)));
+                        onInspect: () => pass.BeginInvoke(() => ShowMissionAgent(card)),
+                        onSaveAsTemplate: () => pass.BeginInvoke(() => { if (!_disposed) PromptSaveAsTemplate(card); }),
+                        templates: AgentTemplates.Templates,
+                        onCreateFromTemplate: template => pass.BeginInvoke(() =>
+                        {
+                            if (!_disposed)
+                            {
+                                string? taskId = string.IsNullOrWhiteSpace(note.AgentTaskId) ? null : note.AgentTaskId;
+                                CreateAgentCardFromTemplate(template, new CanvasDesktop.CanvasView.CanvasPoint(note.Bounds.Right + 24, note.Bounds.Y), taskId);
+                            }
+                        }));
                 }
                 else
                 {

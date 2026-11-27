@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Windows.Forms;
@@ -22,7 +23,10 @@ internal static class AgentCardContextMenuBuilder
         Action onPutInBackpack,
         Action onDeleteAgentCard,
         Action? onToggleExpandCollapse = null,
-        Action? onInspect = null)
+        Action? onInspect = null,
+        Action? onSaveAsTemplate = null,
+        IReadOnlyList<AgentTemplate>? templates = null,
+        Action<AgentTemplate>? onCreateFromTemplate = null)
     {
         var menu = new ContextMenuStrip();
         var activeProfile = HerdrSessions.FindAgent(note.AgentRole);
@@ -91,6 +95,38 @@ internal static class AgentCardContextMenuBuilder
 
         // Separator
         menu.Items.Add(new ToolStripSeparator());
+
+        if (onSaveAsTemplate != null)
+        {
+            var saveTemplate = new ToolStripMenuItem("Save as Agent Template…");
+            saveTemplate.Click += (_, _) => onSaveAsTemplate();
+            menu.Items.Add(saveTemplate);
+        }
+
+        if (onCreateFromTemplate != null)
+        {
+            var newFromTemplate = new ToolStripMenuItem("New Card from Template");
+            if (templates is { Count: > 0 })
+            {
+                foreach (var template in templates)
+                {
+                    var captured = template;
+                    var templateItem = new ToolStripMenuItem(template.Name);
+                    templateItem.Click += (_, _) => onCreateFromTemplate(captured);
+                    newFromTemplate.DropDownItems.Add(templateItem);
+                }
+            }
+            else
+            {
+                newFromTemplate.DropDownItems.Add(new ToolStripMenuItem("(No saved templates)") { Enabled = false });
+            }
+            menu.Items.Add(newFromTemplate);
+        }
+
+        if (onSaveAsTemplate != null || onCreateFromTemplate != null)
+        {
+            menu.Items.Add(new ToolStripSeparator());
+        }
 
         // Put in backpack
         var putInBackpack = new ToolStripMenuItem("Put in backpack");
