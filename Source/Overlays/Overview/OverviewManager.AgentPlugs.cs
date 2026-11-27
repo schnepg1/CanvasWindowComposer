@@ -46,6 +46,14 @@ internal sealed partial class OverviewManager
         return _skillLibrary;
     }
 
+    internal ResolvedCardSkills? ResolveCardSkills(CanvasAnnotation card)
+    {
+        if (_disposed) return null;
+        var zones = _placeholderWorkspace?.Document.Zones;
+        if (zones == null) return null;
+        return SkillInheritanceResolver.Resolve(card, zones, EnsureSkillLibrary());
+    }
+
     internal void OpenSkillsPicker(AgentCableKey key, Point anchorScreenPx, System.Drawing.Rectangle workingArea,
         double? dpiScale = null)
     {

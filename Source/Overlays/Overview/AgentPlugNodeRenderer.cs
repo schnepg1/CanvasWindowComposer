@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Windows;
 using System.Windows.Media;
@@ -13,6 +14,9 @@ internal static class AgentPlugNodeRenderer
     private static readonly Brush Fill = Freeze(new SolidColorBrush(Color.FromRgb(25, 28, 39)));
     private static readonly Brush Text = Freeze(new SolidColorBrush(Color.FromRgb(225, 231, 243)));
     private static readonly Brush Disabled = Freeze(new SolidColorBrush(Color.FromRgb(147, 152, 167)));
+    private static readonly Brush OptOutBg = Freeze(new SolidColorBrush(Color.FromRgb(54, 41, 20)));
+    private static readonly Brush OptOutText = Freeze(new SolidColorBrush(Color.FromRgb(251, 191, 36)));
+    private static readonly Pen OptOutBorder = Freeze(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(245, 158, 11))), 1));
     private static readonly Pen Outline = Freeze(new Pen(Disabled, 1));
     private static readonly Pen Dashed = Freeze(new Pen(Disabled, 1) { DashStyle = DashStyles.Dash });
     private static readonly Pen[] Accents = AgentCardLayout.PlugSockets
@@ -34,7 +38,7 @@ internal static class AgentPlugNodeRenderer
     public static void Draw(DrawingContext dc, OverviewAnnotationContext context, AgentPlugKind kind, Point anchor,
         double opacity, CanvasAnnotation? note = null, bool editing = false, bool highlight = false,
         AgentContextHeader? contextHover = null, KnowledgeBrainDescription? brain = null, double scale = 1,
-        AgentPlugSlotState? skillsSlot = null)
+        AgentPlugSlotState? skillsSlot = null, ResolvedCardSkills? resolvedSkills = null)
     {
         if (opacity <= 0 || scale <= 0) return;
         var accent = Accents[(int)kind];
@@ -72,7 +76,10 @@ internal static class AgentPlugNodeRenderer
         }
         else if (kind == AgentPlugKind.Skills)
         {
-            DrawSkillsTray(dc, context, accent, tile, skillsSlot, highlight);
+            bool ignoreProject = resolvedSkills?.IgnoreProjectSkills == true || skillsSlot?.IgnoreProjectSkills == true;
+            bool ignoreTeam = resolvedSkills?.IgnoreTeamSkills == true || skillsSlot?.IgnoreTeamSkills == true;
+            DrawOptOutBadges(dc, context, ignoreProject, ignoreTeam);
+            DrawSkillsTray(dc, context, accent, tile, skillsSlot, resolvedSkills, highlight);
         }
         else
         {
@@ -86,9 +93,11 @@ internal static class AgentPlugNodeRenderer
     }
 
     private static void DrawSkillsTray(DrawingContext dc, OverviewAnnotationContext context,
-        Pen accent, Rect tile, AgentPlugSlotState? skillsSlot, bool highlight)
+        Pen accent, Rect tile, AgentPlugSlotState? skillsSlot, ResolvedCardSkills? resolvedSkills, bool highlight)
     {
-        int count = skillsSlot?.SelectedSkillIds is { IsDefaultOrEmpty: false } ids ? ids.Length : 0;
+        int count = resolvedSkills != null
+            ? resolvedSkills.ActiveSkills.Count
+            : skillsSlot?.SelectedSkillIds is { IsDefaultOrEmpty: false } ids ? ids.Length : 0;
         if (highlight)
         {
             DrawHighlight(dc, context, accent, tile);
@@ -115,6 +124,30 @@ internal static class AgentPlugNodeRenderer
         label.Trimming = TextTrimming.CharacterEllipsis;
         dc.DrawText(label, new Point(count > 0 ? 24 : 22, 48));
         DrawIcon(dc, Chevron, count > 0 ? accent : Outline, 199, 55);
+    }
+
+    internal static void DrawOptOutBadges(DrawingContext dc, OverviewAnnotationContext context,
+        bool ignoreProject, bool ignoreTeam, double rightX = 214, double topY = 12, double height = 18)
+    {
+        if (!ignoreProject && !ignoreTeam) return;
+
+        double cursorX = rightX;
+        if (ignoreTeam)
+            cursorX = DrawPill(dc, context, "No Team", cursorX, topY, height) - 4;
+        if (ignoreProject)
+            DrawPill(dc, context, "No Proj", cursorX, topY, height);
+    }
+
+    private static double DrawPill(DrawingContext dc, OverviewAnnotationContext context,
+        string label, double rightX, double topY, double height)
+    {
+        var text = context.Text(label, 9.5, OptOutText);
+        double pillWidth = Math.Ceiling(text.Width) + 10;
+        double leftX = rightX - pillWidth;
+        var rect = new Rect(leftX, topY, pillWidth, height);
+        dc.DrawRoundedRectangle(OptOutBg, OptOutBorder, rect, 4, 4);
+        dc.DrawText(text, new Point(leftX + 5, topY + (height - text.Height) / 2));
+        return leftX;
     }
 
     private static void DrawInsertedCard(DrawingContext dc, OverviewAnnotationContext context,

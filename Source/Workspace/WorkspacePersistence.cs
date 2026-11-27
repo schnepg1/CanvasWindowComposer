@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text.Json;
 using System.Linq;
 
@@ -81,6 +82,8 @@ internal sealed class WorkspacePersistence
                 IsModularMission = z.IsModularMission,
                 MissionWorkingFolder = z.MissionWorkingFolder,
                 ProjectFolderPath = z.ProjectFolderPath,
+                SkillIds = z.SkillIds is { Count: > 0 } ? new List<string>(z.SkillIds) : null,
+                IgnoreProjectSkills = z.IgnoreProjectSkills,
                 InInventory = z.InInventory,
                 ItemIds = z.IsTemporaryArea ? new() : z.ItemIds.Where(ids.Contains).ToList() }).ToList()
         };

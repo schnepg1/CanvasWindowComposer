@@ -84,6 +84,20 @@ internal sealed class ZoneService : IZoneCommands, IZoneNavigationSource
         return Persist();
     }
 
+    public bool SetSkills(Guid id, IReadOnlyCollection<string>? skillIds, bool ignoreProjectSkills)
+    {
+        var zone = Find(id);
+        if (zone == null || zone.IsTemporaryArea) return false;
+        var normalized = skillIds?
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .Select(s => s.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        zone.SkillIds = normalized is { Count: > 0 } ? normalized : null;
+        zone.IgnoreProjectSkills = zone.IsMission && ignoreProjectSkills;
+        return Persist();
+    }
+
     internal bool TryPlanMove(Guid id, double dx, double dy, out ZoneLayoutPlan? plan)
         => ZoneLayoutPlanner.TryMove(Find(id) is { IsMission: false } zone ? zone : null,
             _document.Items, dx, dy, out plan, Subtree(id));
