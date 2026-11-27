@@ -29,28 +29,40 @@ Evaluate the task against these complexity criteria (no hardcoded keywords):
   - Execute directly within a single isolated worktree following the standard lifecycle (implement -> test -> review -> merge -> clean).
 - **Route B: Multi-Agent Orchestration (`[TRIAGE: MULTI-AGENT]`):**
   - Triggered **if any** answer above is **YES**.
-  - Consult the team catalog in [`.agents/teams/teams.yaml`](.agents/teams/teams.yaml) and workflow transitions in [`.agents/teams/workflow.yaml`](.agents/teams/workflow.yaml).
+  - Follow the **Mission Orchestrator** protocol in Section 2 below.
+  - **Do NOT read `.agents/teams/teams.yaml`, `.agents/teams/workflow.yaml`, or any `.agents/skills/*/SKILL.md` in the orchestrator context** (see Context Hygiene Rule below).
 
 ---
 
 ## 2. Multi-Agent Team Orchestration & Role Catalog
 
-For complex tasks (`[TRIAGE: MULTI-AGENT]`), the work is divided across specialized roles located in [`.agents/skills/`](.agents/skills/):
+For complex tasks (`[TRIAGE: MULTI-AGENT]`), work is divided across specialized roles:
 
-| Role | Skill Directory | Core Mandate |
+| Role | Skill File (For Subagent Only) | Core Mandate |
 | :--- | :--- | :--- |
-| **Architect** | [`.agents/skills/architect-planning`](.agents/skills/architect-planning) | Read-only analysis; drafts `ARCHITECTURE_PLAN.md` with atomic checklists and native test requirements. |
-| **Programmer** | [`.agents/skills/worktree-developer`](.agents/skills/worktree-developer) | Creates isolated worktree, writes code/tests, builds with locked dependencies, runs serialized tests. |
-| **Reviewer** | [`.agents/skills/code-reviewer`](.agents/skills/code-reviewer) | Cold-context review of diff vs. spec; audits WPF dispatcher and Win32 handle safety; gives `APPROVED` or `CHANGES_REQUESTED`. |
-| **Merger** | [`.agents/skills/branch-merger`](.agents/skills/branch-merger) | Verifies reviewer approval, synchronizes target branch, executes merge under named mutex. |
-| **Conflict Resolver** | [`.agents/skills/conflict-resolver`](.agents/skills/conflict-resolver) | Exception-handler role; reconciles 3-way git conflicts, rebuilds, tests, and finalizes commit. |
-| **Branch Cleaner** | [`.agents/skills/worktree-cleaner`](.agents/skills/worktree-cleaner) | Verifies running `CanvasDesktop` or `dotnet` processes are stopped before removing worktree and branch. |
+| **Architect** | `.agents/skills/architect-planning/SKILL.md` | Read-only analysis; drafts `ARCHITECTURE_PLAN.md` with atomic checklists and native test requirements. |
+| **Programmer** | `.agents/skills/worktree-developer/SKILL.md` | Works in isolated worktree, writes code/tests, builds with locked dependencies, runs serialized tests. |
+| **Reviewer** | `.agents/skills/code-reviewer/SKILL.md` | Cold-context review of diff vs. spec; audits WPF dispatcher and Win32 handle safety; renders `APPROVED` or `CHANGES_REQUESTED`. |
+| **Merger** | `.agents/skills/branch-merger/SKILL.md` | Verifies reviewer approval, synchronizes target branch, executes merge and post-merge tests under named mutex. |
+| **Conflict Resolver** | `.agents/skills/conflict-resolver/SKILL.md` | Exception-handler role; reconciles 3-way git conflicts, rebuilds, tests, and finalizes commit. |
+| **Branch Cleaner** | `.agents/skills/worktree-cleaner/SKILL.md` | Verifies running `CanvasDesktop` or `dotnet` processes are stopped before removing worktree and branch. |
 
-### Environment Adaptation:
-- **Sub-Agent Capable Environments (Google Antigravity, OpenCode):**
-  The entry agent acts as **Mission Orchestrator**, using `invoke_subagent` to delegate to each role in sequence with clean, uncluttered contexts.
-- **Single-Agent Environments (Codium / Windsurf, Claude Code, Cursor, Aider):**
-  The agent must enforce the same state machine sequentially:
+**Standard Stage Order:** `Architect -> Programmer <-> Reviewer (until APPROVED) -> Merger (or Conflict Resolver on conflict) -> Branch Cleaner`.
+
+### Environment Adaptation & Context Hygiene
+
+> [!IMPORTANT]
+> **Orchestrator Context Hygiene Rule (Strict — Sub-Agent Environments):**
+> When acting as **Mission Orchestrator** (e.g., Google Antigravity, OpenCode), you are **FORBIDDEN** from reading `.agents/skills/*/SKILL.md`, `.agents/teams/teams.yaml`, or `.agents/teams/workflow.yaml` yourself. Reading role procedures into the orchestrator bloats your context with implementation details that belong exclusively to each specialist subagent.
+>
+> Instead, you **MUST**:
+> 1. Delegate **every** role in the sequence above via `invoke_subagent` (do not execute role steps directly in the orchestrator unless a tool/environment constraint prevents delegation).
+> 2. Include in every subagent's prompt/system prompt:
+>    *"Your first action MUST be to read `<exact SKILL.md path from the table above>` and follow all procedures and invariants defined in it."*
+> 3. Pass only high-level task context, file paths, commit SHAs, and prior stage outputs/verdicts between subagents — never copy skill instructions into the orchestrator prompt.
+
+- **Single-Agent Environments (Windsurf, Claude Code without subagents, Cursor, Aider):**
+  Only when subagent delegation is unavailable may the primary agent read the relevant `.agents/skills/<role>/SKILL.md` on demand as it enters each stage sequentially:
   1. Produce `ARCHITECTURE_PLAN.md` and pause for user review.
   2. Implement and test within an isolated worktree.
   3. Generate a formal self-audit diff review before touching the merge step.
