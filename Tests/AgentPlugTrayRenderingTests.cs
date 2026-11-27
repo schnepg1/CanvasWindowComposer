@@ -57,6 +57,29 @@ public sealed class AgentPlugTrayRenderingTests
             Assert.DoesNotContain(Descendants(brain).OfType<DrawingGroup>(), group => group.ClipGeometry != null);
         });
 
+    [Fact]
+    public void SkillsNodeRendersCountAndHighlightCorrectly() =>
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var context = Context(1);
+            var anchor = new Point(100, 150);
+
+            var emptyArt = Draw(dc => AgentPlugNodeRenderer.Draw(dc, context, AgentPlugKind.Skills, anchor, 1));
+            var emptyText = string.Concat(Descendants(emptyArt).OfType<GlyphRunDrawing>().SelectMany(d => d.GlyphRun.Characters));
+            Assert.Contains("No skills", emptyText);
+
+            var slot = new AgentPlugSlotState(AgentPlugKind.Skills, true, new(0, 0), SelectedSkillIds: ["s1", "s2"]);
+            var activeArt = Draw(dc => AgentPlugNodeRenderer.Draw(dc, context, AgentPlugKind.Skills, anchor, 1, skillsSlot: slot));
+            var activeText = string.Concat(Descendants(activeArt).OfType<GlyphRunDrawing>().SelectMany(d => d.GlyphRun.Characters));
+            Assert.Contains("2 Skills active", activeText);
+            Assert.Contains(Descendants(activeArt).OfType<GeometryDrawing>(), d =>
+                d.Geometry.Bounds.Width == 3 && d.Brush is SolidColorBrush brush
+                && brush.Color == AgentCardLayout.PlugSockets[(int)AgentPlugKind.Skills].Color);
+
+            var highlightedArt = Draw(dc => AgentPlugNodeRenderer.Draw(dc, context, AgentPlugKind.Skills, anchor, 1, highlight: true));
+            Assert.Contains(Descendants(highlightedArt).OfType<GeometryDrawing>(), d => d.Pen?.DashStyle.Dashes.Count == 2);
+        });
+
     private static OverviewAnnotationContext Context(double dpi) =>
         new(OverviewAnnotationSnapshot.Create([], 0, 0, 1, new(-900, -200, 900, 700), null, false),
             new(0, 0, 1, new(-900, -200, 900, 700), dpi, dpi), new(dpi, dpi), new(900 / dpi, 700 / dpi));

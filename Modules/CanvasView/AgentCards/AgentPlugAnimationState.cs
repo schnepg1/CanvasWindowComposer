@@ -1,12 +1,12 @@
 namespace CanvasDesktop.CanvasView;
 
 public readonly record struct AgentPlugAnimationSample(
-    double Gear, double Role, double Context, double KnowledgeBrain, double Rules, bool IsAnimating)
+    double Gear, double Role, double Context, double KnowledgeBrain, double Rules, double Skills, bool IsAnimating)
 {
     public static AgentPlugAnimationSample Settled(bool expanded)
     {
         double target = expanded ? 1 : 0;
-        return new(target, target, target, target, target, false);
+        return new(target, target, target, target, target, target, false);
     }
 
     public double Socket(AgentPlugKind kind) => kind switch
@@ -15,6 +15,7 @@ public readonly record struct AgentPlugAnimationSample(
         AgentPlugKind.Context => Context,
         AgentPlugKind.KnowledgeBrain => KnowledgeBrain,
         AgentPlugKind.Rules => Rules,
+        AgentPlugKind.Skills => Skills,
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };
 }
@@ -28,7 +29,7 @@ public sealed class AgentPlugAnimationState(bool expanded = false)
 
     private bool _expanded = expanded;
     private Segment _gear;
-    private readonly Segment[] _sockets = new Segment[Clockwise.Length];
+    private readonly Segment[] _sockets = new Segment[Enum.GetValues<AgentPlugKind>().Length];
     private long? _end;
 
     public bool IsAnimating(long now) => _end is { } end && now < end;
@@ -65,6 +66,12 @@ public sealed class AgentPlugAnimationState(bool expanded = false)
             _end = start + SegmentDuration;
             start += SocketStagger;
         }
+
+        double skillsFrom = current.Socket(AgentPlugKind.Skills);
+        long skillsStart = expanded ? now + 162 : now + 32;
+        _sockets[(int)AgentPlugKind.Skills] = new(skillsFrom, skillsStart, expanded && skillsFrom < 1);
+        if (skillsFrom != target)
+            _end = Math.Max(_end ?? 0, skillsStart + SegmentDuration);
     }
 
     public AgentPlugAnimationSample Sample(long now)
@@ -75,7 +82,8 @@ public sealed class AgentPlugAnimationState(bool expanded = false)
             _sockets[(int)AgentPlugKind.Role].Sample(now, target),
             _sockets[(int)AgentPlugKind.Context].Sample(now, target),
             _sockets[(int)AgentPlugKind.KnowledgeBrain].Sample(now, target),
-            _sockets[(int)AgentPlugKind.Rules].Sample(now, target), true);
+            _sockets[(int)AgentPlugKind.Rules].Sample(now, target),
+            _sockets[(int)AgentPlugKind.Skills].Sample(now, target), true);
     }
 
     private readonly record struct Segment(double From, long Start, bool Overshoot)

@@ -71,7 +71,20 @@ internal static class AgentTrayDropClassifier
 
 internal sealed partial class OverviewManager
 {
-    private sealed record TrayDropIntent(OverviewOverlay Pass, AgentTrayDropZone Zone, CanvasAnnotation Source,
+    private sealed record TrayDragPayload(
+        CanvasItemId Key,
+        CanvasRect Bounds,
+        CanvasAnnotation? Note = null,
+        WorkspaceItem? FolderItem = null,
+        string? SkillPathOrSlug = null)
+    {
+        public bool IsSkillSource => FolderItem != null || SkillPathOrSlug != null;
+        public bool AcceptsZone(AgentPlugKind kind) =>
+            (Note != null && AgentPlugDocking.AcceptsText(kind))
+            || (IsSkillSource && AgentPlugDocking.AcceptsSkills(kind));
+    }
+
+    private sealed record TrayDropIntent(OverviewOverlay Pass, AgentTrayDropZone Zone, TrayDragPayload Source,
         CanvasPointer Pointer, Rect MovedNote);
     private sealed record DockedTrayEdit(AgentCableKey Key, CanvasAnnotation Note, OverviewOverlay Pass);
     private TrayDropIntent? _trayDropIntent;
@@ -128,7 +141,9 @@ internal sealed partial class OverviewManager
             bool stable = active.HasValue && pose.Trim == 1 && !_cableRetractions.ContainsKey(pose.Key)
                 && (!_plugTransitions.TryGetValue(pose.Key.CardId, out var transition) || !transition.IsAnimating(now));
             zones.Add(new(pose.Key, Rect.Intersect(layout.Node, viewport),
-                AgentPlugDocking.AcceptsText(pose.Key.Kind) ? Rect.Intersect(layout.Tray, viewport) : Rect.Empty,
+                AgentPlugDocking.AcceptsText(pose.Key.Kind) || AgentPlugDocking.AcceptsSkills(pose.Key.Kind)
+                    ? Rect.Intersect(layout.Tray, viewport)
+                    : Rect.Empty,
                 stable, active?.Slot.DockedTextCardId));
         }
         return zones.ToArray();
@@ -148,21 +163,76 @@ internal sealed partial class OverviewManager
             });
     }
 
-    private static CanvasAnnotation? TrayDragSource(CanvasSelectionMove? move) =>
-        move?.Before is [{ Key.Kind: CanvasItemKind.Annotation, Annotation: { } note }]
-        && AgentPlugDocking.IsEligible(note) ? note : null;
+    private TrayDragPayload? TrayDragSource(CanvasSelectionMove? move)
+    {
+        if (move?.Before is not [var item]) return null;
 
-    private bool ValidTraySource(CanvasAnnotation source) =>
-        _annotationDocument is { } document && source.DesktopId == _annotationDesktop()
-        && !document.IsDocked(source.Id) && document.Items.Contains(source);
+        if (item.Key.Kind == CanvasItemKind.Annotation && item.Annotation is { } note && AgentPlugDocking.IsEligible(note))
+        {
+            string? skillSource = ResolveSkillSourceFromText(note.Text);
+            return new(item.Key, note.Bounds, Note: note, SkillPathOrSlug: skillSource);
+        }
 
-    private static Rect MovedNoteDip(CanvasAnnotation source, CanvasSelectionMove move, CanvasViewTransform view)
+        if (item.Key.Kind == CanvasItemKind.Window && _placeholderWorkspace != null)
+        {
+            var folder = _placeholderWorkspace.Document.Items.FirstOrDefault(w =>
+                w.Id == item.Key.Id && w.DesktopId == _annotationDesktop() && w.IsFolder && !string.IsNullOrWhiteSpace(w.Target));
+            if (folder != null && HasSkillManifest(folder.Target))
+                return new(item.Key, item.Bounds, FolderItem: folder, SkillPathOrSlug: folder.Target);
+        }
+
+        return null;
+    }
+
+    private string? ResolveSkillSourceFromText(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        string trimmed = text.Trim().Split('\n')[0].Trim().Trim('"');
+        if (string.IsNullOrWhiteSpace(trimmed)) return null;
+
+        if (HasSkillManifest(trimmed)) return trimmed;
+        if (string.Equals(System.IO.Path.GetFileName(trimmed), SkillManifestParser.SkillFileName, StringComparison.OrdinalIgnoreCase)
+            && System.IO.File.Exists(trimmed))
+        {
+            return System.IO.Path.GetDirectoryName(trimmed);
+        }
+
+        var library = _skillLibrary;
+        if (library != null && library.FindById(trimmed) is { } found)
+            return found.Id;
+
+        return null;
+    }
+
+    private static bool HasSkillManifest(string? folderPath) =>
+        !string.IsNullOrWhiteSpace(folderPath)
+        && System.IO.Directory.Exists(folderPath)
+        && System.IO.File.Exists(System.IO.Path.Combine(folderPath, SkillManifestParser.SkillFileName));
+
+    private bool ValidTraySource(TrayDragPayload source)
+    {
+        if (source.Note is { } note)
+        {
+            return _annotationDocument is { } document && note.DesktopId == _annotationDesktop()
+                && !document.IsDocked(note.Id) && document.Items.Contains(note);
+        }
+
+        if (source.FolderItem is { } folder)
+        {
+            return _placeholderWorkspace != null
+                && _placeholderWorkspace.Document.Items.Any(w => w.Id == folder.Id && w.DesktopId == _annotationDesktop());
+        }
+
+        return false;
+    }
+
+    private static Rect MovedNoteDip(TrayDragPayload source, CanvasSelectionMove move, CanvasViewTransform view)
     {
         var bounds = view.WorldToDip(source.Bounds with { X = source.Bounds.X + move.Dx, Y = source.Bounds.Y + move.Dy });
         return new(bounds.X, bounds.Y, bounds.Width, bounds.Height);
     }
 
-    private bool RetainsInvalidTrayIntent(OverviewOverlay pass, Point pointer, CanvasAnnotation source,
+    private bool RetainsInvalidTrayIntent(OverviewOverlay pass, Point pointer, TrayDragPayload source,
         IReadOnlyList<AgentTrayDropZone> zones) =>
         _trayDropIntent is { } last && last.Pass == pass && last.Source == source
         && last.Zone.IsWithinActivation(pointer) && (!ValidTraySource(source) || !zones.Contains(last.Zone)
@@ -190,7 +260,7 @@ internal sealed partial class OverviewManager
         if (!ValidTraySource(source)) return;
         var movedNote = MovedNoteDip(source, move, target.Pointer.View);
         var drop = PickTray(target.Pass, target.Pointer, movedNote, zones);
-        if (drop.Zone is not { Active: true, NoteId: null } zone) return;
+        if (drop.Zone is not { Active: true, NoteId: null } zone || !source.AcceptsZone(zone.Key.Kind)) return;
         _trayDropIntent = new(target.Pass, zone, source, target.Pointer, movedNote);
         _trayHighlight = zone.Key;
     }
@@ -204,9 +274,59 @@ internal sealed partial class OverviewManager
         if (RetainsInvalidTrayIntent(target.Pass, TrayPointerDip(target.Pointer), source, zones))
             return new(AgentTrayDropKind.Blocked);
         var drop = PickTray(target.Pass, target.Pointer, MovedNoteDip(source, move, target.Pointer.View), zones);
-        if (drop.Zone is { Active: true, NoteId: null } zone && ValidTraySource(source))
-            _agentCardController.TryDockTextCard(zone.Key, source);
+        if (drop.Zone is { Active: true, NoteId: null } zone && ValidTraySource(source) && source.AcceptsZone(zone.Key.Kind))
+        {
+            if (zone.Key.Kind == AgentPlugKind.Skills && source.SkillPathOrSlug is { } skillSource)
+            {
+                AttachDroppedSkill(zone.Key, skillSource);
+                return drop;
+            }
+            if (source.Note is { } note && AgentPlugDocking.AcceptsText(zone.Key.Kind))
+                _agentCardController.TryDockTextCard(zone.Key, note);
+        }
+        else if (drop.Zone is { } mismatch && !source.AcceptsZone(mismatch.Key.Kind))
+        {
+            return default;
+        }
         return drop;
+    }
+
+    private void AttachDroppedSkill(AgentCableKey tray, string skillPathOrSlug)
+    {
+        var library = EnsureSkillLibrary();
+
+        if (HasSkillManifest(skillPathOrSlug))
+        {
+            _ = AttachDroppedSkillFolderAsync(tray, library, skillPathOrSlug);
+            return;
+        }
+
+        string? skillId = library.FindById(skillPathOrSlug)?.Id ?? skillPathOrSlug;
+        if (!string.IsNullOrWhiteSpace(skillId))
+            _agentCardController.TryAttachSkill(tray, skillId);
+    }
+
+    private async System.Threading.Tasks.Task AttachDroppedSkillFolderAsync(
+        AgentCableKey tray,
+        SkillLibraryService library,
+        string folderPath)
+    {
+        try
+        {
+            SkillManifest? imported = await library.ImportFolderAsync(folderPath).ConfigureAwait(false);
+            if (_disposed || imported == null) return;
+
+            await _agentRuntimeDispatcher.InvokeAsync(() =>
+            {
+                if (_disposed) return;
+                _agentCardController.TryAttachSkill(tray, imported.Id);
+                _visualFrames.Request();
+            });
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            // Keep UI responsive and avoid unobserved task exceptions on failed external folder imports.
+        }
     }
 
     private IReadOnlyDictionary<AgentCableKey, CanvasAnnotation> DockedNotesForFrame()
@@ -240,7 +360,23 @@ internal sealed partial class OverviewManager
 
         var zones = TrayZones(target.Pass, target.Pointer.View);
         var drop = PickTray(target.Pass, target.Pointer, Rect.Empty, zones);
-        if (drop.Zone is not { Active: true, NoteId: { } id } zone || _annotationDocument == null)
+        if (drop.Zone is not { Active: true } zone || _annotationDocument == null)
+            return false;
+
+        if (zone.Key.Kind == AgentPlugKind.Skills)
+        {
+            var skillsPose = _cablePoses.First(pose => pose.Key == zone.Key);
+            var skillsLayout = AgentPlugNodeLayout.For(AgentCableRenderer.VisibleEnd(skillsPose, target.Pointer.View), target.Pointer.View);
+            if (!skillsLayout.Tray.Contains(TrayPointerDip(target.Pointer)))
+                return false;
+
+            var anchorLocal = target.Pointer.View.DipToLocal(new CanvasPoint(skillsLayout.Tray.Left, skillsLayout.Tray.Bottom));
+            var anchorScreen = new Point(target.Pass.OriginX + anchorLocal.X, target.Pass.OriginY + anchorLocal.Y);
+            OpenSkillsPicker(zone.Key, anchorScreen, target.Pass.Screen.WorkingArea, target.Pass.MonitorDpi / 96.0);
+            return true;
+        }
+
+        if (zone.NoteId is not { } id)
             return false;
         var note = _annotationDocument.Items.First(item => item.Id == id);
         var pose = _cablePoses.First(pose => pose.Key == zone.Key);

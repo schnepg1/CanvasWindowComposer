@@ -19,6 +19,74 @@ internal sealed partial class OverviewManager
     private IReadOnlyList<AgentCablePose> _cablePoses = [];
     private IReadOnlyDictionary<Guid, CanvasRect> _visualAgentCardBounds = new Dictionary<Guid, CanvasRect>();
     private bool _hasAnimatedCables;
+    private SkillLibraryService? _skillLibrary;
+    private AgentSkillsPickerWindow? _skillsPicker;
+
+    internal SkillLibraryService? SkillLibrary
+    {
+        get => _skillLibrary;
+        set => _skillLibrary = value;
+    }
+
+    internal AgentSkillsPickerWindow? SkillsPicker => _skillsPicker;
+
+    internal SkillLibraryService EnsureSkillLibrary()
+    {
+        if (_skillLibrary != null) return _skillLibrary;
+        _skillLibrary = new SkillLibraryService(_appConfig.SkillLibraryPath);
+        _skillLibrary.Changed += () =>
+        {
+            if (_disposed) return;
+            _agentRuntimeDispatcher.BeginInvoke(() =>
+            {
+                if (!_disposed) _visualFrames.Request();
+            });
+        };
+        _ = _skillLibrary.RefreshAsync(runImport: _appConfig.AutoImportExternalSkills);
+        return _skillLibrary;
+    }
+
+    internal void OpenSkillsPicker(AgentCableKey key, Point anchorScreenPx, System.Drawing.Rectangle workingArea,
+        double? dpiScale = null)
+    {
+        if (_disposed || _annotationDocument == null || key.Kind != AgentPlugKind.Skills) return;
+        var card = ResolveRuntimeCard(key.CardId, _annotationDesktop());
+        if (card == null) return;
+
+        var library = EnsureSkillLibrary();
+        if (_skillsPicker == null)
+        {
+            _skillsPicker = new AgentSkillsPickerWindow(library)
+            {
+                ClampBelowTaskbar = () => ShouldClampCanvasPanelsBelowTaskbar
+            };
+            _skillsPicker.SelectionChanged += (cardId, selectedIds, ignoreProject, ignoreTeam) =>
+            {
+                if (_disposed) return;
+                _agentCardController.TryUpdateSkillsSlot(cardId, selectedIds, ignoreProject, ignoreTeam);
+                _visualFrames.Request();
+            };
+            _skillsPicker.CloseRequested += CloseSkillsPicker;
+        }
+
+        _skillsPicker.SetCanvasOwner(CanvasPanelOwner);
+        var slot = card.AgentPlugs?.Slots?.FirstOrDefault(s => s.Kind == AgentPlugKind.Skills);
+        _skillsPicker.Bind(card.Id, slot);
+        _skillsPicker.PositionNear(anchorScreenPx, workingArea, dpiScale, dpiScale);
+        if (!_skillsPicker.IsVisible) _skillsPicker.Show();
+        _skillsPicker.PositionNear(anchorScreenPx, workingArea, dpiScale, dpiScale);
+        _skillsPicker.Activate();
+        _layerCoordinator.RaiseAbove(CanvasLayerTier.AgentTerminal);
+    }
+
+    internal void CloseSkillsPicker()
+    {
+        if (_skillsPicker is { IsVisible: true } picker)
+        {
+            picker.Hide();
+            _visualFrames.Request();
+        }
+    }
 
     private bool ReduceOverviewMotion =>
         _appConfig.ReduceStartupMotion || _appConfig.LowQualityMode || _prefersReducedStartupMotion();
@@ -350,6 +418,7 @@ internal sealed partial class OverviewManager
 
     private void ResetAgentPlugs()
     {
+        CloseSkillsPicker();
         CloseAgentContext();
         CancelAgentPlugDrag();
         ClearTrayDropIntent();

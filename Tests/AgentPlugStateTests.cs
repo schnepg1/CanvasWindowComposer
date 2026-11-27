@@ -133,6 +133,92 @@ public sealed class AgentPlugStateTests
         Assert.False(Assert.Single(document.Items).AgentPlugs!.Expanded);
     }
 
+    [Fact]
+    public void SkillsSlotRoundTripsJsonAndPreservesValueEquality()
+    {
+        var slotA = new AgentPlugSlotState(
+            AgentPlugKind.Skills,
+            Deployed: true,
+            RelativeOffset: new(12, 34),
+            SelectedSkillIds: ["architect-planning", "code-reviewer"],
+            IgnoreProjectSkills: true,
+            IgnoreTeamSkills: false);
+
+        var slotB = new AgentPlugSlotState(
+            AgentPlugKind.Skills,
+            Deployed: true,
+            RelativeOffset: new(12, 34),
+            SelectedSkillIds: ["ARCHITECT-PLANNING", "code-reviewer"],
+            IgnoreProjectSkills: true,
+            IgnoreTeamSkills: false);
+
+        var slotC = slotA with { SelectedSkillIds = ["architect-planning"] };
+
+        Assert.Equal(slotA, slotB);
+        Assert.Equal(slotA.GetHashCode(), slotB.GetHashCode());
+        Assert.NotEqual(slotA, slotC);
+
+        var card = Card(Guid.NewGuid()) with { AgentPlugs = new(true, [slotA]) };
+        string json = JsonSerializer.Serialize(card);
+        var roundTripped = JsonSerializer.Deserialize<CanvasAnnotation>(json)!;
+        Assert.Equal(card.AgentPlugs, roundTripped.AgentPlugs);
+        var restoredSlot = Assert.Single(roundTripped.AgentPlugs!.Slots!.Value);
+        Assert.Equal(AgentPlugKind.Skills, restoredSlot.Kind);
+        Assert.True(restoredSlot.IgnoreProjectSkills);
+        Assert.False(restoredSlot.IgnoreTeamSkills);
+        Assert.Equal(new[] { "architect-planning", "code-reviewer" }, restoredSlot.SelectedSkillIds!.Value);
+    }
+
+    [Fact]
+    public void FiveSocketAnimationFansAllSocketsAndNonOverlappingLayout()
+    {
+        Assert.Equal(5, AgentCardLayout.PlugSockets.Count);
+        var minLayout = new AgentCardLayout(new System.Windows.Rect(0, 0, 160, 140));
+        var brainRect = minLayout.SocketRect(AgentCardLayout.PlugSockets[(int)AgentPlugKind.KnowledgeBrain], 1);
+        var skillsRect = minLayout.SocketRect(AgentCardLayout.PlugSockets[(int)AgentPlugKind.Skills], 1);
+        Assert.False(brainRect.IntersectsWith(skillsRect));
+
+        var anim = new AgentPlugAnimationState(expanded: false);
+        Assert.Equal(0, anim.Sample(0).Socket(AgentPlugKind.Skills));
+
+        anim.Retarget(expanded: true, now: 100, animate: true);
+        Assert.True(anim.IsAnimating(150));
+        var mid = anim.Sample(280);
+        Assert.InRange(mid.Socket(AgentPlugKind.Skills), 0.01, 1.12);
+
+        var settled = anim.Sample(1000);
+        Assert.False(settled.IsAnimating);
+        foreach (AgentPlugKind kind in Enum.GetValues<AgentPlugKind>())
+            Assert.Equal(1, settled.Socket(kind));
+    }
+
+    [Fact]
+    public void SkillsControllerUpdatesAndRejectsTextNoteDocking()
+    {
+        var desktop = Guid.NewGuid();
+        var card = Card(desktop) with
+        {
+            AgentPlugs = new(true, [new(AgentPlugKind.Skills, true, new(40, 60))])
+        };
+        var note = AgentPlugDockingDocumentTests.Note(desktop);
+        var document = new AnnotationDocument([card, note]);
+        var controller = Controller(document, desktop);
+
+        Assert.False(AgentPlugDocking.AcceptsText(AgentPlugKind.Skills));
+        Assert.True(AgentPlugDocking.AcceptsSkills(AgentPlugKind.Skills));
+        Assert.False(controller.TryDockTextCard(new(card.Id, AgentPlugKind.Skills), note));
+
+        Assert.True(controller.TryAttachSkill(new(card.Id, AgentPlugKind.Skills), "skill-a"));
+        Assert.False(controller.TryAttachSkill(new(card.Id, AgentPlugKind.Skills), "SKILL-A"));
+        Assert.True(controller.TryUpdateSkillsSlot(card.Id, ["skill-a", "skill-b"], ignoreProjectSkills: true, ignoreTeamSkills: false));
+
+        var updated = document.Items.Single(i => i.Id == card.Id);
+        var skillsSlot = Assert.Single(updated.AgentPlugs!.Slots!.Value);
+        Assert.Equal(new[] { "skill-a", "skill-b" }, skillsSlot.SelectedSkillIds!.Value);
+        Assert.True(skillsSlot.IgnoreProjectSkills);
+        Assert.False(skillsSlot.IgnoreTeamSkills);
+    }
+
     internal static CanvasAnnotation Card(Guid desktop, double x = 100, double y = 100,
         double width = 280, double height = 140) => new(Guid.NewGuid(), desktop, AnnotationKind.Text,
             new(x, y), new(x + width, y + height), Text: "Codex", AgentTaskId: "task", AgentRole: "codex");

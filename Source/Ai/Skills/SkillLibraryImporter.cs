@@ -48,6 +48,34 @@ internal sealed class SkillLibraryImporter(
     public Task<SkillImportResult> ImportAllAsync(CancellationToken cancellation = default)
         => Task.Run(() => ImportAll(cancellation), cancellation);
 
+    public SkillManifest? ImportFolder(string sourceDir, string cliName = "drop")
+    {
+        if (string.IsNullOrWhiteSpace(sourceDir))
+            return null;
+
+        string normalizedSource = Path.GetFullPath(sourceDir);
+        string skillMdPath = Path.Combine(normalizedSource, SkillManifestParser.SkillFileName);
+        if (!File.Exists(skillMdPath))
+            return null;
+
+        if (!SkillManifestParser.TryParseFile(skillMdPath, out SkillManifest? parsed, out _) || parsed is null)
+            return null;
+
+        Directory.CreateDirectory(_libraryRoot);
+
+        // If the folder is already inside the library root, return its parsed manifest directly.
+        string libraryPrefix = _libraryRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        if (normalizedSource.StartsWith(libraryPrefix, StringComparison.OrdinalIgnoreCase))
+            return parsed;
+
+        ImportSingleSkill(normalizedSource, cliName, parsed.Id);
+        string targetDir = Path.Combine(_libraryRoot, parsed.Id);
+        string targetSkillMd = Path.Combine(targetDir, SkillManifestParser.SkillFileName);
+        return SkillManifestParser.TryParseFile(targetSkillMd, out SkillManifest? imported, out _)
+            ? imported
+            : parsed;
+    }
+
     private SkillImportResult ImportAll(CancellationToken cancellation)
     {
         Directory.CreateDirectory(_libraryRoot);

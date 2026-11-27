@@ -1361,6 +1361,8 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
 
         Attempt(DisposeBackgrounds);
         Attempt(DisposeAnnotations);
+        Attempt(() => { _skillsPicker?.Dispose(); _skillsPicker = null; });
+        Attempt(() => { _skillLibrary?.Dispose(); _skillLibrary = null; });
         Attempt(CloseTerminalOverlays);
 
         Attempt(() => FinishStartupIntro(refresh: false));

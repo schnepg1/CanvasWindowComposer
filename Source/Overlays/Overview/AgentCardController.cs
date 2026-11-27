@@ -214,7 +214,7 @@ internal sealed class AgentCardController(
 
     internal (CanvasAnnotation Owner, AgentPlugSlotState Slot)? ActiveTray(AgentCableKey key)
     {
-        if (!AgentPlugDocking.AcceptsText(key.Kind)) return null;
+        if (!AgentPlugDocking.AcceptsText(key.Kind) && !AgentPlugDocking.AcceptsSkills(key.Kind)) return null;
         var owner = QueryCards().FirstOrDefault(card => card.Id == key.CardId)?.Layout;
         if (owner?.AgentPlugs is not { Expanded: true, Slots: { } slots } || AgentCardLayout.IsCompact(owner.Bounds))
             return null;
@@ -244,6 +244,7 @@ internal sealed class AgentCardController(
 
     public bool TryDockTextCard(AgentCableKey tray, CanvasAnnotation expectedTextCard)
     {
+        if (!AgentPlugDocking.AcceptsText(tray.Kind)) return false;
         if (getDocument() is not { } document || ActiveTray(tray) is not { } target
             || target.Slot.DockedTextCardId != null || !AgentPlugDocking.IsEligible(expectedTextCard)
             || expectedTextCard.DesktopId != target.Owner.DesktopId || document.IsDocked(expectedTextCard.Id)
@@ -255,6 +256,7 @@ internal sealed class AgentCardController(
     public bool TryEjectDockedTextCard(AgentCableKey tray, Guid expectedNoteId, CanvasPoint freeOrigin,
         Func<Guid, CanvasRect?>? resolveAnchor = null)
     {
+        if (!AgentPlugDocking.AcceptsText(tray.Kind)) return false;
         if (getDocument() is not { } document || ActiveTray(tray) is not { } target
             || target.Slot.DockedTextCardId != expectedNoteId
             || document.Items.FirstOrDefault(item => item.Id == expectedNoteId) is not { } note) return false;
@@ -290,6 +292,54 @@ internal sealed class AgentCardController(
         {
             Slots = plugs.Slots!.Value.Replace(slot, slot with { DockedTextCardId = noteId })
         }};
+    }
+
+    public bool TryUpdateSkillsSlot(Guid cardId, ImmutableArray<string> selectedSkillIds,
+        bool ignoreProjectSkills, bool ignoreTeamSkills)
+    {
+        if (getDocument() is not { } document || FindCard(document, cardId) is not { } card) return false;
+
+        ImmutableArray<string>? normalized = selectedSkillIds.IsDefaultOrEmpty
+            ? null
+            : selectedSkillIds
+                .Where(id => !string.IsNullOrWhiteSpace(id))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToImmutableArray();
+        if (normalized is { IsDefaultOrEmpty: true }) normalized = null;
+
+        var plugs = card.AgentPlugs ?? new();
+        var slots = plugs.Slots ?? [];
+        var existing = slots.FirstOrDefault(slot => slot.Kind == AgentPlugKind.Skills);
+        var updated = (existing ?? new(AgentPlugKind.Skills, false, default)) with
+        {
+            SelectedSkillIds = normalized,
+            IgnoreProjectSkills = ignoreProjectSkills,
+            IgnoreTeamSkills = ignoreTeamSkills
+        };
+
+        if (Equals(existing, updated)) return false;
+        slots = existing != null ? slots.Replace(existing, updated) : slots.Add(updated);
+        return document.Update(card with { AgentPlugs = plugs with { Slots = slots } });
+    }
+
+    public bool TryAttachSkill(AgentCableKey tray, string skillId)
+    {
+        if (!AgentPlugDocking.AcceptsSkills(tray.Kind) || string.IsNullOrWhiteSpace(skillId)
+            || getDocument() is not { } document || ActiveTray(tray) is not { } target)
+            return false;
+
+        var current = target.Slot.SelectedSkillIds is { IsDefaultOrEmpty: false } ids
+            ? ids.ToList()
+            : [];
+        if (current.Contains(skillId, StringComparer.OrdinalIgnoreCase))
+            return false;
+
+        current.Add(skillId);
+        return TryUpdateSkillsSlot(
+            target.Owner.Id,
+            [.. current],
+            target.Slot.IgnoreProjectSkills,
+            target.Slot.IgnoreTeamSkills);
     }
 
     public bool ExpandAgentCard(Guid cardId)
