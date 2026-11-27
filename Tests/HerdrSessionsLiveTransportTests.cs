@@ -142,6 +142,41 @@ public partial class HerdrSessionsTests
         Assert.DoesNotContain("terminal.run", Encoding.UTF8.GetString(input.ToArray()));
     }
 
+    [Fact]
+    public async Task StartAgentForwardsEnvInTerminalRunAndOmitsWhenNullOrEmpty()
+    {
+        var card = Guid.NewGuid();
+        using var peerWithEnv = new ScriptedPeer(Hello(1), Listed(2), Reply(3, Owned(card)));
+        var sessionsWithEnv = new HerdrSessions(peerWithEnv.Connect, _ => @"C:\codex.exe");
+        var env = new System.Collections.Generic.Dictionary<string, string>
+        {
+            ["CODEX_HOME"] = @"C:\Temp\session\.codex"
+        };
+
+        await sessionsWithEnv.StartAgent(HerdrSessions.DefaultAgent, Path.GetTempPath(), card, default, null, env);
+
+        var runParamsWithEnv = peerWithEnv.Requests.Single(r => Method(r) == "terminal.run").GetProperty("params");
+        Assert.True(runParamsWithEnv.TryGetProperty("env", out var serializedEnv));
+        Assert.Equal(@"C:\Temp\session\.codex", serializedEnv.GetProperty("CODEX_HOME").GetString());
+
+        using var peerWithoutEnv = new ScriptedPeer(Hello(1), Listed(2), Reply(3, Owned(card)));
+        var sessionsWithoutEnv = new HerdrSessions(peerWithoutEnv.Connect, _ => @"C:\codex.exe");
+
+        await sessionsWithoutEnv.StartAgent(HerdrSessions.DefaultAgent, Path.GetTempPath(), card, default, null, null);
+
+        var runParamsWithoutEnv = peerWithoutEnv.Requests.Single(r => Method(r) == "terminal.run").GetProperty("params");
+        Assert.False(runParamsWithoutEnv.TryGetProperty("env", out _));
+
+        using var peerEmptyEnv = new ScriptedPeer(Hello(1), Listed(2), Reply(3, Owned(card)));
+        var sessionsEmptyEnv = new HerdrSessions(peerEmptyEnv.Connect, _ => @"C:\codex.exe");
+
+        await sessionsEmptyEnv.StartAgent(HerdrSessions.DefaultAgent, Path.GetTempPath(), card, default, null,
+            new System.Collections.Generic.Dictionary<string, string>());
+
+        var runParamsEmptyEnv = peerEmptyEnv.Requests.Single(r => Method(r) == "terminal.run").GetProperty("params");
+        Assert.False(runParamsEmptyEnv.TryGetProperty("env", out _));
+    }
+
     private static AgentSessionKey Key(Guid card) => new(card, "core", "t7", 7);
     private static string Method(JsonElement request) => request.GetProperty("method").GetString()!;
     private static string Reply(int id, object result) => JsonSerializer.Serialize(new { id, result });

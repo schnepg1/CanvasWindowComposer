@@ -29,8 +29,19 @@ internal interface IAgentSessionManager
     AgentProfile DefaultAgent { get; }
     AgentProfile FindAgent(string? id);
 
-    Task<HerdrSessions.Terminal> StartAgent(AgentProfile agent, string folder, Guid card, CancellationToken cancellation, string? prompt = null);
-    Task<HerdrSessions.Terminal> StartCodex(string folder, Guid card, CancellationToken cancellation, string? prompt = null);
+    Task<HerdrSessions.Terminal> StartAgent(
+        AgentProfile agent,
+        string folder,
+        Guid card,
+        CancellationToken cancellation,
+        string? prompt = null,
+        IReadOnlyDictionary<string, string>? env = null);
+    Task<HerdrSessions.Terminal> StartCodex(
+        string folder,
+        Guid card,
+        CancellationToken cancellation,
+        string? prompt = null,
+        IReadOnlyDictionary<string, string>? env = null);
     Task StopAgent(Guid card, CancellationToken cancellation);
     Task<AgentDeliveryResult> SendToLiveAgent(Guid card, AgentSessionKey expected, string text, CancellationToken cancellation);
     Task<Dictionary<Guid, HerdrSessions.Terminal>> Snapshot(CancellationToken cancellation);

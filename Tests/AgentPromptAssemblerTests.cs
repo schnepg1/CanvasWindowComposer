@@ -71,4 +71,30 @@ public sealed class AgentPromptAssemblerTests
 
     internal static AgentContextSnapshot Snapshot(Guid desktop) => new(1, desktop, DateTimeOffset.UnixEpoch,
         new(1, 2), 120, [new(Guid.NewGuid(), "Frozen `````", new(1, 2, 10, 10))], [], [], []);
+
+    [Fact]
+    public void AssembleTaskIncludesSkillsManifestAndAssembleContextUpdateOmitsIt()
+    {
+        var skill = new SkillManifest(
+            "architect-planning",
+            "Architect Planning",
+            "Design system architecture\r\nand checklists",
+            ["arch"],
+            null,
+            @"C:\skills\architect-planning",
+            SkillOriginKind.Local);
+        var context = new AgentPromptContext(
+            Role: new(Guid.NewGuid(), "Architect"),
+            Skills: [skill]);
+
+        string taskPrompt = AgentPromptAssembler.AssembleTask(context, "Plan Phase 4");
+        Assert.Contains("## [SKILLS]", taskPrompt);
+        Assert.Contains("- Architect Planning (architect-planning): Design system architecture\nand checklists", taskPrompt);
+        Assert.True(taskPrompt.IndexOf("## [SKILLS]", StringComparison.Ordinal)
+            < taskPrompt.IndexOf("## [TASK]", StringComparison.Ordinal));
+
+        string updatePrompt = AgentPromptAssembler.AssembleContextUpdate(context);
+        Assert.DoesNotContain("## [SKILLS]", updatePrompt);
+        Assert.DoesNotContain("architect-planning", updatePrompt);
+    }
 }
