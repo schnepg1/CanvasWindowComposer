@@ -21,7 +21,7 @@ public sealed class AgentPlugAnimationTests
         Assert.Equal(initial.Gear, state.Sample(start).Gear);
         Assert.Equal(.5, state.Sample(start + 90).Gear);
         Assert.Equal(final.Gear, state.Sample(start + 180).Gear);
-        var order = AgentCardLayout.PlugSockets.Select(socket => socket.Kind).ToArray();
+        var order = AgentCardLayout.PlugSockets.Where(s => s.Kind != AgentPlugKind.Skills).Select(socket => socket.Kind).ToArray();
         if (!expanded) Array.Reverse(order);
         for (int i = 0; i < order.Length; i++)
         {
@@ -33,6 +33,8 @@ public sealed class AgentPlugAnimationTests
             for (long t = start; t <= start + 375; t++)
                 Assert.InRange(state.Sample(t).Socket(kind), 0, expanded ? 1.12 : 1);
         }
+        for (long t = start; t <= start + 375; t++)
+            Assert.InRange(state.Sample(t).Socket(AgentPlugKind.Skills), 0, expanded ? 1.12 : 1);
         if (expanded) Assert.True(state.Sample(start + 100).Role > 1);
         Assert.True(state.IsAnimating(start + 374));
         Assert.False(state.IsAnimating(start + 375));

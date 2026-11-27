@@ -144,6 +144,18 @@ internal sealed class SkillLibraryService : IDisposable
             ?? throw new InvalidOperationException($"Created skill '{normalizedSlug}' failed to parse.");
     }
 
+    public async Task<SkillManifest?> ImportFolderAsync(string folderPath, CancellationToken cancellation = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        SkillManifest? imported = await Task.Run(() => _importer.ImportFolder(folderPath), cancellation).ConfigureAwait(false);
+        if (imported is null)
+            return null;
+
+        await RefreshAsync(runImport: false, cancellation).ConfigureAwait(false);
+        return FindById(imported.Id) ?? imported;
+    }
+
     public void Dispose()
     {
         lock (_gate)

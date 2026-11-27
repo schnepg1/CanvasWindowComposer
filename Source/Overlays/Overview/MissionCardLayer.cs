@@ -51,11 +51,14 @@ internal sealed class MissionCardLayer(
         {
             if (!AgentPlugNodeLayout.TryProject(pose, context.View, viewport, out var node)) continue;
             context.Frame.DockedNotes.TryGetValue(pose.Key, out var note);
+            var skillsSlot = pose.Key.Kind == AgentPlugKind.Skills
+                ? items.FirstOrDefault(item => item.Id == pose.Key.CardId)?.Layout.AgentPlugs?.Slots?.FirstOrDefault(s => s.Kind == AgentPlugKind.Skills)
+                : null;
             AgentPlugNodeRenderer.Draw(dc, context, pose.Key.Kind, node.Anchor, pose.Trim, note,
                 note != null && context.Frame.EditingDockedNote == note.Id,
                 context.Frame.AgentTrayHighlight == pose.Key,
                 context.Frame.AgentContextHover is { } hover && hover.Key == pose.Key ? hover.Header : null,
-                runtime?.Cards.GetValueOrDefault(pose.Key.CardId)?.Brain, node.Scale);
+                runtime?.Cards.GetValueOrDefault(pose.Key.CardId)?.Brain, node.Scale, skillsSlot);
         }
 
         (Rect Anchor, string Label)? tooltip = null;
