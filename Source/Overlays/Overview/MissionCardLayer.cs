@@ -29,9 +29,10 @@ internal sealed class MissionCardLayer(
     Func<Guid, HerdrSessions.Terminal?>? getTerminal = null,
     Func<string?, AgentProfile>? findProfile = null,
     Func<MissionAgentCard, long, AgentPlugAnimationSample>? samplePlugs = null,
-    Func<bool>? hasAnimatedPlugs = null) : IOverviewAnnotationLayer
+    Func<bool>? hasAnimatedPlugs = null,
+    Func<MissionAgentCard, ResolvedCardSkills?>? resolveSkills = null) : IOverviewAnnotationLayer
 {
-    private readonly AgentCardChromeRenderer _chrome = new(status, stateOverride, resolveFolder, isLive, getTerminal);
+    private readonly AgentCardChromeRenderer _chrome = new(status, stateOverride, resolveFolder, isLive, getTerminal, resolveSkills);
     private readonly AgentSatellitePillRenderer _satellite = new(status);
 
     public bool HasAnimatedContent => hasAnimatedPlugs?.Invoke() == true;
@@ -51,14 +52,16 @@ internal sealed class MissionCardLayer(
         {
             if (!AgentPlugNodeLayout.TryProject(pose, context.View, viewport, out var node)) continue;
             context.Frame.DockedNotes.TryGetValue(pose.Key, out var note);
-            var skillsSlot = pose.Key.Kind == AgentPlugKind.Skills
-                ? items.FirstOrDefault(item => item.Id == pose.Key.CardId)?.Layout.AgentPlugs?.Slots?.FirstOrDefault(s => s.Kind == AgentPlugKind.Skills)
+            var card = pose.Key.Kind == AgentPlugKind.Skills
+                ? items.FirstOrDefault(item => item.Id == pose.Key.CardId)
                 : null;
+            var skillsSlot = card?.Layout.AgentPlugs?.Slots?.FirstOrDefault(s => s.Kind == AgentPlugKind.Skills);
+            var resolvedSkills = card != null ? resolveSkills?.Invoke(card) : null;
             AgentPlugNodeRenderer.Draw(dc, context, pose.Key.Kind, node.Anchor, pose.Trim, note,
                 note != null && context.Frame.EditingDockedNote == note.Id,
                 context.Frame.AgentTrayHighlight == pose.Key,
                 context.Frame.AgentContextHover is { } hover && hover.Key == pose.Key ? hover.Header : null,
-                runtime?.Cards.GetValueOrDefault(pose.Key.CardId)?.Brain, node.Scale, skillsSlot);
+                runtime?.Cards.GetValueOrDefault(pose.Key.CardId)?.Brain, node.Scale, skillsSlot, resolvedSkills);
         }
 
         (Rect Anchor, string Label)? tooltip = null;
@@ -95,7 +98,13 @@ internal sealed class MissionCardLayer(
             if (hover.IsGear)
             {
                 var label = expanded ? "Hide plugs" : "Show plugs";
-                tooltip = (gearRect, model == null ? label : $"{label}\n{model.PlugSummary}");
+                var summary = model?.PlugSummary;
+                var resolved = resolveSkills?.Invoke(card);
+                var slot = card.Layout.AgentPlugs?.Slots?.FirstOrDefault(s => s.Kind == AgentPlugKind.Skills);
+                string? skillsLine = FormatSkillsPlugSummary(resolved, slot);
+                if (skillsLine != null)
+                    summary = summary == null ? skillsLine : $"{summary}\n{skillsLine}";
+                tooltip = (gearRect, summary == null ? label : $"{label}\n{summary}");
             }
             else if (!sample.IsAnimating && hover.Socket is { } kind && sample.Socket(kind) > 0)
             {
@@ -104,5 +113,22 @@ internal sealed class MissionCardLayer(
             }
         }
         if (tooltip is { } hint) AgentPlugRenderer.DrawTooltip(dc, context, hint.Anchor, hint.Label);
+    }
+
+    internal static string? FormatSkillsPlugSummary(ResolvedCardSkills? resolved, AgentPlugSlotState? slot)
+    {
+        bool ignoreProject = resolved?.IgnoreProjectSkills == true || slot?.IgnoreProjectSkills == true;
+        bool ignoreTeam = resolved?.IgnoreTeamSkills == true || slot?.IgnoreTeamSkills == true;
+        int count = resolved != null
+            ? resolved.ActiveSkills.Count
+            : slot?.SelectedSkillIds is { IsDefaultOrEmpty: false } ids ? ids.Length : 0;
+        if (count == 0 && !ignoreProject && !ignoreTeam)
+            return null;
+
+        var badges = new List<string>(2);
+        if (ignoreProject) badges.Add("No Proj");
+        if (ignoreTeam) badges.Add("No Team");
+        string suffix = badges.Count > 0 ? $" [{string.Join(", ", badges)}]" : "";
+        return $"Skills · {(count == 0 ? "Empty" : $"{count} active")}{suffix}";
     }
 }

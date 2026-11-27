@@ -45,7 +45,9 @@ internal sealed class ZoneHierarchy
                 {
                     ParentId = Parent(zone.Id), Depth = depth, IsTemporaryArea = zone.IsTemporaryArea,
                     AgentTaskId = zone.AgentTaskId, MissionPositionLocked = zone.MissionPositionLocked,
-                    ProjectFolderPath = zone.ProjectFolderPath
+                    ProjectFolderPath = zone.ProjectFolderPath,
+                    SkillIds = zone.SkillIds is { Count: > 0 } ? zone.SkillIds.ToArray() : null,
+                    IgnoreProjectSkills = zone.IgnoreProjectSkills
                 });
             foreach (var child in Children(zone.Id)) Visit(child, depth + 1);
         }

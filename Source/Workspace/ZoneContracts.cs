@@ -12,6 +12,8 @@ internal sealed record ZoneView(Guid Id, string Name, string Color, WorldRect Bo
     public bool IsMission => AgentTaskId.Length != 0;
     public bool MissionPositionLocked { get; init; }
     public string? ProjectFolderPath { get; init; }
+    public IReadOnlyList<string>? SkillIds { get; init; }
+    public bool IgnoreProjectSkills { get; init; }
 }
 internal sealed record ZoneMemberView(Guid Id, string Title, bool Assigned, WorldRect Bounds, string Details = "");
 
@@ -23,4 +25,5 @@ internal interface IZoneCommands
     bool Remove(Guid id);
     IReadOnlyList<ZoneMemberView> Members(Guid id);
     bool SetMembership(Guid id, IReadOnlyCollection<Guid> itemIds);
+    bool SetSkills(Guid id, IReadOnlyCollection<string>? skillIds, bool ignoreProjectSkills);
 }
