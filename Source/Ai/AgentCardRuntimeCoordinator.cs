@@ -28,7 +28,9 @@ internal sealed record AgentRuntimeView(
 }
 
 /// <summary>Owns live identity, delivery references and operation lifetimes on the host thread.</summary>
-internal sealed class AgentCardRuntimeCoordinator(Func<IAgentSessionManager> sessions) : IDisposable
+internal sealed class AgentCardRuntimeCoordinator(
+    Func<IAgentSessionManager> sessions,
+    IsolatedAgentEnvironmentBuilder? environmentBuilder = null) : IDisposable
 {
     private sealed record Observation(AgentSessionKey? Key, AgentPromptContext? Reference, bool Reachable,
         AgentDeliveryResult? Feedback = null);
@@ -140,16 +142,36 @@ internal sealed class AgentCardRuntimeCoordinator(Func<IAgentSessionManager> ses
         });
     }
 
-    private static async Task<AgentRuntimeResult> Start(IAgentSessionManager manager, AgentRuntimeRequest request, CancellationToken token)
+    private async Task<AgentRuntimeResult> Start(IAgentSessionManager manager, AgentRuntimeRequest request, CancellationToken token)
     {
         if (string.IsNullOrWhiteSpace(request.Folder) || !Path.IsPathFullyQualified(request.Folder) || !Directory.Exists(request.Folder))
             return Failure(AgentDeliveryStatus.Rejected, "Choose an existing local working folder.");
+
+        IReadOnlyDictionary<string, string>? env = null;
+        if (environmentBuilder != null)
+        {
+            var isolated = await Task.Run(
+                () => environmentBuilder.Build(request.CardId, request.Profile, request.Context.Skills ?? []),
+                token);
+            env = isolated.EnvironmentVariables;
+        }
+
         string text = AgentPromptAssembler.AssembleTask(request.Context, request.Task);
-        var terminal = await Task.Run(() => manager.StartAgent(request.Profile, request.Folder, request.CardId, token,
-            text.Length == 0 ? null : text), token);
-        var result = terminal.InitialDelivery ?? (terminal.IsLive
-            ? AgentDeliveryResult.Accepted : new(AgentDeliveryStatus.Rejected, "The agent terminal did not start."));
-        return new(result, terminal, Started: terminal.IsLive);
+        try
+        {
+            var terminal = await Task.Run(() => manager.StartAgent(request.Profile, request.Folder, request.CardId, token,
+                text.Length == 0 ? null : text, env), token);
+            var result = terminal.InitialDelivery ?? (terminal.IsLive
+                ? AgentDeliveryResult.Accepted : new(AgentDeliveryStatus.Rejected, "The agent terminal did not start."));
+            if (!terminal.IsLive)
+                environmentBuilder?.Cleanup(request.CardId);
+            return new(result, terminal, Started: terminal.IsLive);
+        }
+        catch
+        {
+            environmentBuilder?.Cleanup(request.CardId);
+            throw;
+        }
     }
 
     private async Task<AgentRuntimeResult> Run(Guid card, AgentPromptContext context, OperationKind kind,
@@ -209,6 +231,7 @@ internal sealed class AgentCardRuntimeCoordinator(Func<IAgentSessionManager> ses
             var token = operation.Cancellation.Token;
             var manager = sessions();
             await Task.Run(() => manager.StopAgent(card, token), token);
+            environmentBuilder?.Cleanup(card);
             if (!Owns(card, operation)) return Failure(AgentDeliveryStatus.Cancelled);
             _observations.Remove(card);
             return new(AgentDeliveryResult.Accepted);
