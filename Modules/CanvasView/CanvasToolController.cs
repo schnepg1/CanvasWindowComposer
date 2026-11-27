@@ -31,11 +31,12 @@ public interface ICanvasTool
 public sealed class CanvasToolController
 {
     private ICanvasTool? _tool;
+    private ICanvasTool? _activeTool;
     private CanvasPointerButton _button;
     public CanvasInteractionKind Kind { get; private set; }
     public int? CapturedSurface { get; private set; }
     public bool Active => Kind != CanvasInteractionKind.None;
-    public bool ToolHasPendingInteraction => _tool?.HasPendingInteraction == true;
+    public bool ToolHasPendingInteraction => (_activeTool ?? _tool)?.HasPendingInteraction == true;
     public bool HasPendingInteraction => Active || ToolHasPendingInteraction;
 
     public void SetTool(ICanvasTool? tool)
@@ -45,10 +46,15 @@ public sealed class CanvasToolController
     }
 
     /// <returns>True when a tool or existing owner consumes the down event.</returns>
-    public bool TryBeginTool(CanvasPointer pointer)
+    public bool TryBeginTool(CanvasPointer pointer) => TryBeginToolCore(pointer, _tool);
+
+    public bool TryBeginTool(CanvasPointer pointer, ICanvasTool candidate) => TryBeginToolCore(pointer, candidate);
+
+    private bool TryBeginToolCore(CanvasPointer pointer, ICanvasTool? candidate)
     {
         if (Active) return true;
-        if (pointer.Button == CanvasPointerButton.None || _tool?.PointerDown(pointer) != true) return false;
+        if (pointer.Button == CanvasPointerButton.None || candidate?.PointerDown(pointer) != true) return false;
+        _activeTool = candidate;
         Begin(CanvasInteractionKind.Tool, pointer);
         return true;
     }
@@ -69,10 +75,12 @@ public sealed class CanvasToolController
 
     public bool OwnsSurface(int surfaceId) => Active && CapturedSurface == surfaceId;
 
+    public bool OwnsTool(ICanvasTool tool) => ReferenceEquals(_activeTool, tool);
+
     public bool MoveTool(CanvasPointer pointer)
     {
         if (Kind != CanvasInteractionKind.Tool) return false;
-        if (OwnsSurface(pointer.SurfaceId)) _tool!.PointerMove(pointer);
+        if (OwnsSurface(pointer.SurfaceId)) _activeTool!.PointerMove(pointer);
         return true;
     }
 
@@ -81,7 +89,7 @@ public sealed class CanvasToolController
         if (Kind != CanvasInteractionKind.Tool) return false;
         if (MatchesRelease(pointer))
         {
-            var tool = _tool!;
+            var tool = _activeTool!;
             ResetOwner();
             tool.PointerUp(pointer);
         }
@@ -97,19 +105,21 @@ public sealed class CanvasToolController
         return kind;
     }
 
-    public CanvasCursor CursorAt(CanvasPointer pointer) => _tool?.CursorAt(pointer) ?? CanvasCursor.Default;
+    public CanvasCursor CursorAt(CanvasPointer pointer) => (_activeTool ?? _tool)?.CursorAt(pointer) ?? CanvasCursor.Default;
 
     public bool Cancel()
     {
         bool pending = HasPendingInteraction;
+        var tool = _activeTool ?? _tool;
         ResetOwner();
-        _tool?.Cancel();
+        tool?.Cancel();
         return pending;
     }
 
     private bool MatchesRelease(CanvasPointer pointer) => OwnsSurface(pointer.SurfaceId) && pointer.Button == _button;
     private void ResetOwner()
     {
+        _activeTool = null;
         Kind = CanvasInteractionKind.None; CapturedSurface = null; _button = CanvasPointerButton.None;
     }
 }

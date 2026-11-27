@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -40,6 +41,7 @@ internal sealed class AnnotationPersistence
                 if(data is null || data.Version!=1 || data.Items is null) throw new InvalidDataException("Unsupported annotation format.");
                 // Version-1 files predate per-note text sizes; missing values deserialize as zero.
                 var items=data.Items.Select(item => item is { FontSize: 0 } ? item with { FontSize=AnnotationDocument.DefaultFontSize } : item).ToArray();
+                AnnotationDocument.RepairVersionOneDockingLinks(items);
                 var document=new AnnotationDocument(items);
                 if(path!=_path)
                 {
@@ -59,8 +61,7 @@ internal sealed class AnnotationPersistence
         var temp=_path+".tmp";
         try
         {
-            var bytes=JsonSerializer.SerializeToUtf8Bytes(new FileDocument { Items=Document.Items.ToArray() },Options);
-            if(bytes.Length>MaximumBytes) throw new InvalidDataException("Annotation file is too large.");
+            var bytes = SerializeWithinSizeLimit(Document.Items);
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_path))!);
             using(var stream=new FileStream(temp,FileMode.Create,FileAccess.Write,FileShare.None)) { stream.Write(bytes); stream.Flush(true); }
             if(File.Exists(_path)) File.Replace(temp,_path,_path+".bak"); else File.Move(temp,_path);
@@ -69,5 +70,12 @@ internal sealed class AnnotationPersistence
         catch(Exception ex) when(ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException)
         { Status="Annotations could not be saved: "+ex.Message; return false; }
         finally { try { if(File.Exists(temp)) File.Delete(temp); } catch(IOException) { } catch(UnauthorizedAccessException) { } }
+    }
+
+    internal static byte[] SerializeWithinSizeLimit(IEnumerable<CanvasAnnotation> items)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new FileDocument { Items = items.ToArray() }, Options);
+        if (bytes.Length > MaximumBytes) throw new InvalidDataException("Annotation file is too large.");
+        return bytes;
     }
 }

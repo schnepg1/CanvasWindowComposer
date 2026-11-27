@@ -163,7 +163,7 @@ internal sealed partial class OverviewManager
         if (_annotationDocument != null && _annotationTool != null)
         {
             var note = _annotationDocument.Items.LastOrDefault(a => a.DesktopId == _annotationDesktop()
-                && !a.InInventory && a.Kind == CanvasDesktop.CanvasView.AnnotationKind.Text
+                && !a.InInventory && !HiddenByPlugDocking(a) && a.Kind == CanvasDesktop.CanvasView.AnnotationKind.Text
                 && CanvasDesktop.CanvasView.AnnotationGeometry.Hit(a, pointer.World, pointer.View));
             if (note != null)
             {
@@ -177,20 +177,7 @@ internal sealed partial class OverviewManager
                     menu = _annotationContextMenu = AgentCardContextMenuBuilder.Build(
                         note,
                         isLive,
-                        agent => pass.BeginInvoke(() =>
-                        {
-                            if (!_disposed)
-                            {
-                                var current = _annotationDocument.Items.FirstOrDefault(i => i.Id == note.Id);
-                                if (current != null)
-                                {
-                                    var updated = current with { AgentRole = agent.Id };
-                                    _annotationDocument.Put(updated);
-                                    _annotationStore?.Save();
-                                    ReconcileVisuals();
-                                }
-                            }
-                        }),
+                        agent => pass.BeginInvoke(() => SetAgentProfile(note.Id, agent.Id)),
                         () => pass.BeginInvoke(() =>
                         {
                             if (!_disposed)
@@ -232,7 +219,8 @@ internal sealed partial class OverviewManager
                                 DeleteAgentCard(note.Id);
                             }
                         }),
-                        onToggleExpandCollapse: () => pass.BeginInvoke(() => { if (!_disposed) ToggleAgentCardSize(note.Id); }));
+                        onToggleExpandCollapse: () => pass.BeginInvoke(() => { if (!_disposed) ToggleAgentCardSize(note.Id); }),
+                        onInspect: () => pass.BeginInvoke(() => ShowMissionAgent(card)));
                 }
                 else
                 {
@@ -413,7 +401,8 @@ internal sealed partial class OverviewManager
             {
                 var zRect = new CanvasRect(zone.Bounds.X, zone.Bounds.Y, zone.Bounds.W, zone.Bounds.H);
                 var notesToDelete = _annotationDocument.Items
-                    .Where(a => a.DesktopId == _zoneDesktop && CanvasSelection.Contains(zRect, CanvasSelection.Center(a.Bounds)))
+                    .Where(a => a.DesktopId == _zoneDesktop && !HiddenByPlugDocking(a)
+                        && CanvasSelection.Contains(zRect, CanvasSelection.Center(a.Bounds)))
                     .Select(a => a.Id)
                     .ToArray();
 

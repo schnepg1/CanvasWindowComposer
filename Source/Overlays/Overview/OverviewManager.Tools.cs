@@ -32,10 +32,11 @@ internal sealed partial class OverviewManager
         RefreshToolPreview();
     }
 
+    // Keep Position in local pixels for input consumers. Card controls convert it to DIPs at hit testing.
     private CanvasPointer Pointer(OverviewOverlay pass, MouseEventArgs e)
     {
         var b = pass.Screen.Bounds;
-        double dpi = pass.DeviceDpi / 96.0;
+        double dpi = pass.MonitorDpi / 96.0;
         var view = new CanvasViewTransform(_camera.X, _camera.Y, _camera.Zoom,
             new(b.X, b.Y, b.Width, b.Height), dpi, dpi);
         var modifiers = _dispatchInteractionKeys ?? Control.ModifierKeys;
@@ -56,6 +57,12 @@ internal sealed partial class OverviewManager
     private IReadOnlyList<WorldRect> ZoneMoveMembers(Guid id)
         => _zones?.MoveMembers(id) ?? Array.Empty<WorldRect>();
 
+    private static IEnumerable<CanvasSelectionItem> SelectionZoneMembers(Guid id, IReadOnlyList<CanvasSelectionItem> all)
+    {
+        var group = CanvasSelection.Expand([new(CanvasItemKind.Project, id)], all);
+        return all.Where(item => group.Contains(item.Key));
+    }
+
     private void OnZoneToolCompleted(ZoneGestureResult result)
     {
         ApplyPointerCapture();
@@ -64,9 +71,7 @@ internal sealed partial class OverviewManager
         {
             if (_annotationDocument != null && _placeholderWorkspace != null)
             {
-                var all = SelectionItems();
-                var group = CanvasSelection.Expand([new(CanvasItemKind.Project, result.ZoneId)], all);
-                MoveSelection(new(all.Where(i => group.Contains(i.Key)).ToArray(), result.Dx, result.Dy));
+                MoveSelection(new(SelectionZoneMembers(result.ZoneId, SelectionItems()).ToArray(), result.Dx, result.Dy));
             }
             else ZoneMoveRequested?.Invoke(result.ZoneId, result.Dx, result.Dy);
         }
@@ -97,10 +102,12 @@ internal sealed partial class OverviewManager
         bool windowDrag = _tools.Kind == CanvasInteractionKind.Window;
         bool windowResize = _tools.Kind == CanvasInteractionKind.WindowResize;
         bool cancelled = CloseWindowPeek();
+        cancelled |= CloseAgentContext();
         cancelled |= EndWindowInteraction();
         cancelled |= CancelWebResourcePlacement();
         cancelled |= CancelAnnotationEdit();
         cancelled |= _tools.Cancel(); // Clear owner before releasing native capture.
+        ClearTrayDropIntent();
         _dragIndex = -1;
         _resizeIndex = -1;
         _resizeEdge = WindowResizeEdge.None;
@@ -118,6 +125,13 @@ internal sealed partial class OverviewManager
 
     public void HandleEscape()
     {
+        if (CloseAgentContext()) return;
+        if (OwnsAgentPlugDrag)
+        {
+            CancelAgentPlugDrag();
+            RefreshToolPreview();
+            return;
+        }
         if (TryOpenDesktopHandoffRecovery()) return;
         if (BackgroundEditorVisible) return;
         if (_disposed || TrySkipStartupIntro() || CurrentMode != OverviewMode.Zooming || PeekWorking) return;

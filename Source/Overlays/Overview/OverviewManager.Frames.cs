@@ -1,5 +1,7 @@
 using System;
+using System.Linq;
 using System.Windows.Forms;
+using System.Windows.Threading;
 
 namespace CanvasDesktop;
 
@@ -7,9 +9,53 @@ internal sealed partial class OverviewManager
 {
     private readonly OverviewFrameScheduler _visualFrames;
     private Timer? _visualFrameTimer;
+    private DispatcherTimer? _annotationAnimationTimer;
     private Action? _scheduledVisualFrame;
     private bool _visualFramePosted;
     private double _visualPanX, _visualPanY;
+
+    private void UpdateAnnotationAnimationTimer()
+    {
+        if (!_passes.Any(pass => pass.Visible && pass.AnnotationSurface?.HasAnimatedFrameContent == true))
+        {
+            _annotationAnimationTimer?.Stop();
+            return;
+        }
+
+        if (_annotationAnimationTimer == null)
+        {
+            _annotationAnimationTimer = new DispatcherTimer(DispatcherPriority.Render)
+            {
+                Interval = TimeSpan.FromMilliseconds(16)
+            };
+            _annotationAnimationTimer.Tick += (_, _) => TickAnnotationAnimation();
+        }
+        _annotationAnimationTimer.Start();
+    }
+
+    private void TickAnnotationAnimation()
+    {
+        if (_disposed || CurrentMode == OverviewMode.Hidden)
+        {
+            _annotationAnimationTimer?.Stop();
+            return;
+        }
+
+        long timestamp = _gestureClock.TickCount64;
+        bool advanceCables = HasAnimatedAgentPlugs();
+        AdvanceAgentPlugTransitions(timestamp);
+        if (advanceCables) UpdateAgentCablePoses(timestamp);
+        if (TrayDragSource(_selectionTool?.MovePreview) != null) UpdateTrayDropPreview();
+        RefreshDockedTrayEditor();
+        var contextHover = advanceCables ? ContextHoverForFrame() : null;
+        var contextCircles = advanceCables ? ContextCirclesForFrame(contextHover) : (System.Collections.Immutable.ImmutableArray<AgentContextCircle>?)null;
+        // Stamp every viewport before the dispatcher can render any of them, including the final frame.
+        foreach (var pass in _passes)
+            if (pass.Visible) pass.AnnotationSurface?.AdvanceAnimationFrame(timestamp, _cablePoses,
+                _trayDropIntent?.Pass == pass ? _trayHighlight : null, contextCircles,
+                _agentContextHover?.Pass == pass ? contextHover : null);
+        UpdateAnnotationAnimationTimer();
+    }
 
     private void ScheduleVisualFrame(Action frame)
     {
@@ -62,7 +108,8 @@ internal sealed partial class OverviewManager
 
     internal void CenterViewOnMinimap(double worldX, double worldY)
     {
-        if (CurrentMode != OverviewMode.Zooming || !double.IsFinite(worldX) || !double.IsFinite(worldY)) return;
+        if (CurrentMode != OverviewMode.Zooming || _agentContextSession != null
+            || !double.IsFinite(worldX) || !double.IsFinite(worldY)) return;
         CancelInertia();
         StopWindowNavigation();
         StopTutorialTravel();

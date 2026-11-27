@@ -100,4 +100,26 @@ public class CanvasToolControllerTests
         Assert.Throws<InvalidOperationException>(() => controller.CompleteTool(Pointer()));
         Assert.False(controller.Active); Assert.Null(controller.CapturedSurface);
     }
+
+    [Fact]
+    public void CandidateOwnsOneGestureAndTheConfiguredRouterRemainsInstalled()
+    {
+        var router = new Tool();
+        var candidate = new Tool();
+        var controller = new CanvasToolController();
+        controller.SetTool(router);
+        Assert.True(controller.TryBeginTool(Pointer(1), candidate));
+        Assert.True(controller.OwnsTool(candidate));
+        Assert.False(controller.OwnsTool(router));
+        controller.MoveTool(Pointer(1));
+        Assert.Equal(1, candidate.Moves);
+        Assert.Equal(0, router.Moves);
+        controller.CompleteTool(Pointer(1));
+        Assert.False(controller.OwnsTool(candidate));
+        Assert.Equal(1, candidate.Commits);
+        Assert.True(controller.TryBeginTool(Pointer()));
+        Assert.True(controller.OwnsTool(router));
+        controller.Cancel();
+        Assert.False(router.HasPendingInteraction);
+    }
 }

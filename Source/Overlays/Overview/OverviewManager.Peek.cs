@@ -28,6 +28,9 @@ internal sealed partial class OverviewManager
     private bool _peekClosing => _peekState == CanvasPeekState.Closing;
 
     private bool HasBlockingModalOrDropdownUi =>
+        _agentContextSession != null || HasOtherBlockingModalOrDropdownUi;
+
+    private bool HasOtherBlockingModalOrDropdownUi =>
         _controlsPopup?.Visible == true
         || _backpack?.Panel.IsOpen == true
         || _temporaryDrawer?.State.IsOpen == true
@@ -35,6 +38,7 @@ internal sealed partial class OverviewManager
         || _windowContextMenu?.Visible == true
         || _interactionMenu?.Visible == true
         || _activeCardMenu?.Visible == true
+        || _annotationContextMenu?.Visible == true
         || _unifiedDock?.Panel.HasOpenDropDown == true
         || _activeTerminalOverlays.Values.Any(o => o.IsVisible && (o.IsActive || o.IsKeyboardFocusWithin));
 

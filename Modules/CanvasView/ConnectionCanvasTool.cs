@@ -113,7 +113,7 @@ public sealed class ConnectionCanvasTool : ICanvasTool
 
     public void PointerUp(CanvasPointer p)
     {
-        if (!_active || _sourceItem == null)
+        if (!_active || _sourceItem == null || IsDocked(_sourceItem))
         {
             Cancel();
             return;
@@ -165,6 +165,25 @@ public sealed class ConnectionCanvasTool : ICanvasTool
         Preview = null;
         HoveredHandle = null;
     }
+
+    public bool PruneDockedHandles()
+    {
+        if (IsDocked(_sourceItem))
+        {
+            Cancel();
+            return true;
+        }
+        if (IsDocked(HoveredHandle?.Item)) HoveredHandle = null;
+        if (IsDocked(_snapTarget?.Item))
+        {
+            _snapTarget = null;
+            UpdatePreview();
+        }
+        return false;
+    }
+
+    private bool IsDocked(CanvasSelectionItem? item) =>
+        item is { Key.Kind: CanvasItemKind.Annotation } && _document.IsDocked(item.Key.Id);
 
     public CanvasCursor CursorAt(CanvasPointer p)
     {

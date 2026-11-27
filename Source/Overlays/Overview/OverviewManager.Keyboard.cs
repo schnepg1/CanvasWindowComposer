@@ -9,6 +9,7 @@ internal sealed partial class OverviewManager
 {
     private void HandleKeyDown(OverviewOverlay pass, KeyEventArgs e)
     {
+        if (RouteAgentContextKey(e, release: false, isEnterRepeat: pass.IsEnterKeyRepeat)) return;
         if (DesktopHandoffPending)
         {
             if (e.KeyCode == Keys.Escape) OpenDesktopHandoffRecovery(pass);
@@ -48,6 +49,8 @@ internal sealed partial class OverviewManager
 
         if (e.KeyCode == Keys.Space && _annotationEditor == null && _composerWindow == null)
         {
+            ClearAgentPlugHover();
+            ClearAgentContextHover();
             foreach (var p in _passes) p.Cursor = Cursors.Hand;
             e.Handled = true;
             e.SuppressKeyPress = true;
@@ -118,6 +121,7 @@ internal sealed partial class OverviewManager
 
     private void HandleKeyUp(OverviewOverlay pass, KeyEventArgs e)
     {
+        if (RouteAgentContextKey(e, release: true)) return;
         if (DesktopHandoffPending) return;
         if (_peekEnterPending && e.KeyCode == Keys.Enter)
         {

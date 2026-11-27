@@ -11,6 +11,7 @@ internal static class MissionControlTheme
     public static SolidColorBrush Brush(string hex)
     {
         var brush = (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!;
+        // Shared palette brushes are used by windows on different WPF dispatchers.
         if (brush.CanFreeze) brush.Freeze();
         return brush;
     }

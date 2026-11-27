@@ -5,7 +5,8 @@ public readonly record struct CanvasItemId(CanvasItemKind Kind, Guid Id);
 public sealed record CanvasSelectionItem(CanvasItemId Key, CanvasRect Bounds, string Title = "",
     IReadOnlyList<CanvasItemId>? Members = null, CanvasAnnotation? Annotation = null, bool Ephemeral = false,
     bool ExplicitMembersOnly = false, bool ExcludeFromSpatialGroups = false);
-public sealed record CanvasSelectionMove(IReadOnlyList<CanvasSelectionItem> Before, double Dx, double Dy, CanvasPoint? DropPoint = null);
+public sealed record CanvasSelectionMove(IReadOnlyList<CanvasSelectionItem> Before, double Dx, double Dy,
+    CanvasPoint? DropPoint = null, CanvasPointer? Pointer = null);
 
 /// <summary>Desktop-scoped identities. Project membership combines explicit links and spatial contents.</summary>
 public sealed class CanvasSelection
@@ -107,6 +108,7 @@ public sealed class CanvasSelectionTool(CanvasSelection selection, Func<IReadOnl
     public CanvasRect? Marquee { get; private set; }
     public CanvasPoint Offset { get; private set; }
     public IReadOnlyList<CanvasSelectionItem> Ghosts => _marquee ? [] : _snapshot ?? [];
+    public CanvasSelectionMove? MovePreview { get; private set; }
     public event Action<CanvasSelectionMove>? MoveRequested;
     public bool PointerDown(CanvasPointer p)
     {
@@ -144,19 +146,23 @@ public sealed class CanvasSelectionTool(CanvasSelection selection, Func<IReadOnl
             Marquee = new(Math.Min(_start.X,p.World.X),Math.Min(_start.Y,p.World.Y),Math.Abs(Offset.X),Math.Abs(Offset.Y));
             selection.Rectangle(Marquee.Value,_snapshot,_baseline);
         }
+        else
+        {
+            MovePreview = _snapshot.Length > 0 && AnnotationGeometry.Distance(default, Offset) * _zoom >= 4
+                ? new(_snapshot, Offset.X, Offset.Y, p.World, p) : null;
+        }
     }
     public void PointerUp(CanvasPointer p)
     {
         PointerMove(p);
         if (_snapshot == null) return;
-        var move = !_marquee && AnnotationGeometry.Distance(new(0,0),Offset)*_zoom >= 4
-            ? new CanvasSelectionMove(_snapshot,Offset.X,Offset.Y, p.World) : null;
-        _snapshot=null; Marquee=null; Offset=default;
-        if (move?.Before.Count > 0) MoveRequested?.Invoke(move);
+        var move = MovePreview;
+        _snapshot=null; Marquee=null; Offset=default; MovePreview = null;
+        if (move != null) MoveRequested?.Invoke(move);
     }
     public void Cancel()
     {
         if (_snapshot != null && _marquee && selection.Desktop == _desktop) selection.Replace(_previous);
-        _snapshot=null; Marquee=null; Offset=default;
+        _snapshot=null; Marquee=null; Offset=default; MovePreview = null;
     }
 }

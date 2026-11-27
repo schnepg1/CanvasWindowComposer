@@ -33,11 +33,12 @@ internal sealed partial class OverviewManager
     private long _annotationEditGeneration;
     private bool _reconcilingArrows;
     private string? _annotationError;
-    public bool CanvasInputSuspended => DesktopHandoffPending || BackgroundEditorVisible || CanvasEditorInputSuspended;
+    public bool CanvasInputSuspended => _agentContextSession != null || DesktopHandoffPending || BackgroundEditorVisible || CanvasEditorInputSuspended;
     public bool OverviewHotkeySuspended => (CanvasEditorInputSuspended && _composerWindow == null) || _backgroundEditor?.IsChoosingImage == true;
     private bool CanvasEditorInputSuspended => _missionControl?.IsActive == true || PeekWorking || PlacingWebResource || _webResourceDialogOpen || _desktopStopSurface != null || _settingsWindow?.IsVisible == true || _composerWindow != null || _annotationEditor != null || _shapeEditor != null || (_annotationTool?.HasPendingInteraction == true) || (_selectionTool?.HasPendingInteraction == true) || (_connectionTool?.HasPendingInteraction == true);
 
     internal AnnotationDocument? Annotations => _annotationDocument;
+    private bool HiddenByPlugDocking(CanvasAnnotation item) => _annotationDocument?.IsHiddenByPlugDocking(item) == true;
     internal AnnotationCanvasTool? AnnotationTool => _annotationTool;
     internal ConnectionCanvasTool? ConnectionTool => _connectionTool;
     internal AnnotationTextEditor? AnnotationEditor => _annotationEditor;
@@ -94,7 +95,8 @@ internal sealed partial class OverviewManager
         AttachAgentSessions();
         _annotationRouter=new OverviewAnnotationToolRouter(_annotationTool,_zoneTool,_selectionTool!, _connectionTool, () => { if (_annotationTool.SelectedId is {} id) Selection.Replace([new(CanvasItemKind.Annotation,id)]); });
         _composerLayer = new(() => CurrentMode == OverviewMode.Zooming && !IsStartupIntroActive);
-        _missionCards = new(MissionCards, MissionReport, MissionRuntimeLabel, ResolveCardFolder, IsAgentSessionLive, GetAgentTerminal);
+        _missionCards = new(MissionCards, MissionReport, MissionRuntimeLabel, ResolveCardFolder, IsAgentSessionLive,
+            GetAgentTerminal, role => HerdrSessions.FindAgent(role), SampleAgentPlugs, HasAnimatedAgentPlugs);
         _drawingLayers=[_annotationLayer, _missionCards, _dissolutionLayer!, _composerLayer, _selectionLayer!, _interactionLayer!];
         foreach(var pass in _passes) pass.SetDrawingLayers(_drawingLayers);
         _tools.SetTool(_annotationRouter);
@@ -102,6 +104,7 @@ internal sealed partial class OverviewManager
         _annotationTool.EditTextRequested+=QueueAnnotationTextEdit;
         if (_annotationDesktopState != null) _annotationDesktopState.AfterStateLoaded += OnAnnotationDesktopChanged;
         else desktops.DesktopChanged += OnAnnotationDesktopChanged;
+        AgentRuntimeDocumentChanged();
         AfterModeChanged += OnTeamTelemetryModeChanged;
         RefreshTeamTelemetry();
     }
@@ -130,6 +133,18 @@ internal sealed partial class OverviewManager
     }
     private void OnAnnotationsChanged()
     {
+        AgentRuntimeDocumentChanged();
+        ValidateAgentPlugDrag();
+        ValidateAgentContext();
+        SyncAgentPlugTargets(ReduceOverviewMotion, _gestureClock.TickCount64, retarget: true);
+        _annotationTool?.PruneDockedSelection();
+        if (_connectionTool?.PruneDockedHandles() == true)
+        {
+            _tools.Cancel();
+            ApplyPointerCapture();
+        }
+        if (_dockedTrayEdit is { } docked && DockedEditorPlacement(docked) == null)
+            CancelAnnotationEdit();
         ObserveTourNotes();
         _annotationStore?.Save();
         if (_annotationDocument!.LastChange==AnnotationChangeKind.Edit) _placeholderWorkspace?.ClearZoneRedoHistory(_annotationDocument.LastChangedDesktop);
@@ -141,6 +156,8 @@ internal sealed partial class OverviewManager
     }
     private void OnAnnotationDesktopChanged()
     {
+        ResetAgentRuntime();
+        ResetAgentPlugs();
         PauseGuidedTutorial();
         CancelCanvasComposer(); CancelInteraction(); Selection.SwitchDesktop(_annotationDesktop()); CloseMissionControl(); _proximityCircle=null; _annotationTool?.ClearSelection(); _annotationTool?.SetMode(AnnotationMode.Select);
         RefreshToolPreview();
@@ -182,7 +199,8 @@ internal sealed partial class OverviewManager
     private void RefreshAnnotationUi()
     {
         if(_annotationTool==null) return;
-        if(_disposed || CurrentMode!=OverviewMode.Zooming || IsStartupIntroActive || _composerWaitingForBrowser || _annotationEditor != null)
+        if(_disposed || CurrentMode!=OverviewMode.Zooming || IsStartupIntroActive || _composerWaitingForBrowser
+            || _annotationEditor != null || _agentContextSession != null)
         {
             HideAnnotationUi();
             return;
@@ -262,7 +280,7 @@ internal sealed partial class OverviewManager
         if (ids.Count > 0 && _annotationDocument != null)
         {
             var focused = _annotationDocument.Items.LastOrDefault(a => ids.Contains(a.Id) && a.DesktopId == _annotationDesktop()
-                && !a.InInventory && a.AgentTaskId.Length == 0);
+                && !a.InInventory && a.AgentTaskId.Length == 0 && !HiddenByPlugDocking(a));
             if (focused != null) return focused;
         }
         return _annotationTool?.Selected;
@@ -279,7 +297,7 @@ internal sealed partial class OverviewManager
         var ids = Selection.Ids.Where(id => id.Kind == CanvasItemKind.Annotation).Select(id => id.Id).ToHashSet();
         if (ids.Count < 2) return [];
         var group = _annotationDocument.Items.Where(a => ids.Contains(a.Id) && a.DesktopId == _annotationDesktop()
-            && !a.InInventory && a.AgentTaskId.Length == 0 && a.Kind == focused.Kind).ToArray();
+            && !a.InInventory && a.AgentTaskId.Length == 0 && a.Kind == focused.Kind && !HiddenByPlugDocking(a)).ToArray();
         return group.Select(a => a.Id).ToArray();
     }
 
@@ -356,7 +374,7 @@ internal sealed partial class OverviewManager
     private bool DeleteAnnotationsWithDissolution(Guid desktop, IReadOnlyCollection<Guid> ids)
     {
         if (_annotationDocument == null) return false;
-        var before = _annotationDocument.Items.Where(i => i.DesktopId == desktop).ToArray();
+        var before = _annotationDocument.Items.Where(i => i.DesktopId == desktop && !HiddenByPlugDocking(i)).ToArray();
         if (!_annotationDocument.DeleteWithConnectors(desktop, ids)) return false;
         var remaining = _annotationDocument.Items.Where(i => i.DesktopId == desktop).Select(i => i.Id).ToHashSet();
         SpawnDissolution(before.Where(i => !remaining.Contains(i.Id)));
@@ -380,7 +398,7 @@ internal sealed partial class OverviewManager
         if (selectedAnnotations.Length > 0 && _annotationDocument != null)
         {
             DeleteAnnotationsWithDissolution(_annotationDesktop(), _annotationDocument.Items
-                .Where(item => item.AgentTaskId.Length == 0 && selectedAnnotations.Contains(item.Id)).Select(item => item.Id).ToArray());
+                .Where(item => item.AgentTaskId.Length == 0 && selectedAnnotations.Contains(item.Id) && !HiddenByPlugDocking(item)).Select(item => item.Id).ToArray());
             Selection.Replace(Selection.Ids.Where(id => id.Kind != CanvasItemKind.Annotation));
         }
         else
@@ -438,17 +456,23 @@ internal sealed partial class OverviewManager
             OpenAnnotationTextEdit(item,screenPoint);
         }));
     }
-    private void OpenAnnotationTextEdit(CanvasAnnotation item,Point? screenPoint)
+    private void OpenAnnotationTextEdit(CanvasAnnotation item, Point? screenPoint, DockedTrayEdit? docked = null, CanvasPoint? dockedClick = null)
     {
+        var placement = docked == null ? null : DockedEditorPlacement(docked, dockedClick);
+        if (docked == null ? HiddenByPlugDocking(item) : placement == null) return;
         CancelAnnotationEdit();
-        if (_annotationDocument!.Items.Any(a => a.Id == item.Id)) Selection.Replace([new(CanvasItemKind.Annotation, item.Id)]);
-        _annotationTool?.SetMode(AnnotationMode.Select);
-        _annotationTool?.Select(item.Id);
+        if (docked == null)
+        {
+            if (_annotationDocument!.Items.Any(a => a.Id == item.Id)) Selection.Replace([new(CanvasItemKind.Annotation, item.Id)]);
+            _annotationTool?.SetMode(AnnotationMode.Select);
+            _annotationTool?.Select(item.Id);
+        }
+        _dockedTrayEdit = docked;
         var point = new Point((int)Math.Round((item.Bounds.X - _camera.X) * _camera.Zoom),
             (int)Math.Round((item.Bounds.Y - _camera.Y) * _camera.Zoom));
         var projected = new System.Windows.Rect(point.X,point.Y,item.Bounds.Width*_camera.Zoom,item.Bounds.Height*_camera.Zoom);
         var clickedPass = screenPoint is {} click ? _passes.FirstOrDefault(p => p.Screen.Bounds.Contains(click)) : null;
-        var pass = clickedPass ?? _passes.OrderByDescending(p =>
+        var pass = docked?.Pass ?? clickedPass ?? _passes.OrderByDescending(p =>
         {
             var screen = p.Screen.WorkingArea;
             var intersection = System.Windows.Rect.Intersect(projected,new System.Windows.Rect(screen.X,screen.Y,screen.Width,screen.Height));
@@ -458,13 +482,32 @@ internal sealed partial class OverviewManager
         _annotationEditor = editor;
         double dpi = pass.DeviceDpi / 96.0;
         var area = pass.Screen.Bounds;
-        editor.SetPlacement(new CanvasViewTransform(_camera.X, _camera.Y, _camera.Zoom,
-            new(area.X, area.Y, area.Width, area.Height), dpi, dpi), pass.Screen.WorkingArea);
+        var view = placement?.View ?? new CanvasViewTransform(_camera.X, _camera.Y, _camera.Zoom,
+            new(area.X, area.Y, area.Width, area.Height), dpi, dpi);
+        editor.SetPlacement(view, pass.Screen.WorkingArea, placement?.Anchor);
         editor.Finished += save =>
         {
             if (_annotationEditor != editor) return;
             bool focus = editor.ReturnFocusOnFinish;
-            if (save && item.DesktopId == _annotationDesktop())
+            if (docked != null)
+            {
+                if (save && _dockedTrayEdit == docked && DockedEditorPlacement(docked) != null)
+                {
+                    try
+                    {
+                        if (string.IsNullOrWhiteSpace(editor.Editor.Text))
+                            _annotationDocument!.DeleteWithConnectors(item.DesktopId, [item.Id]);
+                        else
+                        {
+                            // The editor fits its original free bounds. Its tray anchor is only a projection.
+                            var edited = editor.CurrentItem;
+                            _annotationDocument!.Update(edited);
+                        }
+                    }
+                    catch (ArgumentException ex) { _annotationError = ex.Message; editor.RejectCompletion(ex.Message); return; }
+                }
+            }
+            else if (save && item.DesktopId == _annotationDesktop() && !HiddenByPlugDocking(item))
             {
                 try
                 {
@@ -508,6 +551,7 @@ internal sealed partial class OverviewManager
     }
     private void OpenAnnotationShapeEdit(CanvasAnnotation item)
     {
+        if (HiddenByPlugDocking(item)) return;
         CancelAnnotationEdit();
         if (_annotationDocument!.Items.Any(a=>a.Id==item.Id)) Selection.Replace([new(CanvasItemKind.Annotation,item.Id)]);
         _annotationTool?.Select(item.Id);
@@ -542,6 +586,7 @@ internal sealed partial class OverviewManager
     private bool CancelAnnotationEdit()
     {
         ++_annotationEditGeneration;
+        _dockedTrayEdit = null;
         bool canceled = false;
         if(_annotationEditor is {} editor) { _annotationEditor=null; editor.Dispose(); canceled=true; }
         if(_shapeEditor is {} shapeEditor) { _shapeEditor=null; shapeEditor.Dispose(); canceled=true; }
@@ -553,6 +598,8 @@ internal sealed partial class OverviewManager
         // connector would look orphaned. Waiting for the workspace is always the safe answer.
         if (_annotationDocument == null || _placeholderWorkspace == null) return;
         var validIds = SelectionItems().Select(i => i.Key.Id).ToHashSet();
+        validIds.UnionWith(_annotationDocument.Items.Where(a => a.DesktopId == _annotationDesktop()
+            && _annotationDocument.IsDocked(a.Id)).Select(a => a.Id));
         var currentDesktop = _annotationDesktop();
         var arrows = _annotationDocument.Items
             .Where(a => a.DesktopId == currentDesktop && a.Kind == AnnotationKind.Arrow)
@@ -597,7 +644,7 @@ internal sealed partial class OverviewManager
         if (_annotationDocument == null || _reconcilingArrows) return;
         var currentDesktop = _annotationDesktop();
         var connectedArrows = _annotationDocument.Items
-            .Where(a => a.DesktopId == currentDesktop && a.Kind == AnnotationKind.Arrow && (a.SourceId.HasValue || a.TargetId.HasValue))
+            .Where(a => a.DesktopId == currentDesktop && a.Kind == AnnotationKind.Arrow && !HiddenByPlugDocking(a) && (a.SourceId.HasValue || a.TargetId.HasValue))
             .ToList();
         if (connectedArrows.Count == 0) return;
 

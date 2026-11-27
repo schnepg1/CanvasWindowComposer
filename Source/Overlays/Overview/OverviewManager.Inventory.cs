@@ -48,7 +48,7 @@ internal sealed partial class OverviewManager
         _backpack.Panel.OpenItemRequested += id => _placeholderWorkspace?.Open(id);
         _backpack.Panel.ForgetRequested += id =>
         {
-            if (_annotationDocument?.Items.FirstOrDefault(a => a.Id == id) is { } note)
+            if (_annotationDocument?.Items.FirstOrDefault(a => a.Id == id && !HiddenByPlugDocking(a)) is { } note)
             {
                 _annotationDocument.Delete(note.DesktopId, id);
                 _annotationStore?.Save();
@@ -167,7 +167,7 @@ internal sealed partial class OverviewManager
     {
         if (_disposed || _annotationDocument == null) return false;
         if (_annotationDocument.Items.FirstOrDefault(a => a.Id == id && a.DesktopId == _annotationDesktop()
-            && a.Kind == AnnotationKind.Text) is not { } note)
+            && a.Kind == AnnotationKind.Text && !HiddenByPlugDocking(a)) is not { } note)
             return false;
         var source = new WorldRect
         {
@@ -253,7 +253,7 @@ internal sealed partial class OverviewManager
     {
         if (_placeholderWorkspace == null) return;
         if (point is { } screen && TryCrossDrawerDrop(id, inventory: true, screen)) return;
-        if (_annotationDocument?.Items.FirstOrDefault(a => a.Id == id && a.Kind == AnnotationKind.Text) is { } note)
+        if (_annotationDocument?.Items.FirstOrDefault(a => a.Id == id && a.Kind == AnnotationKind.Text && !HiddenByPlugDocking(a)) is { } note)
         {
             if (point is { } dropPt)
             {

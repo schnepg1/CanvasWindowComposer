@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -11,13 +12,19 @@ namespace CanvasDesktop;
 internal sealed class OverviewOverlay : Form
 {
     private const float StandardDpi = 96f;
+    private readonly bool _useSharedAnnotationClock;
+    private int? _monitorDpi;
 
     public Screen Screen { get; }
     public int OriginX { get { return Screen.Bounds.X; } }
     public int OriginY { get { return Screen.Bounds.Y; } }
+    internal int MonitorDpi => _monitorDpi ?? DeviceDpi;
+    internal event Action? MonitorDpiChanged;
+    internal Func<bool>? IgnoreSecondaryPointerButtons;
 
     public GridRenderer? Grid { get; private set; }
     private OverviewAnnotationWindow? _annotations;
+    internal OverviewAnnotationSurface? AnnotationSurface => _annotations?.Surface;
     private IOverviewAnnotationLayer? _backgroundLayer;
     public void SetBackgroundLayer(IOverviewAnnotationLayer? layer) { _backgroundLayer=layer;_annotations?.SetBackgroundLayer(layer); }
     private bool _showTaskbar;
@@ -37,6 +44,10 @@ internal sealed class OverviewOverlay : Form
         _annotations?.SetTaskbarVisible(Screen.WorkingArea, visible, _taskbarPreviews);
     }
     internal bool ClampBelowTaskbar => _showTaskbar;
+    internal IReadOnlyList<Rectangle> TaskbarPreviewCutouts => _showTaskbar ? _taskbarPreviews : [];
+
+    internal bool IsOutsideTaskbarRegion(int screenX, int screenY) =>
+        !_taskbarRegion.ContainsLocalPoint(screenX - Bounds.Left, screenY - Bounds.Top);
 
     internal bool IsAnySurfaceAbove(IntPtr window)
     {
@@ -101,11 +112,14 @@ internal sealed class OverviewOverlay : Form
         FlushAnnotations();
     }
 
+    internal AgentRuntimePass? AgentRuntimeFrame { get; private set; }
+
     public void StageAnnotations(OverviewAnnotationSnapshot frame)
     {
+        AgentRuntimeFrame = frame.AgentRuntime;
         if (_annotations == null)
         {
-            _annotations = new OverviewAnnotationWindow(Handle);
+            _annotations = new OverviewAnnotationWindow(Handle, useSharedAnimationClock: _useSharedAnnotationClock);
             _annotations.SetDrawingLayers(_drawingLayers);
             _annotations.SetBackgroundLayer(_backgroundLayer);
             _annotations.SetTaskbarVisible(Screen.WorkingArea, _showTaskbar, _taskbarPreviews);
@@ -144,6 +158,7 @@ internal sealed class OverviewOverlay : Form
 
     public void HideZones()
     {
+        AgentRuntimeFrame = null;
         _zoomControls?.Hide();
         _annotations?.Clear();
         _annotations?.Hide();
@@ -152,6 +167,7 @@ internal sealed class OverviewOverlay : Form
     // Input forwarding callbacks (set by OverviewOverlay coordinator)
     public Action<OverviewOverlay, KeyEventArgs>? OnKey;
     public Action<OverviewOverlay, KeyEventArgs>? OnKeyReleased;
+    internal bool IsEnterKeyRepeat { get; private set; }
     public Action<OverviewOverlay, MouseEventArgs>? OnMouseButtonDown;
     public Action<OverviewOverlay, MouseEventArgs>? OnMouseMoved;
     public Action<OverviewOverlay, MouseEventArgs>? OnMouseButtonUp;
@@ -181,8 +197,9 @@ internal sealed class OverviewOverlay : Form
         }
     }
 
-    public OverviewOverlay(Screen screen)
+    public OverviewOverlay(Screen screen, bool useSharedAnnotationClock = false)
     {
+        _useSharedAnnotationClock = useSharedAnnotationClock;
         Text = "Canvas overview";
         Screen = screen;
 
@@ -285,8 +302,28 @@ internal sealed class OverviewOverlay : Form
         Grid?.RequestFrame();
     }
 
+    protected override bool ProcessKeyEventArgs(ref Message message)
+    {
+        const int keyDown = 0x0100, systemKeyDown = 0x0104;
+        const long previousKeyState = 1L << 30;
+        // WinForms KeyEventArgs omit the native previous-state bit.
+        bool previous = IsEnterKeyRepeat;
+        IsEnterKeyRepeat = message.Msg is keyDown or systemKeyDown
+            && message.WParam.ToInt64() == (long)Keys.Enter
+            && (message.LParam.ToInt64() & previousKeyState) != 0;
+        try { return base.ProcessKeyEventArgs(ref message); }
+        finally { IsEnterKeyRepeat = previous; }
+    }
+
     protected override void WndProc(ref Message m)
     {
+        // WinForms releases native capture after any mouse-up, including a secondary button.
+        if (m.Msg is (>= 0x204 and <= 0x209) or (>= 0x20B and <= 0x20D)
+            && IgnoreSecondaryPointerButtons?.Invoke() == true)
+        {
+            m.Result = IntPtr.Zero;
+            return;
+        }
         if (m.Msg == CanvasZOrder.WM_WINDOWPOSCHANGING)
             CanvasZOrder.ClampWindowPosChanging(Handle, m.LParam, _showTaskbar);
         if (WindowInteractionActive && m.Msg == 0x21) // WM_MOUSEACTIVATE
@@ -335,8 +372,10 @@ internal sealed class OverviewOverlay : Form
             PInvoke.SetWindowPos((HWND)Handle, HWND.Null, rect.left, rect.top, w, h,
                 SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
 
+            _monitorDpi = dpi;
             Grid?.Resize(w, h);
             Grid?.SetDpiScale(dpi / StandardDpi);
+            MonitorDpiChanged?.Invoke();
 
             m.Result = IntPtr.Zero;
             return;

@@ -14,7 +14,7 @@ internal sealed partial class OverviewManager
         _drawerDragFeedback.Add(new(drag, (id, point) => PreviewDrawerLanding(id, inventory, point),
             id => _placeholderWorkspace?.Document.Items.FirstOrDefault(i => i.Id == id) is { } item
                 ? (item.Name.Length > 0 ? item.Name : item.Title)
-                : (_annotationDocument?.Items.FirstOrDefault(a => a.Id == id) is { } note
+                : (_annotationDocument?.Items.FirstOrDefault(a => a.Id == id && !HiddenByPlugDocking(a)) is { } note
                     ? (string.IsNullOrWhiteSpace(note.Text) ? "Note" : note.Text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "Note")
                     : "Window"), new CanvasPlacementFeedbackView(_screens)));
         drag.Moved += position => SetOtherDrawerDropTarget(inventory, IsOtherDrawerTarget(inventory, position.Screen));
@@ -63,7 +63,7 @@ internal sealed partial class OverviewManager
         {
             bounds = item.Bounds;
         }
-        else if (_annotationDocument?.Items.FirstOrDefault(a => a.Id == id) is { } note)
+        else if (_annotationDocument?.Items.FirstOrDefault(a => a.Id == id && !HiddenByPlugDocking(a)) is { } note)
         {
             bounds = new WorldRect
             {
@@ -92,7 +92,7 @@ internal sealed partial class OverviewManager
             || !TryDrawerDropTarget(id, inventory, screen, out var view, out var x, out var y)) return null;
         WorldRect placed;
         bool found = false;
-        if (_annotationDocument?.Items.FirstOrDefault(a => a.Id == id) is { } note)
+        if (_annotationDocument?.Items.FirstOrDefault(a => a.Id == id && !HiddenByPlugDocking(a)) is { } note)
         {
             var noteBounds = new WorldRect
             {

@@ -10,7 +10,11 @@ using System.Threading.Tasks;
 
 namespace CanvasDesktop;
 
-internal sealed partial class HerdrSessions : IAgentSessionManager
+internal sealed partial class HerdrSessions(
+    Func<HerdrLineRpc>? openRpc = null,
+    Func<AgentProfile, string?>? resolveExecutable = null,
+    TimeSpan? readinessTimeout = null,
+    TimeSpan? sendTimeout = null) : IAgentSessionManager
 {
     private const string AgentLabel = "canvas_agent";
 
@@ -58,6 +62,9 @@ internal sealed partial class HerdrSessions : IAgentSessionManager
         public string? AgentExecutable { get; init; }
 
         public bool IsLive => State == "live";
+        public bool IsUncertain { get; init; }
+        public AgentSessionKey? SessionKey { get; init; }
+        public AgentDeliveryResult? InitialDelivery { get; init; }
     }
 
     [GeneratedRegex(@"\At[0-9a-z]+\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
@@ -118,11 +125,58 @@ internal sealed partial class HerdrSessions : IAgentSessionManager
     {
         if (!Path.IsPathFullyQualified(folder) || !Directory.Exists(folder))
             throw new HerdrException("Choose an existing local working folder.");
-        var executable = FindCandidateOnPath(agent.CandidateExecutables)
-            ?? throw new HerdrException($"{agent.DisplayName} ({agent.CandidateExecutables.FirstOrDefault() ?? agent.Id}) was not found on PATH.");
-        var reply = await Run(cancellation, BuildRunArgs(agent, executable, folder, card, prompt));
-        using var json = JsonDocument.Parse(reply);
-        return ReadTerminal(json.RootElement);
+        if (prompt is { Length: > 0 } && !FitsSend(prompt, "t" + new string('0', 20), waitForIdle: true))
+            throw new AgentPayloadTooLargeException();
+        var executable = (resolveExecutable ?? (profile => FindCandidateOnPath(profile.CandidateExecutables)))(agent)
+            ?? throw new HerdrException("The selected agent executable was not found on PATH.");
+        if (DisableProcessExecution && openRpc == null)
+            return new("t0", "live", "idle", folder);
+
+        // Profile argv contains no prompt. This also covers cmd/bat wrappers whose literal
+        // argument handling cannot be verified. Prompt text travels only in terminal.send.
+        var argv = new[] { executable }.Concat(BuildAgentArgs(agent, executable)).ToArray();
+        using var launchTimeout = LinkedTimeout(cancellation, TimeSpan.FromSeconds(12));
+        using var rpc = OpenRpc();
+        var hello = await Handshake(rpc, launchTimeout.Token).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(hello.CoreId)) throw new IOException("Herdr did not report a core identity.");
+        RequireMethod(hello, "terminal.run");
+        if (!string.IsNullOrEmpty(prompt)) RequireMethod(hello, "terminal.send");
+        var existing = await List(rpc, hello.CoreId, launchTimeout.Token, card).ConfigureAwait(false);
+        if (existing.TryGetValue(card, out var prior) && (prior.IsLive || prior.IsUncertain))
+            throw new HerdrException("A terminal is already linked to this card. Refresh its status.");
+        var record = await rpc.Call("terminal.run", new
+        {
+            argv, cwd = folder, name = card.ToString("N"), no_parent = true, keep = false,
+            labels = new { canvas_managed = "1", canvas_agent = card.ToString("N"), agent_type = agent.Id }
+        }, launchTimeout.Token).ConfigureAwait(false);
+        var terminal = ReadObservation(record, hello.CoreId, card);
+        if (string.IsNullOrEmpty(prompt)) return terminal;
+        if (terminal.SessionKey is not { } key)
+            return terminal with { InitialDelivery = NotReady };
+
+        try
+        {
+            using var ready = LinkedTimeout(cancellation, readinessTimeout ?? TimeSpan.FromSeconds(60));
+            while (true)
+            {
+                var observed = await List(rpc, hello.CoreId, ready.Token, card).ConfigureAwait(false);
+                if (!observed.TryGetValue(card, out var current))
+                    return terminal with { InitialDelivery = NotReady };
+                if (current.SessionKey != key)
+                    return (current.Address == key.Address && !current.IsLive ? current : terminal) with { InitialDelivery = NotReady };
+                terminal = current;
+                if (current.AgentState == "idle") break;
+                await Task.Delay(TimeSpan.FromMilliseconds(500), ready.Token).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (IsTransportFailure(ex))
+        {
+            return terminal with { InitialDelivery = NotReady };
+        }
+        return terminal with
+        {
+            InitialDelivery = await Send(rpc, key.Address, prompt, true, cancellation).ConfigureAwait(false)
+        };
     }
 
     public Task<Terminal> StartCodex(string folder, Guid card, CancellationToken cancellation, string? prompt = null) =>
@@ -131,23 +185,40 @@ internal sealed partial class HerdrSessions : IAgentSessionManager
     public async Task StopAgent(Guid card, CancellationToken cancellation)
     {
         var terminal = await Find(card, cancellation);
+        if (terminal is { IsUncertain: true, Address.Length: 0 })
+            throw new HerdrException("The linked agent terminal could not be identified.");
         if (terminal is { IsLive: true })
         {
             await Run(cancellation, "kill", terminal.Address);
         }
     }
 
-    public async Task SendPrompt(Guid card, string prompt, string? folder, CancellationToken cancellation, AgentProfile? agent = null)
+    public async Task<AgentDeliveryResult> SendToLiveAgent(Guid card, AgentSessionKey expected, string text, CancellationToken cancellation)
     {
-        var terminal = await Find(card, cancellation);
-        if (terminal is { IsLive: true })
+        if (expected.CardId != card || !LocalAddress().IsMatch(expected.Address))
+            return Unavailable;
+        if (!FitsSend(text, expected.Address, waitForIdle: false))
+            return new(AgentDeliveryStatus.TooLarge, "The prompt exceeds the Herdr transport limit.");
+        using var deadline = LinkedTimeout(cancellation, sendTimeout ?? TimeSpan.FromSeconds(75));
+        try
         {
-            await Run(cancellation, "send", terminal.Address, prompt);
-            return;
+            deadline.Token.ThrowIfCancellationRequested();
+            using var rpc = OpenRpc();
+            var hello = await Handshake(rpc, deadline.Token).ConfigureAwait(false);
+            RequireMethod(hello, "terminal.send");
+            if (hello.CoreId != expected.CoreId) return Unavailable;
+            var list = await List(rpc, hello.CoreId, deadline.Token, card).ConfigureAwait(false);
+            if (!list.TryGetValue(card, out var current) || current.SessionKey != expected)
+                return Unavailable;
+            return await Send(rpc, current.Address, text, false, deadline.Token).ConfigureAwait(false);
         }
-        if (!string.IsNullOrWhiteSpace(folder) && Directory.Exists(folder))
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
-            await StartAgent(agent ?? DefaultAgent, folder, card, cancellation, prompt);
+            return new(AgentDeliveryStatus.Cancelled);
+        }
+        catch (Exception ex) when (IsTransportFailure(ex))
+        {
+            return new(AgentDeliveryStatus.SessionUnavailable, "Herdr could not verify the linked agent terminal.");
         }
     }
 
@@ -164,27 +235,152 @@ internal sealed partial class HerdrSessions : IAgentSessionManager
 
     public async Task<Dictionary<Guid, Terminal>> Snapshot(CancellationToken cancellation)
     {
-        using var json = JsonDocument.Parse(await Run(cancellation, "ls", "--json", "--all", "--label", "canvas_managed=1"));
-        var snapshot = new Dictionary<Guid, Terminal>();
-        foreach (var record in json.RootElement.GetProperty("terminals").EnumerateArray())
-        {
-            if (!Guid.TryParseExact(ReadString(record, "name"), "N", out var id)) continue;
-            var terminal = ReadTerminal(record);
-            if (!snapshot.ContainsKey(id) || terminal.IsLive) snapshot[id] = terminal;
-        }
-        return snapshot;
+        return await ReadSnapshot(cancellation).ConfigureAwait(false);
     }
 
     public async Task<Terminal?> Find(Guid card, CancellationToken cancellation)
     {
-        using var json = JsonDocument.Parse(await Run(cancellation, "ls", "--json", "--all", "--label", $"{AgentLabel}={card:N}"));
-        // Check ownership rather than trusting persisted tN addresses after a core reset.
-        var matches = json.RootElement.GetProperty("terminals").EnumerateArray().Select(ReadTerminal).ToArray();
-        var live = matches.Where(t => t.IsLive).ToArray();
-        if (live.Length > 1)
-            throw new InvalidOperationException("More than one live Herdr terminal is linked to this card.");
-        return live.SingleOrDefault() ?? matches.FirstOrDefault();
+        var snapshot = await ReadSnapshot(cancellation, card).ConfigureAwait(false);
+        return snapshot.GetValueOrDefault(card);
     }
+
+    private HerdrLineRpc OpenRpc() => (openRpc ?? (() => HerdrLineRpc.Open(FindExecutable())))();
+
+    private async Task<Dictionary<Guid, Terminal>> ReadSnapshot(CancellationToken cancellation, Guid? card = null)
+    {
+        if (DisableProcessExecution && openRpc == null) return [];
+        using var deadline = LinkedTimeout(cancellation, TimeSpan.FromSeconds(12));
+        deadline.Token.ThrowIfCancellationRequested();
+        using var rpc = OpenRpc();
+        var hello = await Handshake(rpc, deadline.Token).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(hello.CoreId)) throw new IOException("Herdr did not report a core identity.");
+        return await List(rpc, hello.CoreId, deadline.Token, card).ConfigureAwait(false);
+    }
+
+    private static async Task<(string? CoreId, HashSet<string> Methods)> Handshake(HerdrLineRpc rpc, CancellationToken cancellation)
+    {
+        var hello = await rpc.Call("hello", new { generation = 1, framed = false }, cancellation).ConfigureAwait(false);
+        if (hello.GetProperty("generation").GetInt32() != 1 || hello.GetProperty("framed").GetBoolean())
+            throw new IOException("Herdr negotiated an incompatible RPC protocol.");
+        var methods = hello.GetProperty("methods").EnumerateArray()
+            .Select(value => value.GetString() ?? "").ToHashSet(StringComparer.Ordinal);
+        string? core = hello.TryGetProperty("core", out var identity) && identity.ValueKind == JsonValueKind.Object
+            ? ReadString(identity, "id") : null;
+        var negotiated = (CoreId: core, Methods: methods);
+        RequireMethod(negotiated, "terminal.list");
+        return negotiated;
+    }
+
+    private static void RequireMethod((string? CoreId, HashSet<string> Methods) hello, string method)
+    {
+        if (!hello.Methods.Contains(method)) throw new IOException("Herdr does not support the requested operation.");
+    }
+
+    private static async Task<Dictionary<Guid, Terminal>> List(HerdrLineRpc rpc, string? core, CancellationToken cancellation, Guid? card)
+    {
+        var labels = new Dictionary<string, string> { ["canvas_managed"] = "1" };
+        if (card is { } id) labels.Add(AgentLabel, id.ToString("N"));
+        var reply = await rpc.Call("terminal.list", new { all = true, labels }, cancellation).ConfigureAwait(false);
+        var terminals = new Dictionary<Guid, Terminal>();
+        foreach (var record in reply.GetProperty("terminals").EnumerateArray())
+        {
+            if (!record.TryGetProperty("labels", out var owner) || owner.ValueKind != JsonValueKind.Object
+                || ReadString(owner, "canvas_managed") != "1"
+                || !Guid.TryParseExact(ReadString(owner, AgentLabel), "N", out var linked)
+                || ReadString(owner, AgentLabel) != linked.ToString("N") || (card != null && card != linked))
+                continue;
+            if (ReadString(record, "address")?.Contains('/') == true) continue;
+            var terminal = ReadObservation(record, core, linked);
+            if (terminals.TryGetValue(linked, out var prior))
+            {
+                if ((prior.IsLive || prior.IsUncertain) && (terminal.IsLive || terminal.IsUncertain))
+                    terminal = new("", "unknown", null, null) { IsUncertain = true };
+                else if (prior.IsLive || prior.IsUncertain || (!terminal.IsLive && !terminal.IsUncertain))
+                    continue;
+            }
+            terminals[linked] = terminal;
+        }
+        return terminals;
+    }
+
+    private static Terminal ReadObservation(JsonElement record, string? core, Guid card)
+    {
+        string? address = ReadString(record, "address");
+        if (address == null || !LocalAddress().IsMatch(address))
+            return new("", "unknown", null, null) { IsUncertain = true };
+        var terminal = ReadTerminal(record);
+        bool pending = ReadString(record, "reason") == "spawn_pending";
+        if (terminal.State is not ("live" or "finished"))
+            return terminal with { IsUncertain = true };
+        if (!terminal.IsLive && !pending) return terminal;
+        if (pending || IsTrue(record, "keep") || IsTrue(record, "keep_shell")
+            || !record.TryGetProperty("labels", out var labels) || labels.ValueKind != JsonValueKind.Object
+            || ReadString(labels, AgentLabel) != card.ToString("N") || ReadString(labels, "canvas_managed") != "1"
+            || string.IsNullOrWhiteSpace(core) || !ReadUnsigned(record, "created_ms", out ulong created))
+            return terminal with { IsUncertain = true };
+        return terminal with { SessionKey = new(card, core, address, created) };
+    }
+
+    private static bool IsTrue(JsonElement record, string key) =>
+        record.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.True;
+
+    private static bool ReadUnsigned(JsonElement record, string key, out ulong number)
+    {
+        number = 0;
+        return record.ValueKind == JsonValueKind.Object && record.TryGetProperty(key, out var value)
+            && value.ValueKind == JsonValueKind.Number && value.TryGetUInt64(out number);
+    }
+
+    private static object SendParameters(string address, string text, bool waitForIdle) =>
+        waitForIdle
+            ? new { terminal = address, text, wait = false, force = false, @if = "idle" }
+            : new { terminal = address, text, wait = false, force = false };
+
+    internal static bool FitsSend(string text, string address, bool waitForIdle) =>
+        text.Length < HerdrTerminalConnection.MaximumPayload
+        && HerdrTerminalConnection.Request(int.MaxValue, "terminal.send",
+            SendParameters(address, text, waitForIdle)).Length < HerdrTerminalConnection.MaximumPayload;
+
+    private async Task<AgentDeliveryResult> Send(HerdrLineRpc rpc, string address, string text, bool waitForIdle,
+        CancellationToken cancellation)
+    {
+        if (!FitsSend(text, address, waitForIdle))
+            return new(AgentDeliveryStatus.TooLarge, "The prompt exceeds the Herdr transport limit.");
+        if (cancellation.IsCancellationRequested) return new(AgentDeliveryStatus.Cancelled);
+        using var deadline = LinkedTimeout(cancellation, sendTimeout ?? TimeSpan.FromSeconds(75));
+        try
+        {
+            var reply = await rpc.Call("terminal.send", SendParameters(address, text, waitForIdle), deadline.Token)
+                .ConfigureAwait(false);
+            return ReadUnsigned(reply, "turn", out _) ? AgentDeliveryResult.Accepted : Unconfirmed;
+        }
+        catch (HerdrRpcRejection)
+        {
+            return new(AgentDeliveryStatus.Rejected, "Herdr declined delivery to the agent terminal.");
+        }
+        catch (Exception ex) when (IsTransportFailure(ex))
+        {
+            return Unconfirmed;
+        }
+    }
+
+    private static bool IsTransportFailure(Exception ex) =>
+        ex is OperationCanceledException or IOException or InvalidOperationException or JsonException
+            or KeyNotFoundException or FormatException or System.ComponentModel.Win32Exception;
+
+    private static CancellationTokenSource LinkedTimeout(CancellationToken cancellation, TimeSpan timeout)
+    {
+        var source = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        source.CancelAfter(timeout);
+        return source;
+    }
+
+    private static readonly AgentDeliveryResult Unavailable =
+        new(AgentDeliveryStatus.SessionUnavailable, "The linked agent terminal is no longer verifiable.");
+    private static readonly AgentDeliveryResult Unconfirmed =
+        new(AgentDeliveryStatus.Unconfirmed, "Delivery could not be confirmed. Retrying may send the message twice.");
+    private static readonly AgentDeliveryResult NotReady =
+        new(AgentDeliveryStatus.Rejected, "The agent terminal never confirmed it was ready. The task was retained.");
 
     public async Task Open(Guid card, string expectedAddress, bool observe, CancellationToken cancellation)
     {
@@ -306,3 +502,5 @@ internal sealed partial class HerdrSessions : IAgentSessionManager
         }
     }
 }
+
+internal sealed class AgentPayloadTooLargeException() : HerdrException("The prompt exceeds the Herdr transport limit.");

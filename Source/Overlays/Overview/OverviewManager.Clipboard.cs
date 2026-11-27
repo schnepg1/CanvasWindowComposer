@@ -199,7 +199,8 @@ internal sealed partial class OverviewManager
         }
 
         return _annotationDocument.Items
-            .Where(a => a.DesktopId == currentDesktop && selectedIds.Contains(a.Id) && string.IsNullOrEmpty(a.AgentTaskId))
+            .Where(a => a.DesktopId == currentDesktop && selectedIds.Contains(a.Id)
+                && string.IsNullOrEmpty(a.AgentTaskId) && !HiddenByPlugDocking(a))
             .ToList();
     }
 }

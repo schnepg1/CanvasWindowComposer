@@ -1,12 +1,19 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Media;
 
 namespace CanvasDesktop;
+
+internal sealed record AgentRuntimePass(
+    IReadOnlyList<(Guid Card, Rect Bounds)> CardBodies,
+    IReadOnlyDictionary<Guid, AgentRuntimeView> Cards,
+    IReadOnlyDictionary<Guid, Rect> ResendRects,
+    Guid? HoveredResend);
 
 /// <summary>Detached scene data. Images are borrowed immutable snapshots, never owned by painters.</summary>
 internal sealed record OverviewAnnotationSnapshot(
@@ -19,6 +26,19 @@ internal sealed record OverviewAnnotationSnapshot(
     public string WindowStats { get; init; } = "Active: 0  ·  Minimized: 0 (auto: 0)";
     public string MinimizationStatus { get; init; } = "Auto-minimize: off";
     public bool SimplifyWindowCardsDuringMotion { get; init; }
+    public AgentPlugChromeHit? AgentPlugHover { get; init; }
+    public AgentCableKey? AgentTrayHighlight { get; init; }
+    public IReadOnlyDictionary<AgentCableKey, CanvasAnnotation> DockedNotes { get; init; } =
+        new Dictionary<AgentCableKey, CanvasAnnotation>();
+    public Guid? EditingDockedNote { get; init; }
+    public IReadOnlyDictionary<Guid, CanvasRect> VisualAgentCardBounds { get; init; } = new Dictionary<Guid, CanvasRect>();
+    public IReadOnlyList<AgentCablePose> AgentCables { get; init; } = [];
+    public ImmutableArray<AgentContextCircle> AgentContextCircles { get; init; } = [];
+    public (AgentCableKey Key, AgentContextHeader Header)? AgentContextHover { get; init; }
+    public AgentContextCircle? AgentContextDraft { get; init; }
+    public AgentContextPanelLayout? AgentContextPanel { get; init; }
+    public string? AgentContextMessage { get; init; }
+    public AgentRuntimePass? AgentRuntime { get; init; }
 
     public static OverviewAnnotationSnapshot Create(IReadOnlyList<ZoneView> zones,
         double x, double y, double zoom, System.Drawing.Rectangle screen, WorldRect? preview, bool drawing,
@@ -67,26 +87,22 @@ internal sealed class OverviewAnnotationSurface : FrameworkElement
     private readonly OverviewHudLayer _hud = new();
     private IReadOnlyList<IOverviewAnnotationLayer> _drawingLayers = Array.Empty<IOverviewAnnotationLayer>();
     private OverviewAnnotationSnapshot? _frame;
-    private readonly System.Windows.Threading.DispatcherTimer _glowTimer;
-    private bool _hasActiveCards;
+    private readonly System.Windows.Threading.DispatcherTimer? _glowTimer;
 
-    public OverviewAnnotationSurface()
+    public OverviewAnnotationSurface(bool useSharedAnimationClock = false)
     {
+        if (useSharedAnimationClock) return;
+
         _glowTimer = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Render)
         {
             Interval = TimeSpan.FromMilliseconds(16)
         };
         _glowTimer.Tick += (_, _) =>
         {
-            if (!HasAnimatedFrameContent() || Opacity <= 0)
-            {
-                _glowTimer.Stop();
-                InvalidateVisual();
-                return;
-            }
+            if (!HasAnimatedFrameContent) _glowTimer.Stop();
             InvalidateVisual();
         };
-        Unloaded += (_, _) => { _glowTimer.Stop(); _hasActiveCards = false; };
+        Unloaded += (_, _) => _glowTimer.Stop();
     }
     private IOverviewAnnotationLayer? _backgroundLayer;
     public void SetBackgroundLayer(IOverviewAnnotationLayer? layer) { _backgroundLayer=layer;InvalidateVisual(); }
@@ -102,28 +118,34 @@ internal sealed class OverviewAnnotationSurface : FrameworkElement
         _frame = frame;
         Opacity = frame.Intro?.RevealOpacity ?? 1;
         _placeholders.Clear();
-        _hasActiveCards = HasAnimatedFrameContent();
-        if (_hasActiveCards)
+        if (_glowTimer is { } timer)
         {
-            if (!_glowTimer.IsEnabled) _glowTimer.Start();
-        }
-        else
-        {
-            _glowTimer.Stop();
+            if (HasAnimatedFrameContent) timer.Start();
+            else timer.Stop();
         }
         InvalidateVisual();
     }
 
-    private bool HasAnimatedFrameContent()
-        => _frame is { ReduceMotion: false, MotionActive: false } frame
+    internal bool HasAnimatedFrameContent
+        => Opacity > 0 && _frame is { ReduceMotion: false, MotionActive: false } frame
             && (frame.Placeholders.Any(p => (p.IsActiveWindow || p.IsMinimizedWindow) && p.Opacity >= 0.99)
-                || _drawingLayers.Any(layer => layer.HasAnimatedContent));
+                || frame.AgentTrayHighlight != null || _drawingLayers.Any(layer => layer.HasAnimatedContent));
 
-    public void ClearAnimation()
+    internal void AdvanceAnimationFrame(long timestamp, IReadOnlyList<AgentCablePose>? cables = null,
+        AgentCableKey? trayHighlight = null, ImmutableArray<AgentContextCircle>? contextCircles = null,
+        (AgentCableKey Key, AgentContextHeader Header)? contextHover = null)
     {
-        _glowTimer.Stop();
-        _hasActiveCards = false;
+        if (_frame is not { } frame) return;
+        _frame = frame with
+        {
+            Timestamp = timestamp, AgentCables = cables ?? frame.AgentCables, AgentTrayHighlight = trayHighlight,
+            AgentContextCircles = contextCircles ?? frame.AgentContextCircles,
+            AgentContextHover = contextCircles.HasValue ? contextHover : frame.AgentContextHover
+        };
+        InvalidateVisual();
     }
+
+    public void ClearAnimation() => _glowTimer?.Stop();
 
     public IntPtr HitPlaceholderLabel(int x, int y)
     {
@@ -159,6 +181,7 @@ internal sealed class OverviewAnnotationSurface : FrameworkElement
         _zones.Draw(dc, context);
         foreach (var layer in _drawingLayers) layer.Draw(dc, context);
         _hud.Draw(dc, context);
+        AgentContextRadiusOverlay.DrawModal(dc, context);
         dc.Pop();
         if (tracing)
             trace.Operation("OverviewWpfDrawUi", started, Stopwatch.GetElapsedTime(started).TotalMilliseconds,

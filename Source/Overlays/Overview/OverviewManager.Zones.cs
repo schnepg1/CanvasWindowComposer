@@ -59,7 +59,7 @@ internal sealed partial class OverviewManager
         workspace.TemporaryWindowsArrived += OnTemporaryWindowsArrived;
         AttachInventory(workspace);
         workspace.AdditionalPlacementObstacles = () => (_annotationDocument?.Items
-            .Where(a => a.DesktopId == _annotationDesktop() && !a.InInventory) ?? Enumerable.Empty<CanvasAnnotation>())
+            .Where(a => a.DesktopId == _annotationDesktop() && !a.InInventory && !HiddenByPlugDocking(a)) ?? Enumerable.Empty<CanvasAnnotation>())
             .Concat(CurrentTutorial is { Visible: true } notes ? notes.Layout.Items : Array.Empty<CanvasAnnotation>())
             .Select(a => new WorldRect { X = a.Bounds.X, Y = a.Bounds.Y, W = a.Bounds.Width, H = a.Bounds.Height }).ToArray();
         RefreshPlaceholderTitles();
@@ -262,9 +262,41 @@ internal sealed partial class OverviewManager
 
     private IReadOnlyList<PlaceholderAnnotation> _annotationCards = Array.Empty<PlaceholderAnnotation>();
 
+    private IReadOnlyDictionary<Guid, CanvasRect> CurrentAgentCardPreviewBounds()
+    {
+        var moved = new Dictionary<Guid, CanvasRect>();
+        if (_selectionTool is { } selection && selection.Offset != default)
+            AddCards(selection.Ghosts, selection.Offset);
+        var gesture = _zoneTool.Gesture;
+        if (gesture.Kind == ZoneGestureKind.Move && gesture.MovingId is { } zone && gesture.Preview != null)
+            AddCards(SelectionZoneMembers(zone, SelectionItems()), new(gesture.Dx, gesture.Dy));
+        return moved;
+
+        void AddCards(IEnumerable<CanvasSelectionItem> members, CanvasPoint offset)
+        {
+            var cardIds = MissionCards().Select(card => card.Id).ToHashSet();
+            foreach (var item in members)
+            {
+                if (item.Key.Kind != CanvasItemKind.Annotation || !cardIds.Contains(item.Key.Id)) continue;
+                var bounds = item.Bounds;
+                moved[item.Key.Id] = bounds with { X = bounds.X + offset.X, Y = bounds.Y + offset.Y };
+            }
+        }
+    }
+
     private void RefreshToolPreview()
     {
         if (_disposed || CurrentMode == OverviewMode.Hidden) return;
+        bool reduceMotion = ReduceOverviewMotion;
+        long timestamp = _gestureClock.TickCount64;
+        ValidateAgentPlugDrag();
+        _visualAgentCardBounds = CurrentAgentCardPreviewBounds();
+        SyncAgentPlugTargets(reduceMotion, timestamp);
+        AdvanceAgentPlugTransitions(timestamp);
+        UpdateAgentCablePoses(timestamp);
+        UpdateTrayDropPreview();
+        RefreshDockedTrayEditor();
+        ValidateAgentContext();
         if (_composerWindow is { WaitingForBrowser: true })
         {
             if (_unifiedDock?.IsAlive == true) _unifiedDock.Present(false);
@@ -292,8 +324,12 @@ internal sealed partial class OverviewManager
                 if (zones[i].Id == movingId) zones[i] = zones[i] with { Bounds = moved };
             }
         }
-        bool reduceMotion = _appConfig.ReduceStartupMotion || _appConfig.LowQualityMode || _prefersReducedStartupMotion();
         OverviewAnnotationSnapshot? frame = null;
+        var contextHover = ContextHoverForFrame();
+        var contextCircles = ContextCirclesForFrame(contextHover);
+        var context = _agentContextSession;
+        var missionCards = MissionCards().ToArray();
+        var terminalOverlays = GetTerminalOverlayBounds();
         OverviewOverlay? firstPass = null;
         foreach (var p in _passes)
             if (p.Visible)
@@ -302,18 +338,34 @@ internal sealed partial class OverviewManager
                 frame ??= OverviewAnnotationSnapshot.Create(zones, camera.X, camera.Y, camera.Zoom, p.Screen.Bounds,
                 _zoneTool.Gesture.Kind == ZoneGestureKind.Draw ? _zoneTool.Gesture.Preview : null,
                 _zoneTool.Gesture.Armed || _zoneTool.Gesture.Kind == ZoneGestureKind.Draw, _zoneTool.Gesture.Ghosts, _annotationCards,
-                !IsStartupIntroActive, _startupIntroFrame, p.Screen.Primary, _interactionError ?? _annotationError, reduceMotion: reduceMotion,
+                !IsStartupIntroActive && context == null, _startupIntroFrame, p.Screen.Primary, _interactionError ?? _annotationError, reduceMotion: reduceMotion, timestamp: timestamp,
                 motionActive: MotionActive, selectedZoneId: _zoneTool.SelectedZoneId)
                 with { BackgroundOccluders = BackgroundOccluders(camera), WindowStats = WindowStats(),
+                    VisualAgentCardBounds = _visualAgentCardBounds, AgentCables = _cablePoses,
+                    DockedNotes = DockedNotesForFrame(), EditingDockedNote = _dockedTrayEdit?.Note.Id,
+                    AgentContextCircles = contextCircles,
+                    AgentContextDraft = context == null ? null : new(context.Center, context.Radius),
+                    AgentContextMessage = _agentContextError ?? (context?.OriginalSlot.DockedTextCardId != null
+                        ? "The saved radius supplements the tray note. If they conflict, the tray note takes precedence." : null),
                     SimplifyWindowCardsDuringMotion = _appConfig.SimplifyWindowCardsDuringMotion,
                     MinimizationStatus = _appConfig.EnableAutomaticMinimization
                     ? "Auto-minimize: on" : "Auto-minimize: off" };
                 var b = p.Screen.Bounds;
-                p.StageAnnotations(frame with { Screen = new(b.X, b.Y, b.Width, b.Height), ShowIntroTitle = p.Screen.Primary });
+                p.StageAnnotations(frame with
+                {
+                    Screen = new(b.X, b.Y, b.Width, b.Height),
+                    ShowIntroTitle = p.Screen.Primary,
+                    AgentRuntime = BuildAgentRuntimePass(p, AgentPlugView(p, camera), missionCards, terminalOverlays),
+                    AgentPlugHover = AgentPlugHoverForPass(p),
+                    AgentContextHover = _agentContextHover?.Pass == p ? contextHover : null,
+                    AgentContextPanel = _agentContextOpeningPass == p ? ContextPanel(p, AgentPlugView(p, camera)) : null,
+                    AgentTrayHighlight = _trayDropIntent?.Pass == p ? _trayHighlight : null
+                });
                 firstPass ??= p;
             }
         // Every annotation window is owned by this UI thread/Dispatcher. Prepare
         // all viewports, then service render-priority work once for the whole frame.
+        UpdateAnnotationAnimationTimer();
         foreach (var p in _passes) if (p.Visible) p.PrepareAnnotations();
         if (!MotionActive) firstPass?.FlushAnnotations();
         RefreshAnnotationUi();

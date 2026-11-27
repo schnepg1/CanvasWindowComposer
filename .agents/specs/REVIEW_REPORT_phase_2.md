@@ -1,0 +1,70 @@
+# Phase 2 Code Review
+
+| Field | Result |
+| --- | --- |
+| Task | Agent Card gear badge, plug sockets, hover tooltips, and animation |
+| Branch | `gent/phase2-plugs-animation` |
+| Revision range | `eb31330..3cbdb468c07c2dfc8e5a8eafcc163825993c07ec` |
+| Review iteration | 2 |
+| Verdict | **APPROVED** |
+
+Iteration 2 resolves all three findings. The full reviewed range meets the five Phase 2 acceptance steps. The recorded Release runs contain 179 focused passes, 2,073 non-native passes, and 303 native passes with the five approved native failure signatures. [Architecture plan](ARCHITECTURE_PLAN_agent_card_plugs.md) · [Phase 2 architect approval](ARCHITECT_REVIEW_phase_2.md)
+
+## Iteration 2 findings and disposition
+
+### Resolved Major — Shared frame timestamps across monitor passes
+
+`RefreshToolPreview` reads one timestamp, advances transition cleanup to that time, and stages the same timestamp on every visible pass. The manager's render-priority dispatcher timer does the same for timer frames before yielding to WPF. `HasAnimatedAgentPlugs` now reads demand without removing transitions. Each managed surface draws from its staged timestamp. On the final tick, the manager removes finished tracks and stamps the final frame before stopping the timer if there is no other demand. [Snapshot publication](../../Source/Overlays/Overview/OverviewManager.Zones.cs#L265) · [Shared timer](../../Source/Overlays/Overview/OverviewManager.Frames.cs#L17) · [Read-only demand and cleanup](../../Source/Overlays/Overview/OverviewManager.AgentPlugs.cs#L93) · [Surface timestamp](../../Source/Overlays/Overview/OverviewAnnotationSurface.cs#L115)
+
+`PublishedAndTimerFramesShareSamplesAcrossMonitorPasses` uses two live overlay surfaces on the same screen to make the test independent of the physical monitor count. It exercises real host snapshot staging, invokes the production timer callback with a controlled clock, and renders both surfaces. It advances the clock between draws across the Context stagger boundary and the completion boundary, checks equal samples within each frame, and verifies transition cleanup, the settled output, and an idle timer. [Native multi-pass regression test](../../Tests/AgentPlugOverviewIntegrationTests.cs#L312)
+
+### Resolved Minor — Distinct DPI values exercised in WinForms and WPF
+
+`MonitorScaleChangeClearsHoverAndKeepsDrawnAndPickedChromeAligned` sends 96 and 144 DPI messages to both existing HWNDs. It verifies the new WPF scale, hover clearing, and drawn badge and socket bounds at both scales, then feeds those positions back through the WinForms hover route. The 144-DPI gear test hits a physical pixel outside the old badge bounds, so a stale input scale would fail the assertion. The managed controller suite separately covers both scales at a negative monitor origin. [Native DPI regression test](../../Tests/AgentPlugOverviewIntegrationTests.cs#L373) · [Negative-origin picking tests](../../Tests/AgentPlugInputTests.cs#L8)
+
+### Resolved Minor — Version-1 compact card persistence round-trip
+
+`VersionOneFileSavesACompactCardClosedWithItsSlotData` loads an expanded 60-world-unit card with two populated slots through `AnnotationPersistence`. It verifies that the load closes the card, then reads the saved file before reloading so normalization on a second load cannot hide an incorrect serialized value. The file still reports version 1, and full record equality verifies retention of deployed flags, offsets, docked text ID, context center and radius, and selected brain ID. [File persistence regression test](../../Tests/AgentPlugStateTests.cs#L35) · [Version-1 loader](../../Source/Overlays/Overview/AnnotationPersistence.cs#L30)
+
+## Section 6 checklist
+
+| Step | Review result | Evidence |
+| --- | --- | --- |
+| 1. Persisted target and pill | **Meets the contract.** | One `Update` per real toggle. The live query rejects other desktops, inventory and ineligible cards. Construction and all four named write paths normalize before state/history comparison. Terminal cleanup precedes resize. Re-expansion preserves the closed state, and the version-1 file test verifies slot retention. |
+| 2. Shared DIP geometry and painter | **Meets the contract.** | Shared anchors, normals, bounds, and paint order. Tests assert the 160×50 threshold, minimum and normal geometry, both gear angles, viewport clipping, and outside chrome visible beyond the card body. |
+| 3. Time segments and render demand | **Meets the contract.** | Per-track math and retargets preserve continuity. The first published frame and each timer tick share one timestamp across passes. The final tick settles both surfaces and stops the shared timer when there is no remaining demand. |
+| 4. Host routing and tooltip | **Meets the contract.** | Gear handling follows tool and modal guards and takes priority over mission headers. Socket input remains passive. Pass-owned hover clears on leave, capture and focus loss, and pan, zoom, or DPI change. The DPI test checks draw and pick alignment at 100% and 150%. |
+| 5. Host integration and Release evidence | **Meets the recorded acceptance criteria.** | Four `NativeRendering` cases passed through the host and existing annotation surfaces. The routing test supplies click counts to the normal overlay callbacks. The final native TRX contains only the approved failure signatures. |
+
+## Technical audit
+
+- **Document model and history.** `AgentCardPlugsState` retains its defensive immutable slot copy, kind-ordered value equality, and matching hash. Normalization uses a record copy to clear only `Expanded` at world height ≤60. Missing plug state stays null and remains omitted from version-1 JSON. Existing owner, enum, slot-count, and finite-value validation still applies. `Paste` reaches the normalized batch path. Undo and redo restore normalized snapshots and can restore the previous open full card after a resize. Zoom-only mini rendering leaves the persisted target intact. [Plug state](../../Modules/CanvasView/AgentCards/AgentPlugModels.cs#L16) · [Document normalization](../../Modules/CanvasView/Annotations.cs#L82) · [Batch and paste](../../Modules/CanvasView/Annotations.cs#L173) · [Undo and update](../../Modules/CanvasView/Annotations.cs#L262) · [Card toggle and resize](../../Source/Overlays/Overview/AgentCardController.cs#L112)
+- **Layout and input.** On an eligible full card the 24×24 DIP badge begins at `(Left − 6, Top − 16)` with 2 DIPs of clearance above the avatar. Role, Context, Knowledge Brain, and Rules use the 12h, 3h, 6h, and 9h edge centers and approved colors respectively. Each socket travels outward by `10 × progress` DIPs with a 7-DIP outer radius, inset ring, and clamped opacity. The card layer culls against the union of current bounds and paints body, sockets, and badge in document order. Picking converts physical local coordinates to DIPs, checks the viewport and reverses that order with gear, socket circle, then body occlusion. Gear double-click handling consumes a second Down with `Clicks > 1` and suppresses the ensuing navigation. [Shared geometry](../../Source/Overlays/Overview/AgentCardLayout.cs#L9) · [Picking](../../Source/Overlays/Overview/AgentCardController.cs#L33) · [Layer paint order](../../Source/Overlays/Overview/MissionCardLayer.cs#L42) · [Mouse Down](../../Source/Overlays/Overview/OverviewManager.Pointer.cs#L10) · [Double-click](../../Source/Overlays/Overview/OverviewManager.Pointer.cs#L387)
+- **Animation and idle work.** A full run uses 0, 65, 130, and 195 ms socket delays, clockwise on open and reversed on close. With 180 ms segments, the last socket reaches its exact endpoint at 375 ms. The gear uses 180 ms smoothstep. Closing sockets use smoothstep, opening sockets use ease-out-back capped at 1.12, and reversal samples the current values before dropping tracks already at the new target. Reduced motion, camera motion, and a pill settle the tracks. Document updates prepare transitions before frame publication. Iteration 2 centralizes the plan's 16 ms dispatcher cadence in the manager for production surfaces. It preserves the render-priority and demand rules, including demand from existing animated layers. Settled plugs add no periodic ticks or redraws. [Timing implementation](../../Modules/CanvasView/AgentCards/AgentPlugAnimationState.cs#L22) · [Document hook](../../Source/Overlays/Overview/OverviewManager.Annotations.cs#L131) · [Shared timer](../../Source/Overlays/Overview/OverviewManager.Frames.cs#L17) · [Surface demand](../../Source/Overlays/Overview/OverviewAnnotationSurface.cs#L110)
+- **Tooltip and STA safety.** The target is staged only for the owning pass. Gear text reflects the persisted target. A moving socket only acquires a tooltip after a subsequent eligible move in the settled state. Tooltip drawing runs through the existing passive WPF surface and `DrawingContext`, with the tests inspecting retained drawings through `DrawingVisual`. The 8-DIP gap and margins, 220-DIP width limit, above/below placement, and viewport clamping are in the painter. Static palette brushes, pens, and glyph geometry are frozen. Transforms and formatted text are scoped to a draw on the owning STA, all newly added drawing pushes have a matching pop, and transition/hover state is driven by existing UI-thread input, document publication, and dispatcher paths. [Hover policy](../../Source/Overlays/Overview/OverviewManager.AgentPlugs.cs#L108) · [Tooltip rendering](../../Source/Overlays/Overview/AgentPlugRenderer.cs#L14) · [Dispatcher staging](../../Source/Overlays/Overview/OverviewManager.Zones.cs#L313) · [Retained drawing test](../../Tests/AgentPlugInputTests.cs#L74)
+- **Win32 and cleanup.** The tooltip uses the existing annotation surface and window ownership. The diff introduces no tooltip HWND, hook, DWM resource, capture owner, or Z-order operation. The DPI handler reads the existing message inside `WndProc` and retains non-activating placement. Its native test frees the temporary RECT in `finally`. Capture loss, deactivation, and DPI notification clear the owning pass's hover. Desktop changes, hide, and disposal clear transition state. The manager stops the shared timer on hide and disposal, and independently hosted surfaces retain their unload cleanup. [Annotation window ownership](../../Source/Overlays/Overview/OverviewAnnotationWindow.cs#L47) · [DPI message handling](../../Source/Overlays/Overview/OverviewOverlay.cs#L331) · [Pass lifecycle](../../Source/Overlays/Overview/OverviewManager.cs#L549) · [Desktop reset](../../Source/Overlays/Overview/OverviewManager.Annotations.cs#L143) · [Timer stop on hide](../../Source/Overlays/Overview/OverviewManager.cs#L811) · [Disposal reset](../../Source/Overlays/Overview/OverviewManager.cs#L1292)
+- **Scope and repository cleanliness.** The range contains three descriptive commits, 20 production files and five test files. The branch resolves to the requested commit and descends from the Phase 1 merge through the approved plan commit. The origin points to the maintained `schnepg1` fork. The diff has no generated artifacts or whitespace errors. Socket drag, cables, satellites, and agent runtime changes remain outside this implementation.
+
+## Release test evidence
+
+| Run under `TestResults/` | Passed | Failed | Assessment |
+| --- | ---: | ---: | --- |
+| [`run-20261120-075252-38552/filtered`](../../TestResults/run-20261120-075252-38552/filtered/) | 179 | 0 | TRX totals 174 + 5 + 0. Includes all 35 Phase 2 plug cases. |
+| [`run-20261120-075423-30456/unit`](../../TestResults/run-20261120-075423-30456/unit/) | 2,073 | 0 | TRX totals 1,926 + 105 + 42. Includes 31 Phase 2 managed plug cases. |
+| [`run-20261120-075423-30456/native`](../../TestResults/run-20261120-075423-30456/native/) | 303 | 5 | 308 executed. All four native plug cases passed. |
+
+All three Iteration 2 regression tests passed in the focused run and in their respective full-run phases. The five native failures match §1.5 and the Iteration 1 TRX by case name, exact failure message, and first test-source stack frame. [Approved exception list](ARCHITECTURE_PLAN_agent_card_plugs.md#15-implementierungsfreigabe-und-native-baseline-ausnahme) · [Iteration 2 native TRX](../../TestResults/run-20261120-075423-30456/native/ESCEHA_DESKTOP-MROPOJ2_2026-11-20_07_55_08_net10.0.trx)
+
+| Approved native case | Observed signature | First test-source frame |
+| --- | --- | --- |
+| `WebResourcePlacementNativeTests.SmallWorkAreaCanZoomOutAndPanWithoutCancellingPlacement(keyboard: False)` | `InvalidOperationException`, nullable object must have a value | `WebResourcePlacementNativeTests.cs:143` |
+| `WebResourcePlacementNativeTests.SmallWorkAreaCanZoomOutAndPanWithoutCancellingPlacement(keyboard: True)` | `InvalidOperationException`, nullable object must have a value | `WebResourcePlacementNativeTests.cs:143` |
+| `OverviewToolIntegrationTests.WindowDoubleClickStillNavigatesAfterTheSecondMouseDownAcquiresOwnership` | Expected `Hidden`, actual `Zooming` | `OverviewToolIntegrationTests.cs:30` |
+| `ShapeEditorTests.ShapeEditorUIAllowsStylingDepthAndDimensions` | `InvalidOperationException`, sequence contains no matching element | `ShapeEditorTests.cs:127` |
+| `OverviewWindowInteractionIntegrationTests.InteractControlWheelPansCanvasWithoutActivatingApp` | Expected `1`, actual approximately `0.9` | `OverviewWindowInteractionIntegrationTests.cs:288` |
+
+The TRX files identify Release binaries in this worktree, postdate the reviewed commit, and follow the serialized runner's output layout. They do not record the tested Git SHA, exact invocation, mutex acquisition, locked restore, or build command. The branch and source audit used the requested commit range. This review inspected existing test artifacts without running a new build or test run. The runner would still return a failure exit code for the five known cases. [Serialized runner](../../Tools/Run-Tests.ps1#L39)
+
+## Disposition
+
+The reviewed commit is cleared for the Merger stage on `agent_card_plugs_refactoring` in `schnepg1/CanvasWindowComposer`.

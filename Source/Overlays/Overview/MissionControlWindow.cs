@@ -60,14 +60,21 @@ internal sealed class MissionControlWindow : FluentWindow
     private ComboBox? _agentSelector;
     private TextBox? _directoryInput;
     private AgentTerminalState _currentState = new(false, false, null, null, null, "Ready", true);
+    private AgentRuntimeView? _runtimeView;
+    private TextBlock? _plugSummary;
+    private TextBlock? _runtimeFeedback;
+    private Button? _resendContext;
+    private Func<AgentProfile>? _selectedProfile;
 
-    internal event Action? TerminalChanged;
     internal event Action? TerminalLayoutChanged;
     internal event Action? ExternalTerminalOpened;
     internal bool HasExpandedTerminal => _terminalPane != null;
 
     internal ComboBox? AgentSelector => _agentSelector;
     internal Button? LaunchButton => _launchButton;
+    internal Button? ResendContextButton => _resendContext;
+    internal TextBox? DirectoryInput => _directoryInput;
+    internal AgentRuntimeView? RuntimeView => _runtimeView;
 
     public MissionControlWindow(IntPtr owner, IAgentSessionManager herdr)
     {
@@ -409,7 +416,9 @@ internal sealed class MissionControlWindow : FluentWindow
     }
 
     public void ShowAgent(ZoneView? mission, MissionAgentCard card, AgentStatusReport? status, string? folder,
-        Func<bool, bool> setLocked, Func<string, bool>? saveFolder, Action showMission)
+        Func<bool, bool> setLocked, Func<string, bool>? saveFolder, Action showMission,
+        Func<AgentProfile, string, CancellationToken, Task<AgentRuntimeResult>>? start = null,
+        Func<CancellationToken, Task<AgentRuntimeResult>>? resend = null, Action? refresh = null)
     {
         _body.Children.Clear();
 
@@ -623,6 +632,8 @@ internal sealed class MissionControlWindow : FluentWindow
             if (selector.SelectedItem is AgentProfile directProfile) return directProfile;
             return _herdr.DefaultAgent;
         }
+        _selectedProfile = GetSelectedAgent;
+        _currentState = _currentState with { CanEditDirectory = saveFolder != null };
 
         selector.SelectionChanged += (_, _) =>
         {
@@ -650,6 +661,17 @@ internal sealed class MissionControlWindow : FluentWindow
         var launchCard = CreateCard(launchStack);
         _body.Children.Add(launchCard);
         _body.Children.Add(_feedbackBanner);
+
+        var plugs = new StackPanel();
+        plugs.Children.Add(SectionTitle("Agent plugs", ""));
+        _plugSummary = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = MissionControlTheme.TextFeedback };
+        _runtimeFeedback = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = MissionControlTheme.TextFeedback };
+        _resendContext = ActionButton(AgentRuntimeView.PendingLabel, () => { }, SymbolRegular.ArrowClockwise20);
+        _resendContext.Visibility = Visibility.Collapsed;
+        plugs.Children.Add(_plugSummary);
+        plugs.Children.Add(_resendContext);
+        plugs.Children.Add(_runtimeFeedback);
+        _body.Children.Add(CreateCard(plugs));
 
         void Expand(bool observe)
         {
@@ -682,22 +704,6 @@ internal sealed class MissionControlWindow : FluentWindow
             TerminalLayoutChanged?.Invoke();
         };
 
-        HerdrSessions.Terminal? terminal = null;
-        async Task Load(CancellationToken token)
-        {
-            terminal = await _herdr.Find(card.Id, token);
-            string feedback = terminal switch
-            {
-                { IsLive: true } live => $"{live.Address} · {live.AgentState ?? "No status reported"}",
-                { } ended => $"{ended.Address} · Session ended",
-                _ => "No Herdr terminal linked."
-            };
-            if (terminal is { IsLive: true, WorkingDirectory: { } cwd }) directory.Text = cwd;
-            _currentState = new(false, terminal?.IsLive == true, terminal?.Address, terminal?.AgentState, terminal?.WorkingDirectory, feedback, saveFolder != null);
-            ApplyTerminalState(_currentState, GetSelectedAgent());
-            TerminalChanged?.Invoke();
-        }
-
         async Task Run(Func<CancellationToken, Task> action)
         {
             var token = _lifetime.Token;
@@ -729,23 +735,68 @@ internal sealed class MissionControlWindow : FluentWindow
 
         launch.Click += async (_, _) => await Run(async token =>
         {
-            var selected = GetSelectedAgent();
-            if (await _herdr.Find(card.Id, token) is not { IsLive: true })
-                await _herdr.StartAgent(selected, directory.Text.Trim(), card.Id, token, card.Prompt);
-            await Load(token);
+            if (start == null) return;
+            // Closing Mission Control must not abort an in-flight launch or initial plug injection.
+            var result = await start(GetSelectedAgent(), directory.Text.Trim(), CancellationToken.None);
+            if (token.IsCancellationRequested) return;
+            if (result.Terminal != null) UpdateObservedTerminal(result.Terminal, true);
+            if (result.Delivery.Message != null)
+                _currentState = _currentState with { FeedbackMessage = result.Delivery.Message };
         });
+        _resendContext.Click += async (_, _) =>
+        {
+            if (resend == null || _runtimeView?.Action != AgentContextAction.Pending) return;
+            var result = await resend(CancellationToken.None);
+            if (!_lifetime.IsCancellationRequested && result.Delivery.Message != null)
+                _runtimeFeedback.Text = result.Delivery.Message;
+        };
         _watchButton.Click += (_, _) => Expand(observe: true);
         _controlButton.Click += (_, _) => Expand(observe: false);
         _externalButton.Click += async (_, _) => await Run(async token =>
         {
-            await _herdr.Open(card.Id, terminal!.Address, observe: false, token);
+            if (_currentState.Address is not { } address) return;
+            await _herdr.Open(card.Id, address, observe: false, token);
             ExternalTerminalOpened?.Invoke();
         });
-        _refreshButton.Click += async (_, _) => await Run(Load);
-        Loaded += async (_, _) => await Run(Load);
+        _refreshButton.Click += (_, _) => refresh?.Invoke();
 
         // Initial visual state
         ApplyTerminalState(_currentState, GetSelectedAgent());
+    }
+
+    internal void UpdateAgentRuntime(AgentRuntimeView view)
+    {
+        Dispatcher.VerifyAccess();
+        _runtimeView = view;
+        if (_plugSummary == null || _resendContext == null || _runtimeFeedback == null) return;
+        _plugSummary.Text = view.PlugSummary;
+        _runtimeFeedback.Text = view.Feedback ?? "";
+        _runtimeFeedback.Visibility = view.Feedback == null ? Visibility.Collapsed : Visibility.Visible;
+        _resendContext.Content = view.ActionLabel;
+        _resendContext.IsEnabled = view.Action == AgentContextAction.Pending;
+        _resendContext.Visibility = view.Action == AgentContextAction.Hidden ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    internal void UpdateObservedTerminal(HerdrSessions.Terminal? terminal, bool connected)
+    {
+        Dispatcher.VerifyAccess();
+        if (_selectedProfile == null) return;
+        string feedback = !connected ? "Herdr disconnected" : terminal switch
+        {
+            { IsUncertain: true } => "The linked terminal could not be verified.",
+            { IsLive: true } live => $"{live.Address} · {live.AgentState ?? "No status reported"}",
+            { } ended => $"{ended.Address} · Session ended",
+            _ => "No Herdr terminal linked."
+        };
+        _currentState = _currentState with
+        {
+            IsLive = terminal?.IsLive == true,
+            Address = terminal?.Address,
+            AgentState = terminal?.AgentState,
+            WorkingDirectory = terminal?.WorkingDirectory,
+            FeedbackMessage = feedback
+        };
+        ApplyTerminalState(_currentState, _selectedProfile());
     }
 
     private void ApplyTerminalState(AgentTerminalState state, AgentProfile selected)

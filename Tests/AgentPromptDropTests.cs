@@ -278,7 +278,7 @@ public class AgentPromptDropTests
     }
 
     [Fact]
-    public void TryPromptAgentWithTextCard_PassesCardsAgentProfileToSendPrompt()
+    public void ConfirmedDropStartsOfflineAgentWithProfileAndAssembledTask()
     {
         WorkspaceViewTests.OnSta(() =>
         {
@@ -291,6 +291,7 @@ public class AgentPromptDropTests
             string folder = Path.Combine(Path.GetTempPath(), "test-drop-" + Guid.NewGuid().ToString("N"));
             try
             {
+                agentCard = agentCard with { AgentWorkingFolder = folder };
                 using var overview = CreateTestOverview(desktop, folder, [agentCard, textCard]);
                 var mockHerdr = (MockAgentSessionManager)overview.HerdrSessions;
                 overview.PromptConfirmationDialog = (_, _, prompt) => (true, prompt);
@@ -298,12 +299,12 @@ public class AgentPromptDropTests
                 bool handled = overview.TryPromptAgentWithTextCard(textCard, new MissionAgentCard(agentCard));
 
                 Assert.True(handled);
-                Assert.True(System.Threading.SpinWait.SpinUntil(() => !mockHerdr.SentPromptRequests.IsEmpty, TimeSpan.FromSeconds(5)));
-                Assert.True(mockHerdr.SentPromptRequests.TryDequeue(out var sent));
+                AgentRuntimeOverviewIntegrationTests.PumpUntil(() => !mockHerdr.StartedAgents.IsEmpty);
+                Assert.True(mockHerdr.StartedAgents.TryDequeue(out var sent));
                 Assert.Equal(agentCard.Id, sent.Card);
-                Assert.Equal("Check turbo permissions", sent.Prompt);
-                Assert.NotNull(sent.Agent);
-                Assert.Equal("gemini", sent.Agent!.Id);
+                Assert.Equal("## [TASK]\n\n> Check turbo permissions", sent.Prompt);
+                Assert.Equal("gemini", sent.Agent.Id);
+                Assert.Equal("Check turbo permissions", overview.Annotations!.Items.Single(a => a.Id == agentCard.Id).AgentPrompt);
             }
             finally
             {

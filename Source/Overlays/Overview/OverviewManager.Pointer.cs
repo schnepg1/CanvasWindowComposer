@@ -9,6 +9,14 @@ internal sealed partial class OverviewManager
 {
     private void HandleMouseDown(OverviewOverlay pass, MouseEventArgs e)
     {
+        if (RouteAgentContextDown(pass, e)) return;
+        if (OwnsAgentPlugDrag) return;
+        if (IsRepeatedTrayClick(pass, e)) return;
+        _lastTrayClick = null;
+        bool allowPlugToggle = e.Button == MouseButtons.Left && CanUseAgentPlugChrome;
+        ClearAgentPlugHover();
+        ClearContextResendHover();
+        ClearAgentContextHover();
         if (DesktopHandoffPending) { StopDesktopPanWithClick(pass, e); return; }
         if (PeekWorking && RoutePeekMouse(new(new(e.X + pass.OriginX, e.Y + pass.OriginY), e.Button, true, false,
             Clicks: e.Clicks, Modifiers: InteractionKeys))) return;
@@ -58,7 +66,7 @@ internal sealed partial class OverviewManager
             return;
         }
 
-        bool isSpaceDown = (PInvoke.GetAsyncKeyState((int)VIRTUAL_KEY.VK_SPACE) & 0x8000) != 0;
+        bool isSpaceDown = _isSpaceHeld();
         if (e.Button == MouseButtons.Middle || (e.Button == MouseButtons.Left && isSpaceDown))
         {
             _tools.TryBeginNavigation(CanvasInteractionKind.Pan, pointer);
@@ -68,7 +76,15 @@ internal sealed partial class OverviewManager
             BeginPan();
             return;
         }
-        if (TryInspectMission(pointer)) return;
+        if (TryUseOccupiedTray(pointer)) return;
+        if (e.Clicks <= 1 && !_tools.Active && _tools.TryBeginTool(pointer, _agentPlugTool))
+        {
+            ApplyPointerCapture();
+            RefreshToolPreview();
+            return;
+        }
+        if (e.Button == MouseButtons.Left && HitAgentPlugChrome(pointer, _gestureClock.TickCount64) is { IsGear: false }) return;
+        if (TryInspectMission(pointer, e.Clicks, allowPlugToggle)) return;
         if (_tools.TryBeginTool(pointer)) { ApplyPointerCapture(); RefreshToolPreview(); return; }
         if (e.Button == MouseButtons.Left)
         {
@@ -123,6 +139,25 @@ internal sealed partial class OverviewManager
 
     private void HandleMouseMove(OverviewOverlay pass, MouseEventArgs e)
     {
+        var pointer = Pointer(pass, e);
+        if (RouteAgentContextMove(pass, pointer)) return;
+        if (OwnsAgentPlugDrag)
+        {
+            ValidateAgentPlugDrag();
+            if (_tools.MoveTool(pointer) && _tools.OwnsSurface(pointer.SurfaceId)) pass.Cursor = Cursors.SizeAll;
+            RefreshToolPreview();
+            return;
+        }
+        if (ObserveAgentContextHover(pointer))
+        {
+            ClearAgentPlugHover();
+            ResetPeekHover();
+            pass.Cursor = _agentContextHover?.Header == AgentContextHeader.Search ? Cursors.Hand : Cursors.Default;
+            return;
+        }
+        bool resendHit = ObserveContextResendHover(pointer);
+        if (resendHit) ClearAgentPlugHover();
+        bool plugHit = resendHit || ObserveAgentPlugHover(pass, pointer);
         if (DesktopHandoffPending) return;
         if (PeekWorking && RoutePeekMouse(new(new(e.X + pass.OriginX, e.Y + pass.OriginY), MouseButtons.None, false, false,
             Modifiers: InteractionKeys))) return;
@@ -169,10 +204,15 @@ internal sealed partial class OverviewManager
         }
         UpdateInventoryDropHover(pass, e);
         if (!_cfg.InputEnabled || _annotationEditor != null || _shapeEditor != null) return;
-        ObserveWindowPeek(pass, new(vx, vy));
+        if (plugHit) ResetPeekHover();
+        else ObserveWindowPeek(pass, new(vx, vy));
         if (RouteCanvasWindowPointer(pass, e)) return;
+        if (resendHit)
+        {
+            pass.Cursor = Cursors.Hand;
+            return;
+        }
 
-        var pointer = Pointer(pass, e);
         if (_tools.MoveTool(pointer)) { RefreshToolPreview(); return; }
         if (_tools.Active && !_tools.OwnsSurface(pointer.SurfaceId)) return;
         var hoverWorld = _camera.WorldFromVirtual(vx, vy);
@@ -184,7 +224,7 @@ internal sealed partial class OverviewManager
             _hoveredPlaceholder = hovered;
             _visualFrames.Request();
         }
-        bool isSpaceDown = (PInvoke.GetAsyncKeyState((int)VIRTUAL_KEY.VK_SPACE) & 0x8000) != 0;
+        bool isSpaceDown = _isSpaceHeld();
         pass.Cursor = _tools.Kind == CanvasInteractionKind.Pan || (isSpaceDown && _annotationEditor == null)
             ? Cursors.Hand
             : _tools.CursorAt(pointer) switch
@@ -245,6 +285,13 @@ internal sealed partial class OverviewManager
 
     private void HandleMouseUp(OverviewOverlay pass, MouseEventArgs e)
     {
+        if (RouteAgentContextUp(Pointer(pass, e), e.Button)) return;
+        if (OwnsAgentPlugDrag)
+        {
+            try { _tools.CompleteTool(Pointer(pass, e)); }
+            finally { ApplyPointerCapture(); RefreshToolPreview(); }
+            return;
+        }
         if (DesktopHandoffPending) { CompleteDesktopStoppingClick(pass, e); return; }
         if (PeekWorking && RoutePeekMouse(new(new(e.X + pass.OriginX, e.Y + pass.OriginY), e.Button, false, true,
             Modifiers: InteractionKeys))) return;
@@ -252,6 +299,12 @@ internal sealed partial class OverviewManager
         if (TryCollectInventoryDrop(pass, e)) return;
         if (CompleteDesktopStoppingClick(pass, e)) return;
         _visualFrames.Flush();
+        if (_tools.OwnsSurface(_passes.IndexOf(pass)) && e.Button == MouseButtons.Left && HasBlockingModalOrDropdownUi
+            && TrayDragSource(_selectionTool?.MovePreview) != null)
+        {
+            CancelInteraction();
+            return;
+        }
         if (e.Button == MouseButtons.Right && ((_windowContextMenu != null && _windowContextMenu.Visible)
             || (_interactionMenu != null && _interactionMenu.Visible)
             || (_activeCardMenu != null && _activeCardMenu.Visible)
@@ -266,7 +319,12 @@ internal sealed partial class OverviewManager
         if (_tools.Kind == CanvasInteractionKind.Tool)
         {
             try { _tools.CompleteTool(pointer); }
-            finally { ApplyPointerCapture(); RefreshToolPreview(); }
+            finally
+            {
+                if (_selectionTool?.HasPendingInteraction != true) ClearTrayDropIntent();
+                ApplyPointerCapture();
+                RefreshToolPreview();
+            }
             return;
         }
         var ended = _tools.EndNavigation(pointer);
@@ -298,6 +356,14 @@ internal sealed partial class OverviewManager
 
     private void HandleMouseWheel(OverviewOverlay pass, int x, int y, int delta, bool horizontal, bool control, bool shift, bool isTouchpad = false)
     {
+        if (_agentContextSession is { } context)
+        {
+            if (ValidateAgentContext() && !horizontal) AdjustAgentContextRadius(context, delta / 120.0);
+            return;
+        }
+        if (OwnsAgentPlugDrag) return;
+        ClearAgentPlugHover();
+        ClearAgentContextHover();
         if (DesktopHandoffPending) return;
         if (PeekWorking && RoutePeekMouse(new(new(x + pass.OriginX, y + pass.OriginY), MouseButtons.None, false, false,
             Wheel: true, Delta: delta, Horizontal: horizontal, Modifiers: InteractionKeys))) return;
@@ -323,6 +389,10 @@ internal sealed partial class OverviewManager
 
     private void HandleGestureZoom(OverviewOverlay pass, int x, int y, double notches)
     {
+        if (_agentContextSession != null) { ValidateAgentContext(); return; }
+        if (OwnsAgentPlugDrag) return;
+        ClearAgentPlugHover();
+        ClearAgentContextHover();
         if (DesktopHandoffPending) return;
         if (PeekWorking) CloseWindowPeek();
         ResetPeekHover();
@@ -339,7 +409,7 @@ internal sealed partial class OverviewManager
 
     private void PanOverview(double virtualDx, double virtualDy)
     {
-        if (virtualDx == 0 && virtualDy == 0) return;
+        if (_agentContextSession != null || (virtualDx == 0 && virtualDy == 0)) return;
         CloseWindowPeek();
         ResetPeekHover();
         StopWindowNavigation();
@@ -357,6 +427,7 @@ internal sealed partial class OverviewManager
 
     private void ZoomOverview(int virtualX, int virtualY, double notches)
     {
+        if (_agentContextSession != null) return;
         CloseWindowPeek();
         ResetPeekHover();
         StopTutorialTravel();
@@ -380,8 +451,13 @@ internal sealed partial class OverviewManager
 
     private void HandleDoubleClick(OverviewOverlay pass, MouseEventArgs e)
     {
+        if (_agentContextSession != null || IsRepeatedAgentContextClick(pass, e)) return;
+        if (OwnsAgentPlugDrag) return;
+        if (IsRepeatedTrayClick(pass, e)) return;
         if (DesktopHandoffPending) return;
         if (PlacingWebResource) return;
+        bool plugHit = e.Button == MouseButtons.Left
+            && HitAgentPlugChrome(Pointer(pass, e), _gestureClock.TickCount64) != null;
         CancelSmoothZoom();
         _visualFrames.RequestAndFlush();
         if (CloseActiveMenus()) return;
@@ -408,6 +484,10 @@ internal sealed partial class OverviewManager
             return;
         }
         if (_composerWindow != null || ((_dispatchInteractionKeys ?? Control.ModifierKeys) & Keys.Control) != 0) return;
+        if (plugHit) return;
+        var doubleClick = Pointer(pass, e);
+        if (doubleClick.Button == CanvasPointerButton.Left && doubleClick.Modifiers == CanvasModifiers.None
+            && (IsRepeatedContextResend(doubleClick) || (CanUseContextResend && HitContextResend(doubleClick) != null))) return;
         if (e.Button == MouseButtons.Left && HitMissionCard(Pointer(pass, e)) is { } missionCard)
         {
             ExpandAndFlyToAgentCard(missionCard);

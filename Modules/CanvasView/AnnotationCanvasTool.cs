@@ -24,7 +24,14 @@ public sealed class AnnotationCanvasTool(AnnotationDocument document, Func<Guid>
     private int _handle = -1;
     private bool _active, _creating;
     public bool HasPendingInteraction => _active;
-    public CanvasAnnotation? Selected => document.Items.FirstOrDefault(a=>a.Id==SelectedId && a.DesktopId==desktop() && a.AgentTaskId.Length==0);
+    public CanvasAnnotation? Selected => document.Items.FirstOrDefault(a => a.Id == SelectedId && IsFreeTarget(a));
+    private bool IsFreeTarget(CanvasAnnotation item) => item.DesktopId == desktop() && item.AgentTaskId.Length == 0
+        && !document.IsHiddenByPlugDocking(item);
+    public void PruneDockedSelection()
+    {
+        if (SelectedId is { } id && document.Items.Any(a => a.Id == id && document.IsHiddenByPlugDocking(a)))
+            ClearSelection();
+    }
     public event Action<CanvasAnnotation>? EditTextRequested;
     public void SetMode(AnnotationMode mode) { Cancel(); Mode=mode; if (mode==AnnotationMode.Navigate) SelectedId=null; }
     public void ClearSelection() { Cancel(); SelectedId=null; }
@@ -69,7 +76,7 @@ public sealed class AnnotationCanvasTool(AnnotationDocument document, Func<Guid>
     }
     /// <summary>The focused element, or the explicitly requested same-kind group.</summary>
     private CanvasAnnotation[] ResolveTargets(IReadOnlyCollection<Guid>? targets) => targets is { Count: > 0 }
-        ? document.Items.Where(a => targets.Contains(a.Id) && a.DesktopId == desktop() && a.AgentTaskId.Length == 0).ToArray()
+        ? document.Items.Where(a => targets.Contains(a.Id) && IsFreeTarget(a)).ToArray()
         : Selected is {} selected ? [selected] : [];
     /// <summary>Applies a style edit to the focused element or every group member as one undoable step.</summary>
     private void ApplyToTargets(IReadOnlyCollection<Guid>? targets, Func<CanvasAnnotation, CanvasAnnotation> edit)
@@ -78,8 +85,8 @@ public sealed class AnnotationCanvasTool(AnnotationDocument document, Func<Guid>
         if (items.Length == 0) return;
         document.ApplyBatch(document.Revision, desktop(), items.Select(edit).ToArray());
     }
-    public CanvasAnnotation? Hit(CanvasPointer pointer) => document.Items.LastOrDefault(a=>a.DesktopId==desktop() && !a.InInventory
-        && a.AgentTaskId.Length==0 && AnnotationGeometry.Hit(a,pointer.World,pointer.View));
+    public CanvasAnnotation? Hit(CanvasPointer pointer) => document.Items.LastOrDefault(a => !a.InInventory
+        && IsFreeTarget(a) && AnnotationGeometry.Hit(a,pointer.World,pointer.View));
     public bool PointerDown(CanvasPointer p)
     {
         if (p.Button!=CanvasPointerButton.Left || Mode==AnnotationMode.Navigate) return false;
@@ -156,7 +163,7 @@ public sealed class AnnotationCanvasTool(AnnotationDocument document, Func<Guid>
         double height=Math.Sign(dy)==0?DefaultTextCardHeight:Math.Sign(dy)*Math.Max(Math.Abs(dy),MinimumTextCardHeight);
         return item with { B=new(item.A.X+width,item.A.Y+height) };
     }
-    public void Select(Guid id) { Cancel(); SelectedId=document.Items.Any(a=>a.Id==id && a.DesktopId==desktop() && a.AgentTaskId.Length==0)?id:null; }
+    public void Select(Guid id) { Cancel(); SelectedId = document.Items.Any(a => a.Id == id && IsFreeTarget(a)) ? id : null; }
     public void Delete() { if (Selected is {} item) document.Delete(desktop(),item.Id); ClearSelection(); }
     public void Cancel() { _active=false; _creating=false; Preview=null; _original=null; _handle=-1; }
     public CanvasCursor CursorAt(CanvasPointer p)

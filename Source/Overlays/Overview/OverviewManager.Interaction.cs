@@ -206,6 +206,9 @@ internal sealed partial class OverviewManager
 
     private void OnInteractionForegroundChanged(IntPtr window)
     {
+        if ((_agentContextSession != null || _agentContextConsumedKeys.Count > 0) && window != IntPtr.Zero
+            && !_passes.Exists(pass => pass.IsHandleCreated && pass.Handle == window))
+            OnAgentContextFocusLost();
         if (TryUsePeekForeground(window)) return;
         if (PeekWorking && PeekRootCurrent && (window == _peekRoot || _interactionApi.IsOwnedBy(window, _peekRoot)))
         { HandOffPeekToDesktop(); return; }

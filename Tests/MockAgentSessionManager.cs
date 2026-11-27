@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -8,22 +9,27 @@ namespace CanvasDesktop.Tests;
 
 internal sealed class MockAgentSessionManager : IAgentSessionManager
 {
-    public IReadOnlyList<AgentProfile> SupportedAgents => HerdrSessions.SupportedAgents;
-    public AgentProfile DefaultAgent => HerdrSessions.DefaultAgent;
-    public AgentProfile FindAgent(string? id) => HerdrSessions.FindAgent(id);
+    public IReadOnlyList<AgentProfile> SupportedAgents { get; init; } = HerdrSessions.SupportedAgents;
+    public AgentProfile DefaultAgent => SupportedAgents[0];
+    public AgentProfile FindAgent(string? id) =>
+        SupportedAgents.FirstOrDefault(agent => string.Equals(agent.Id, id, StringComparison.OrdinalIgnoreCase)) ?? DefaultAgent;
 
-    public List<(Guid Card, string Prompt, string? Folder)> SentPrompts { get; } = [];
-    public ConcurrentQueue<(Guid Card, string Prompt, string? Folder, AgentProfile? Agent)> SentPromptRequests { get; } = new();
-    public List<(Guid Card, AgentProfile Agent, string Folder)> StartedAgents { get; } = [];
-    public List<Guid> StoppedAgents { get; } = [];
+    public ConcurrentQueue<(Guid Card, AgentSessionKey Session, string Text)> LiveSends { get; } = new();
+    public ConcurrentQueue<(Guid Card, AgentProfile Agent, string Folder, string? Prompt)> StartedAgents { get; } = new();
+    public ConcurrentQueue<Guid> StoppedAgents { get; } = new();
+    public ConcurrentDictionary<Guid, HerdrSessions.Terminal> Terminals { get; } = new();
+    public Func<string, CancellationToken, Task<AgentDeliveryResult>>? Deliver { get; set; }
+    public Func<CancellationToken, Task<Dictionary<Guid, HerdrSessions.Terminal>>>? Observe { get; set; }
 
     public Task<HerdrSessions.Terminal?> Find(Guid card, CancellationToken cancellation) =>
-        Task.FromResult<HerdrSessions.Terminal?>(null);
+        Task.FromResult(Terminals.GetValueOrDefault(card));
 
     public Task<HerdrSessions.Terminal> StartAgent(AgentProfile agent, string folder, Guid card, CancellationToken cancellation, string? prompt = null)
     {
-        StartedAgents.Add((card, agent, folder));
-        return Task.FromResult(new HerdrSessions.Terminal("t0", "live", "idle", folder));
+        StartedAgents.Enqueue((card, agent, folder, prompt));
+        var terminal = Live(card, folder);
+        Terminals[card] = terminal;
+        return Task.FromResult(terminal);
     }
 
     public Task<HerdrSessions.Terminal> StartCodex(string folder, Guid card, CancellationToken cancellation, string? prompt = null) =>
@@ -31,19 +37,22 @@ internal sealed class MockAgentSessionManager : IAgentSessionManager
 
     public Task StopAgent(Guid card, CancellationToken cancellation)
     {
-        StoppedAgents.Add(card);
+        StoppedAgents.Enqueue(card);
+        Terminals.TryRemove(card, out _);
         return Task.CompletedTask;
     }
 
-    public Task SendPrompt(Guid card, string prompt, string? folder, CancellationToken cancellation, AgentProfile? agent = null)
+    public Task<AgentDeliveryResult> SendToLiveAgent(Guid card, AgentSessionKey expected, string text, CancellationToken cancellation)
     {
-        SentPrompts.Add((card, prompt, folder));
-        SentPromptRequests.Enqueue((card, prompt, folder, agent));
-        return Task.CompletedTask;
+        LiveSends.Enqueue((card, expected, text));
+        return Deliver?.Invoke(text, cancellation) ?? Task.FromResult(AgentDeliveryResult.Accepted);
     }
 
     public Task<Dictionary<Guid, HerdrSessions.Terminal>> Snapshot(CancellationToken cancellation) =>
-        Task.FromResult(new Dictionary<Guid, HerdrSessions.Terminal>());
+        Observe?.Invoke(cancellation) ?? Task.FromResult(new Dictionary<Guid, HerdrSessions.Terminal>(Terminals));
+
+    public static HerdrSessions.Terminal Live(Guid card, string? folder = null, string core = "core", ulong created = 1) =>
+        new("t0", "live", "idle", folder) { SessionKey = new(card, core, "t0", created) };
 
     public IReadOnlyList<HerdrSessions.Terminal> Sessions { get; set; } = [];
 
