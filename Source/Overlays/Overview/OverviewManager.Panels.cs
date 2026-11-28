@@ -86,6 +86,10 @@ internal sealed partial class OverviewManager
         _layerCoordinator.Register(CanvasLayerTier.PeekPreview, "PeekPreview",
             () => _peekWindow?.RaiseWithoutActivation(),
             () => _peekWindow is { IsDisposed: false, Visible: true });
+
+        _layerCoordinator.Register(CanvasLayerTier.ContextPopups, "AgentSkillsPicker",
+            () => _skillsPicker?.RaiseWithoutActivation(),
+            () => _skillsPicker is { IsVisible: true });
     }
 
     private void EnsurePassesBelowCeilingIfNeeded()

@@ -52,6 +52,7 @@ public sealed class AgentCableRenderingTests
     [InlineData(AgentPlugKind.Context, 2, true)]
     [InlineData(AgentPlugKind.KnowledgeBrain, 2, false)]
     [InlineData(AgentPlugKind.Rules, 1, true)]
+    [InlineData(AgentPlugKind.Skills, 2, true)]
     public void EachNodeHasItsOwnColorIconAndPassivePlaceholder(AgentPlugKind kind, int iconCount, bool dashed)
         => WorkspaceViewTests.OnSta(() =>
         {

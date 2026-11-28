@@ -240,7 +240,8 @@ internal sealed class MissionControlWindow : FluentWindow
 
     public void ShowMission(ZoneView mission, IReadOnlyList<MissionAgentCard> cards, Action<MissionAgentCard> inspect,
         Func<bool, bool> setLocked, Func<string, bool> addAgent, Func<bool>? deleteMission = null,
-        Action? backToMissions = null, Func<MissionAgentCard, bool>? deleteAgent = null)
+        Action? backToMissions = null, Func<MissionAgentCard, bool>? deleteAgent = null,
+        IReadOnlyList<AgentTemplate>? templates = null, Func<AgentTemplate, bool>? addAgentFromTemplate = null)
     {
         _body.Children.Clear();
 
@@ -373,7 +374,54 @@ internal sealed class MissionControlWindow : FluentWindow
 
         var addAgentCard = CreateCard(BuildNameEntry("Agent name", "Add agent", addAgent, "Could not add the agent to this mission.", SymbolRegular.Add20));
         _body.Children.Add(addAgentCard);
+
+        if (addAgentFromTemplate != null && templates is { Count: > 0 })
+        {
+            _body.Children.Add(CreateCard(BuildTemplateEntry(templates, addAgentFromTemplate)));
+        }
+
         _body.Children.Add(_feedbackBanner);
+    }
+
+    private FrameworkElement BuildTemplateEntry(
+        IReadOnlyList<AgentTemplate> templates,
+        Func<AgentTemplate, bool> addAgentFromTemplate)
+    {
+        var panel = new StackPanel();
+        panel.Children.Add(SectionTitle("Add from Template", "Instantiate a saved agent template into this mission"));
+
+        var grid = new Grid { Margin = new Thickness(0, 4, 0, 0) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var selector = new ComboBox
+        {
+            ItemsSource = templates,
+            DisplayMemberPath = nameof(AgentTemplate.Name),
+            SelectedIndex = 0,
+            Margin = new Thickness(0, 0, 8, 0),
+            VerticalContentAlignment = VerticalAlignment.Center
+        };
+        System.Windows.Automation.AutomationProperties.SetName(selector, "Agent template");
+        Grid.SetColumn(selector, 0);
+        grid.Children.Add(selector);
+
+        var addButton = ActionButton("Add template", () =>
+        {
+            if (selector.SelectedItem is not AgentTemplate selected)
+            {
+                _feedback.Text = "Select an agent template.";
+                return;
+            }
+            if (!addAgentFromTemplate(selected))
+                _feedback.Text = "Could not add the template agent to this mission.";
+        }, SymbolRegular.Sparkle20, ControlAppearance.Secondary);
+        addButton.Margin = new Thickness(0);
+        Grid.SetColumn(addButton, 1);
+        grid.Children.Add(addButton);
+
+        panel.Children.Add(grid);
+        return panel;
     }
 
     private FrameworkElement BuildNameEntry(string label, string action, Func<string, bool> submit, string error, SymbolRegular symbol)

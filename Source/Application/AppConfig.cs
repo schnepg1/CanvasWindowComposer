@@ -67,6 +67,8 @@ internal interface IAppConfig
     long OverviewCardImageBudgetBytes => OverviewZoomDefaults.DefaultCardImageBudgetBytes;
     int OverviewCardImageMaxCount => OverviewZoomDefaults.DefaultCardImageMaxCount;
     string DictationServerUrl => DictationDefaults.DefaultBaseUrl;
+    string SkillLibraryPath => AppConfig.DefaultSkillLibraryPath;
+    bool AutoImportExternalSkills => true;
 }
 
 /// <summary>
@@ -83,7 +85,10 @@ internal sealed class AppConfig : IAppConfig, IDisposable
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "CanvasWindowComposer");
 
+    public static string DefaultSkillLibraryPath => Path.Combine(ConfigDir, "skills");
+
     private readonly string _configPath;
+    private readonly string _defaultSkillLibraryPath;
     private const long ReloadDebounceMs = 200;
 
     private readonly IClock _clock;
@@ -135,11 +140,16 @@ internal sealed class AppConfig : IAppConfig, IDisposable
     public double OverviewSimpleCardExitZoom { get; private set; } = OverviewZoomDefaults.SimpleCardExit;
     public double MaximumZoom { get; private set; } = OverviewZoomDefaults.MaximumZoom;
     public string DictationServerUrl { get; private set; } = DictationDefaults.DefaultBaseUrl;
+    public string SkillLibraryPath { get; private set; }
+    public bool AutoImportExternalSkills { get; private set; } = true;
 
     public AppConfig(IClock? clock = null, string? directory = null)
     {
         _clock = clock ?? SystemClock.Instance;
-        _configPath = Path.Combine(directory ?? ConfigDir, "config.ini");
+        string baseDir = string.IsNullOrWhiteSpace(directory) ? ConfigDir : Path.GetFullPath(directory);
+        _configPath = Path.Combine(baseDir, "config.ini");
+        _defaultSkillLibraryPath = Path.Combine(baseDir, "skills");
+        SkillLibraryPath = _defaultSkillLibraryPath;
     }
 
     public void Load()
@@ -207,6 +217,45 @@ internal sealed class AppConfig : IAppConfig, IDisposable
             DictationServerUrl = values.TryGetValue("DictationServerUrl", out var dictationServerUrl)
                 ? DictationDefaults.NormalizeOrDefault(dictationServerUrl)
                 : DictationDefaults.DefaultBaseUrl;
+            SkillLibraryPath = values.TryGetValue("SkillLibraryPath", out var skillLibPath) && !string.IsNullOrWhiteSpace(skillLibPath)
+                ? Path.GetFullPath(Environment.ExpandEnvironmentVariables(skillLibPath))
+                : _defaultSkillLibraryPath;
+            AutoImportExternalSkills = GetBool(values, "AutoImportExternalSkills", defaultValue: true);
+        }
+    }
+
+    public string EnsureSkillLibraryDirectory()
+    {
+        string path;
+        lock (_watcherGate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            path = SkillLibraryPath;
+        }
+        Directory.CreateDirectory(path);
+        return path;
+    }
+
+    public void SetSkillLibraryPath(string? path)
+    {
+        lock (_watcherGate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            string resolved = string.IsNullOrWhiteSpace(path)
+                ? _defaultSkillLibraryPath
+                : Path.GetFullPath(Environment.ExpandEnvironmentVariables(path));
+            WriteStrings(new(StringComparer.OrdinalIgnoreCase) { ["SkillLibraryPath"] = resolved });
+            SkillLibraryPath = resolved;
+        }
+    }
+
+    public void SetAutoImportExternalSkills(bool enabled)
+    {
+        lock (_watcherGate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            WriteBool("AutoImportExternalSkills", enabled);
+            AutoImportExternalSkills = enabled;
         }
     }
 
@@ -468,6 +517,10 @@ internal sealed class AppConfig : IAppConfig, IDisposable
 
 ; Local speech-to-text transcription server URL for text card dictation
 ;DictationServerUrl=http://127.0.0.1:8765
+
+; Unified passive skill library directory and external CLI auto-import
+;SkillLibraryPath=
+;AutoImportExternalSkills=true
 ");
     }
 

@@ -40,6 +40,7 @@ internal sealed class ZoneWorkspaceWindow : FluentWindow
     private readonly IZoneLayoutCommands? _history;
     private readonly Action<bool>? _replay;
     private readonly Action<Guid>? _chooseProjectFolder;
+    private readonly Func<SkillLibraryService>? _skillLibrary;
 
     private readonly TextBox _search = new()
     {
@@ -69,6 +70,8 @@ internal sealed class ZoneWorkspaceWindow : FluentWindow
     private Button _removeButton = null!;
     private Button _membersButton = null!;
     private Button _folderButton = null!;
+    private Button _skillsButton = null!;
+    private System.Windows.Controls.CheckBox _ignoreProjectSkillsBox = null!;
     private Button _undo = null!;
     private Button _redo = null!;
     private readonly TextBlock _folderPath = new()
@@ -76,6 +79,11 @@ internal sealed class ZoneWorkspaceWindow : FluentWindow
         FontSize = 11, MaxHeight = 34, Margin = new Thickness(0, 4, 0, 0),
         TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis,
         Visibility = Visibility.Collapsed
+    };
+    private readonly TextBlock _skillsSummary = new()
+    {
+        FontSize = 11, Margin = new Thickness(0, 4, 0, 0),
+        TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed
     };
     private readonly TextBlock _message = new() { FontSize = 11.5, Margin = new Thickness(0, 12, 0, 0), TextWrapping = TextWrapping.Wrap };
 
@@ -85,14 +93,17 @@ internal sealed class ZoneWorkspaceWindow : FluentWindow
     private Guid? _loadedZone;
     private string _loadedName = "", _loadedColor = "";
     private bool _refreshing;
+    private bool _updatingSkillsUi;
     private bool _closed;
 
     public ZoneWorkspaceWindow(IZoneCommands zones, ZoneNavigation navigation, Action draw,
         Func<string?> status, IZoneLayoutCommands? history = null, Action<bool>? replay = null,
-        Action<Guid>? exportWorkflow = null, Action<Guid>? chooseProjectFolder = null)
+        Action<Guid>? exportWorkflow = null, Action<Guid>? chooseProjectFolder = null,
+        Func<SkillLibraryService>? skillLibrary = null)
     {
         _zones = zones; _navigation = navigation; _draw = draw; _statusOf = status;
         _history = history; _replay = replay; _chooseProjectFolder = chooseProjectFolder;
+        _skillLibrary = skillLibrary;
         CanvasZOrder.AttachWpfClampHook(this, () => Topmost && (ClampBelowTaskbar?.Invoke() ?? true));
 
         Title = "Projects · Canvas";
@@ -311,6 +322,24 @@ internal sealed class ZoneWorkspaceWindow : FluentWindow
         _editor.Children.Add(_folderButton);
         _editor.Children.Add(_folderPath);
 
+        _skillsButton = DetailButton("Choose skills…", () => ChooseSkills());
+        _skillsButton.Margin = new Thickness(0, 8, 0, 0);
+        _skillsButton.Visibility = _skillLibrary == null ? Visibility.Collapsed : Visibility.Visible;
+        _skillsSummary.Foreground = Brush("#7D8CA3");
+        _ignoreProjectSkillsBox = new System.Windows.Controls.CheckBox
+        {
+            Content = "Ignore project skills",
+            Foreground = Brush("#C4CFDF"),
+            FontSize = 11.5,
+            Margin = new Thickness(0, 6, 0, 0),
+            Visibility = Visibility.Collapsed
+        };
+        _ignoreProjectSkillsBox.Checked += (_, _) => ToggleIgnoreProjectSkills(true);
+        _ignoreProjectSkillsBox.Unchecked += (_, _) => ToggleIgnoreProjectSkills(false);
+        _editor.Children.Add(_skillsButton);
+        _editor.Children.Add(_skillsSummary);
+        _editor.Children.Add(_ignoreProjectSkillsBox);
+
         if (exportWorkflow != null)
         {
             var export = DetailButton("Export workflow (JSON)", () =>
@@ -476,6 +505,26 @@ internal sealed class ZoneWorkspaceWindow : FluentWindow
         _folderPath.Text = area?.ProjectFolderPath ?? "";
         _folderPath.ToolTip = area?.ProjectFolderPath;
         _folderPath.Visibility = _folderPath.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        _skillsButton.IsEnabled = _skillLibrary != null && area is { IsTemporaryArea: false };
+        int skillCount = area?.SkillIds?.Count ?? 0;
+        _skillsSummary.Text = area == null || area.IsTemporaryArea ? ""
+            : skillCount switch
+            {
+                0 => "No skills assigned",
+                1 => "1 skill assigned",
+                _ => $"{skillCount} skills assigned"
+            } + (area.IgnoreProjectSkills ? " · Project skills ignored" : "");
+        _skillsSummary.Visibility = _skillLibrary == null || _skillsSummary.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        _updatingSkillsUi = true;
+        try
+        {
+            _ignoreProjectSkillsBox.Visibility = area?.IsMission == true ? Visibility.Visible : Visibility.Collapsed;
+            _ignoreProjectSkillsBox.IsChecked = area?.IgnoreProjectSkills == true;
+        }
+        finally
+        {
+            _updatingSkillsUi = false;
+        }
         _membersButton.ToolTip = area?.IsTemporaryArea == true
             ? "Temporary windows join and leave this area automatically." : null;
         _removeButton.ToolTip = area?.IsTemporaryArea == true
@@ -564,6 +613,23 @@ internal sealed class ZoneWorkspaceWindow : FluentWindow
         var window = new ZoneMembersWindow(_zones, area, _statusOf) { Owner = this };
         window.ShowDialog();
         Refresh();
+    }
+
+    private void ChooseSkills()
+    {
+        if (SelectedArea is not { } area || _skillLibrary == null) return;
+        var window = new ZoneSkillsWindow(_zones, area, _skillLibrary(), _statusOf) { Owner = this };
+        window.ShowDialog();
+        Refresh();
+    }
+
+    private void ToggleIgnoreProjectSkills(bool ignore)
+    {
+        if (_updatingSkillsUi || SelectedArea is not { IsMission: true } area) return;
+        if (!_zones.SetSkills(area.Id, area.SkillIds, ignore))
+            Report(_statusOf() ?? "Could not update team skill opt-out.");
+        else
+            Refresh();
     }
 
     private void Remove()

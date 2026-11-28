@@ -15,7 +15,7 @@ internal sealed class MockAgentSessionManager : IAgentSessionManager
         SupportedAgents.FirstOrDefault(agent => string.Equals(agent.Id, id, StringComparison.OrdinalIgnoreCase)) ?? DefaultAgent;
 
     public ConcurrentQueue<(Guid Card, AgentSessionKey Session, string Text)> LiveSends { get; } = new();
-    public ConcurrentQueue<(Guid Card, AgentProfile Agent, string Folder, string? Prompt)> StartedAgents { get; } = new();
+    public ConcurrentQueue<(Guid Card, AgentProfile Agent, string Folder, string? Prompt, IReadOnlyDictionary<string, string>? Env)> StartedAgents { get; } = new();
     public ConcurrentQueue<Guid> StoppedAgents { get; } = new();
     public ConcurrentDictionary<Guid, HerdrSessions.Terminal> Terminals { get; } = new();
     public Func<string, CancellationToken, Task<AgentDeliveryResult>>? Deliver { get; set; }
@@ -24,16 +24,27 @@ internal sealed class MockAgentSessionManager : IAgentSessionManager
     public Task<HerdrSessions.Terminal?> Find(Guid card, CancellationToken cancellation) =>
         Task.FromResult(Terminals.GetValueOrDefault(card));
 
-    public Task<HerdrSessions.Terminal> StartAgent(AgentProfile agent, string folder, Guid card, CancellationToken cancellation, string? prompt = null)
+    public Task<HerdrSessions.Terminal> StartAgent(
+        AgentProfile agent,
+        string folder,
+        Guid card,
+        CancellationToken cancellation,
+        string? prompt = null,
+        IReadOnlyDictionary<string, string>? env = null)
     {
-        StartedAgents.Enqueue((card, agent, folder, prompt));
+        StartedAgents.Enqueue((card, agent, folder, prompt, env));
         var terminal = Live(card, folder);
         Terminals[card] = terminal;
         return Task.FromResult(terminal);
     }
 
-    public Task<HerdrSessions.Terminal> StartCodex(string folder, Guid card, CancellationToken cancellation, string? prompt = null) =>
-        StartAgent(DefaultAgent, folder, card, cancellation, prompt);
+    public Task<HerdrSessions.Terminal> StartCodex(
+        string folder,
+        Guid card,
+        CancellationToken cancellation,
+        string? prompt = null,
+        IReadOnlyDictionary<string, string>? env = null) =>
+        StartAgent(DefaultAgent, folder, card, cancellation, prompt, env);
 
     public Task StopAgent(Guid card, CancellationToken cancellation)
     {

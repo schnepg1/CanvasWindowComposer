@@ -38,13 +38,27 @@ internal sealed partial class OverviewManager
         (_annotationDocument?.Items ?? []).Where(card => card.DesktopId == _annotationDesktop()
             && MissionAgentCard.IsCard(card) && !card.InInventory);
 
+    private IReadOnlyList<SkillManifest>? ResolveRuntimeSkills(CanvasAnnotation card)
+    {
+        if (_disposed) return null;
+        var zones = _placeholderWorkspace?.Document.Zones;
+        bool hasAgentSkills = card.AgentPlugs?.Slots?.Any(s =>
+            s.Kind == AgentPlugKind.Skills && s.SelectedSkillIds is { IsDefaultOrEmpty: false }) == true;
+        bool hasZoneSkills = zones?.Any(z => z.SkillIds is { Count: > 0 }) == true;
+        if (!hasAgentSkills && !hasZoneSkills) return null;
+        var resolved = SkillInheritanceResolver.Resolve(card, zones ?? [], EnsureSkillLibrary());
+        return resolved.ActiveSkills.Count == 0
+            ? null
+            : resolved.ActiveSkills.Select(entry => entry.Manifest).ToArray();
+    }
+
     private void UpdateAgentRuntimeViews()
     {
         if (_disposed || _annotationDocument == null) return;
         var builder = ImmutableDictionary.CreateBuilder<Guid, AgentRuntimeView>();
         foreach (var card in RuntimeCards())
         {
-            var context = AgentPromptContext.Resolve(_annotationDocument, card);
+            var context = AgentPromptContext.Resolve(_annotationDocument, card, ResolveRuntimeSkills(card));
             string? brain = card.AgentPlugs?.Slots?.FirstOrDefault(slot => slot.Kind == AgentPlugKind.KnowledgeBrain)?.SelectedBrainId;
             builder.Add(card.Id, _agentRuntime.Describe(card.Id, context, _knowledgeBrainProvider.Describe(brain)));
         }
@@ -88,7 +102,7 @@ internal sealed partial class OverviewManager
         if (_annotationDocument == null) return;
         foreach (var card in RuntimeCards())
             _agentRuntime.Observe(card.Id, _missionTerminals.GetValueOrDefault(card.Id),
-                AgentPromptContext.Resolve(_annotationDocument, card), connected);
+                AgentPromptContext.Resolve(_annotationDocument, card, ResolveRuntimeSkills(card)), connected);
         UpdateAgentRuntimeViews();
         if (_terminalCard is { } id)
             _missionControl?.UpdateObservedTerminal(_missionTerminals.GetValueOrDefault(id), connected);
@@ -146,7 +160,7 @@ internal sealed partial class OverviewManager
             if (_disposed || cancellation.IsCancellationRequested || document == null || document != _annotationDocument
                 || desktop != _annotationDesktop() || ResolveRuntimeCard(cardId, desktop) is not { } card)
                 return new AgentRuntimeResult(new(AgentDeliveryStatus.Cancelled));
-            var result = await command(card, AgentPromptContext.Resolve(document, card));
+            var result = await command(card, AgentPromptContext.Resolve(document, card, ResolveRuntimeSkills(card)));
             if (_disposed || document != _annotationDocument || desktop != _annotationDesktop()
                 || ResolveRuntimeCard(cardId, desktop) == null || result.Delivery.Status == AgentDeliveryStatus.Cancelled)
                 return new AgentRuntimeResult(new(AgentDeliveryStatus.Cancelled));

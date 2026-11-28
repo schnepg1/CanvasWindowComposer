@@ -121,7 +121,13 @@ internal sealed partial class HerdrSessions(
         return [.. args];
     }
 
-    public async Task<Terminal> StartAgent(AgentProfile agent, string folder, Guid card, CancellationToken cancellation, string? prompt = null)
+    public async Task<Terminal> StartAgent(
+        AgentProfile agent,
+        string folder,
+        Guid card,
+        CancellationToken cancellation,
+        string? prompt = null,
+        IReadOnlyDictionary<string, string>? env = null)
     {
         if (!Path.IsPathFullyQualified(folder) || !Directory.Exists(folder))
             throw new HerdrException("Choose an existing local working folder.");
@@ -144,11 +150,19 @@ internal sealed partial class HerdrSessions(
         var existing = await List(rpc, hello.CoreId, launchTimeout.Token, card).ConfigureAwait(false);
         if (existing.TryGetValue(card, out var prior) && (prior.IsLive || prior.IsUncertain))
             throw new HerdrException("A terminal is already linked to this card. Refresh its status.");
-        var record = await rpc.Call("terminal.run", new
-        {
-            argv, cwd = folder, name = card.ToString("N"), no_parent = true, keep = false,
-            labels = new { canvas_managed = "1", canvas_agent = card.ToString("N"), agent_type = agent.Id }
-        }, launchTimeout.Token).ConfigureAwait(false);
+        object runParams = env is { Count: > 0 }
+            ? new
+            {
+                argv, cwd = folder, name = card.ToString("N"), no_parent = true, keep = false,
+                labels = new { canvas_managed = "1", canvas_agent = card.ToString("N"), agent_type = agent.Id },
+                env
+            }
+            : new
+            {
+                argv, cwd = folder, name = card.ToString("N"), no_parent = true, keep = false,
+                labels = new { canvas_managed = "1", canvas_agent = card.ToString("N"), agent_type = agent.Id }
+            };
+        var record = await rpc.Call("terminal.run", runParams, launchTimeout.Token).ConfigureAwait(false);
         var terminal = ReadObservation(record, hello.CoreId, card);
         if (string.IsNullOrEmpty(prompt)) return terminal;
         if (terminal.SessionKey is not { } key)
@@ -179,8 +193,13 @@ internal sealed partial class HerdrSessions(
         };
     }
 
-    public Task<Terminal> StartCodex(string folder, Guid card, CancellationToken cancellation, string? prompt = null) =>
-        StartAgent(DefaultAgent, folder, card, cancellation, prompt);
+    public Task<Terminal> StartCodex(
+        string folder,
+        Guid card,
+        CancellationToken cancellation,
+        string? prompt = null,
+        IReadOnlyDictionary<string, string>? env = null) =>
+        StartAgent(DefaultAgent, folder, card, cancellation, prompt, env);
 
     public async Task StopAgent(Guid card, CancellationToken cancellation)
     {

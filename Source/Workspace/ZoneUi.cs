@@ -38,7 +38,8 @@ internal sealed class ZoneUi : IDisposable
         {
             _window = new ZoneWorkspaceWindow(_workspace.Zones, _navigation, _overview.BeginZone,
                 () => _workspace.Status, _workspace, OnZoneHistoryRequested,
-                id => _overview.ExportCurrentWorkflowToClipboard(id), ChooseProjectFolder);
+                id => _overview.ExportCurrentWorkflowToClipboard(id), ChooseProjectFolder,
+                _overview.EnsureSkillLibrary);
             _window.Closed += (_, _) => { _window = null; _overview.AttachZoneWindow(null); };
             ElementHost.EnableModelessKeyboardInterop(_window);
         }

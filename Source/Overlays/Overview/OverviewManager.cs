@@ -356,7 +356,7 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
         _camera.MaxZoom = _appConfig.MaximumZoom;
 
         _visualFrames = new OverviewFrameScheduler(ScheduleVisualFrame, DrawVisualFrame);
-        _agentRuntime = new(() => HerdrSessions);
+        _agentRuntime = new(() => HerdrSessions, new IsolatedAgentEnvironmentBuilder());
         _agentRuntime.Changed += UpdateAgentRuntimeViews;
         _agentCardController = new(() => _annotationDocument, () => _annotationDesktop(), () => CurrentMode,
             () => IsStartupIntroActive, GetPlacementObstacles, GetContainerZoneForCard, () => HerdrSessions);
@@ -1361,6 +1361,9 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
 
         Attempt(DisposeBackgrounds);
         Attempt(DisposeAnnotations);
+        Attempt(() => { _skillsPicker?.Dispose(); _skillsPicker = null; });
+        Attempt(() => { _skillLibrary?.Dispose(); _skillLibrary = null; });
+        Attempt(StopAgentCliServer);
         Attempt(CloseTerminalOverlays);
 
         Attempt(() => FinishStartupIntro(refresh: false));

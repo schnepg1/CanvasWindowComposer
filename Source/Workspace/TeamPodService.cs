@@ -124,9 +124,43 @@ internal sealed class TeamPodService(WorkspaceService workspace, AnnotationDocum
     public bool AddAgent(Guid missionId, string name)
     {
         name = name.Trim();
+        if (!ZoneService.ValidName(name)) return false;
+        return AddAgentCore(missionId, (desktop, x, y, taskId, folder) =>
+        {
+            var id = Guid.NewGuid();
+            var card = new CanvasAnnotation(id, desktop, AnnotationKind.Text, new(x, y), new(x + CardWidth, y + CardHeight), Text: name)
+            {
+                AgentTaskId = taskId,
+                AgentRole = id.ToString("N"),
+                AgentWorkingFolder = folder
+            };
+            return [card];
+        });
+    }
+
+    public bool AddAgentFromTemplate(Guid missionId, AgentTemplate template)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        string name = template.Name?.Trim() ?? "";
+        if (!ZoneService.ValidName(name)) return false;
+        return AddAgentCore(missionId, (desktop, x, y, taskId, folder) =>
+            AgentTemplateCardFactory.BuildCardBatch(
+                template,
+                desktop,
+                new CanvasPoint(x, y),
+                taskId,
+                folder,
+                CardWidth,
+                CardHeight));
+    }
+
+    private bool AddAgentCore(
+        Guid missionId,
+        Func<Guid, double, double, string, string?, System.Collections.Generic.IReadOnlyList<CanvasAnnotation>> buildBatch)
+    {
         var desktop = workspace.Zones.DesktopId;
         var zone = workspace.Document.Zones.FirstOrDefault(z => z.Id == missionId && z.DesktopId == desktop && z.IsMission);
-        if (zone == null || !ZoneService.ValidName(name)) return false;
+        if (zone == null) return false;
         var previous = zone.Bounds;
         var occupied = annotations.Items.Where(a => a.DesktopId == desktop && a.AgentTaskId == zone.AgentTaskId
             && a.AgentRole.Length > 0 && a.Kind != AnnotationKind.Arrow && !a.InBackground).Select(a => a.Bounds).ToArray();
@@ -147,13 +181,8 @@ internal sealed class TeamPodService(WorkspaceService workspace, AnnotationDocum
         next.W = Math.Max(next.W, x + CardWidth + Margin - next.X);
         next.H = Math.Max(next.H, y + CardHeight + Margin - next.Y);
         if (!ZoneGeometry.ValidBounds(next)) return false;
-        var id = Guid.NewGuid();
-        var card = new CanvasAnnotation(id, desktop, AnnotationKind.Text, new(x, y), new(x + CardWidth, y + CardHeight), Text: name)
-        {
-            AgentTaskId = zone.AgentTaskId,
-            AgentRole = id.ToString("N"),
-            AgentWorkingFolder = AgentCardContext.ProjectAt(workspace.Document.Zones, desktop, new(x, y))?.ProjectFolderPath
-        };
+        string? workingFolder = AgentCardContext.ProjectAt(workspace.Document.Zones, desktop, new(x, y))?.ProjectFolderPath;
+        var batch = buildBatch(desktop, x, y, zone.AgentTaskId, workingFolder);
         bool Resize(bool redo)
         {
             if (workspace.Zones.DesktopId != desktop || !workspace.Document.Zones.Contains(zone)
@@ -167,7 +196,7 @@ internal sealed class TeamPodService(WorkspaceService workspace, AnnotationDocum
             workspace.Zones.NotifyDesktopChanged();
             return true;
         }
-        try { return annotations.ApplyBatch(annotations.Revision, desktop, [card], Resize); }
+        try { return annotations.ApplyBatch(annotations.Revision, desktop, batch, Resize); }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { return false; }
     }
 

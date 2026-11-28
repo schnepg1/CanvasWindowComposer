@@ -12,7 +12,8 @@ internal sealed class AgentCardChromeRenderer(
     Func<Guid, string?> stateOverride,
     Func<MissionAgentCard, string?>? resolveFolder,
     Func<Guid, bool>? isLive,
-    Func<Guid, HerdrSessions.Terminal?>? getTerminal)
+    Func<Guid, HerdrSessions.Terminal?>? getTerminal,
+    Func<MissionAgentCard, ResolvedCardSkills?>? resolveSkills = null)
 {
     private static readonly Brush CardRowBg = Frozen(Color.FromRgb(30, 41, 59));
     private static readonly Brush TerminalBg = Frozen(Color.FromRgb(10, 15, 29));
@@ -158,12 +159,22 @@ internal sealed class AgentCardChromeRenderer(
     private void DrawEnvironment(DrawingContext dc, OverviewAnnotationContext context, MissionAgentCard card, Rect rect)
     {
         string? folder = resolveFolder?.Invoke(card) ?? card.WorkingFolder;
+        var resolved = resolveSkills?.Invoke(card);
+        var skillsSlot = card.Layout.AgentPlugs?.Slots?.FirstOrDefault(s => s.Kind == AgentPlugKind.Skills);
+        bool ignoreProject = resolved?.IgnoreProjectSkills == true || skillsSlot?.IgnoreProjectSkills == true;
+        bool ignoreTeam = resolved?.IgnoreTeamSkills == true || skillsSlot?.IgnoreTeamSkills == true;
+
         dc.DrawRoundedRectangle(CardRowBg, BorderSubtle, rect, 4, 4);
+        double badgesWidth = (ignoreProject ? 54 : 0) + (ignoreTeam ? 58 : 0);
         var label = context.Text(GitWorktreeHelper.FormatEnvironmentLabel(folder), 10, TextFeedback);
-        label.MaxTextWidth = rect.Width - 10;
+        label.MaxTextWidth = Math.Max(20, rect.Width - 10 - badgesWidth);
         label.MaxTextHeight = 18;
         label.Trimming = TextTrimming.CharacterEllipsis;
         dc.DrawText(label, new Point(rect.X + 6, rect.Y + 3));
+
+        if (ignoreProject || ignoreTeam)
+            AgentPlugNodeRenderer.DrawOptOutBadges(dc, context, ignoreProject, ignoreTeam,
+                rightX: rect.Right - 4, topY: rect.Y + 2, height: 18);
     }
 
     private void DrawTerminal(DrawingContext dc, OverviewAnnotationContext context, MissionAgentCard card,

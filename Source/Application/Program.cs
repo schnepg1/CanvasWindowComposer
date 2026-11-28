@@ -23,6 +23,12 @@ internal static class Program
         Velopack.VelopackApp.Build().SetAutoApplyOnStartup(false)
             .OnBeforeUninstallFastCallback(_ => WorkspaceStartup.RemoveForCurrentExecutable()).Run();
         bool Has(string argument) => Array.Exists(args, a => a.Equals(argument, StringComparison.OrdinalIgnoreCase));
+        int cliIndex = Array.FindIndex(args, a => a.Equals("--cli", StringComparison.OrdinalIgnoreCase));
+        if (cliIndex >= 0)
+        {
+            Environment.ExitCode = RunCliCommand(args[(cliIndex + 1)..]);
+            return;
+        }
         if (Has("--exit"))
         {
             try
@@ -121,5 +127,49 @@ internal static class Program
             ApplicationErrorDialog.ShowError(ex, "Application startup/run", recoveryAttempted: true);
         }
         finally { ShutdownSignal = null; }
+    }
+
+    internal static int RunCliCommand(string[] cliArgs, string pipeName = CanvasAgentIpcServer.DefaultPipeName)
+    {
+        if (!CanvasAgentCliDispatcher.TryParseCliArgs(cliArgs, out CliCommandRequest? request, out string? error, out bool showHelp))
+        {
+            if (showHelp)
+            {
+                Console.WriteLine(CanvasAgentCliDispatcher.FormatUsage());
+                return 0;
+            }
+
+            string errJson = System.Text.Json.JsonSerializer.Serialize(
+                new CliCommandResponse(false, Error: error ?? "Invalid CLI arguments."),
+                CanvasAgentIpcServer.JsonOptions);
+            Console.WriteLine(errJson);
+            return 1;
+        }
+
+        try
+        {
+            CliCommandResponse response = CanvasAgentCliClient
+                .SendAsync(request!, pipeName)
+                .GetAwaiter()
+                .GetResult();
+            Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(response, CanvasAgentIpcServer.JsonOptions));
+            return response.Ok ? 0 : 1;
+        }
+        catch (Exception ex) when (ex is TimeoutException or System.IO.IOException)
+        {
+            string errJson = System.Text.Json.JsonSerializer.Serialize(
+                new CliCommandResponse(false, Error: $"CanvasDesktop is not running or Agent CLI IPC server is unavailable ({ex.Message})."),
+                CanvasAgentIpcServer.JsonOptions);
+            Console.WriteLine(errJson);
+            return 1;
+        }
+        catch (Exception ex)
+        {
+            string errJson = System.Text.Json.JsonSerializer.Serialize(
+                new CliCommandResponse(false, Error: ex.Message),
+                CanvasAgentIpcServer.JsonOptions);
+            Console.WriteLine(errJson);
+            return 1;
+        }
     }
 }

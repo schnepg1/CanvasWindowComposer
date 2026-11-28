@@ -134,4 +134,52 @@ public sealed class AgentLiveContextUpdateTests
         await runtime.ResendContextAsync(id, Context());
         Assert.Equal(AgentPromptAssembler.Replacement, mock.LiveSends.Last().Text);
     }
+
+    [Fact]
+    public async Task ChangingSkillsDoesNotTriggerLiveContextResendAndStartMaterializesIsolatedEnv()
+    {
+        string tempRoot = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "CanvasDesktopTests", $"runtime-skills-{Guid.NewGuid():N}");
+        string skillDir = System.IO.Path.Combine(tempRoot, "library", "my-skill");
+        System.IO.Directory.CreateDirectory(skillDir);
+        System.IO.File.WriteAllText(System.IO.Path.Combine(skillDir, "SKILL.md"), "---\nname: My Skill\ndescription: Skill desc\n---\n");
+
+        try
+        {
+            var id = Guid.NewGuid();
+            var mock = new MockAgentSessionManager();
+            var envBuilder = new IsolatedAgentEnvironmentBuilder(
+                System.IO.Path.Combine(tempRoot, "sessions"),
+                System.IO.Path.Combine(tempRoot, "profile"));
+            using var runtime = new AgentCardRuntimeCoordinator(() => mock, envBuilder);
+
+            var skill = new SkillManifest("my-skill", "My Skill", "Skill desc", [], null, skillDir, SkillOriginKind.Local);
+            var initial = new AgentPromptContext(Role: new(Guid.NewGuid(), "Programmer"), Skills: []);
+            var withSkill = initial with { Skills = [skill] };
+
+            var terminal = MockAgentSessionManager.Live(id, tempRoot);
+            runtime.Observe(id, terminal, initial, true);
+
+            // Changing only Skills on a live card must NOT set AgentContextAction.Pending
+            Assert.Equal(AgentContextAction.Hidden, runtime.Describe(id, withSkill, Brain).Action);
+            Assert.Equal(AgentDeliveryStatus.SessionUnavailable, (await runtime.ResendContextAsync(id, withSkill)).Delivery.Status);
+
+            // Starting a session materializes isolated env and passes it to StartAgent
+            var started = await runtime.StartAsync(new(id, withSkill, mock.DefaultAgent, tempRoot, "Execute"));
+            Assert.True(started.Started);
+            var launch = Assert.Single(mock.StartedAgents);
+            Assert.NotNull(launch.Env);
+            Assert.True(launch.Env!.ContainsKey("CODEX_HOME"));
+            Assert.Contains("## [SKILLS]", launch.Prompt);
+            Assert.True(System.IO.Directory.Exists(envBuilder.GetSessionRoot(id)));
+
+            // Stopping cleans up isolated env while preserving the source skill directory
+            await runtime.StopAsync(id);
+            Assert.False(System.IO.Directory.Exists(envBuilder.GetSessionRoot(id)));
+            Assert.True(System.IO.Directory.Exists(skillDir));
+        }
+        finally
+        {
+            JunctionHelper.DeleteDirectorySafely(tempRoot);
+        }
+    }
 }

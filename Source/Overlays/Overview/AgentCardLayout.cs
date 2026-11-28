@@ -16,7 +16,8 @@ internal readonly record struct AgentCardLayout(Rect Card)
         new(AgentPlugKind.Role, "Role", new(0, -1), Color.FromRgb(245, 158, 11)),
         new(AgentPlugKind.Context, "Context", new(1, 0), Color.FromRgb(16, 185, 129)),
         new(AgentPlugKind.KnowledgeBrain, "Knowledge Brain", new(0, 1), Color.FromRgb(139, 92, 246)),
-        new(AgentPlugKind.Rules, "Rules & Prohibitions", new(-1, 0), Color.FromRgb(239, 68, 68))
+        new(AgentPlugKind.Rules, "Rules & Prohibitions", new(-1, 0), Color.FromRgb(239, 68, 68)),
+        new(AgentPlugKind.Skills, "Skills", new(0.75, 1), Color.FromRgb(6, 182, 212))
     ]);
 
     public static bool IsCompact(CanvasRect worldBounds) => worldBounds.Height <= AgentCardPlugsState.CompactCardWorldHeight;
