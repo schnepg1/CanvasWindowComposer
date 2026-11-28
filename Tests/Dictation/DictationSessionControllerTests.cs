@@ -387,6 +387,268 @@ public class DictationSessionControllerTests
         Assert.True(client.ActiveStream!.Disposed);
     }
 
+    [Fact]
+    public async Task AutoBootDisabledWhenAutoStartIsFalse()
+    {
+        var client = new FakeDictationClient
+        {
+            HealthException = new DictationClientException(
+                DictationErrorKind.ServerUnreachable,
+                DictationDefaults.UnreachableMessage(DictationDefaults.DefaultBaseUrl))
+        };
+        var bootstrapper = new FakeServerBootstrapper();
+        var bootOptions = new DictationBootOptions(AutoStart: false, LaunchCommand: "python server.py");
+
+        var states = new List<DictationState>();
+        var errors = new List<string>();
+
+        using var controller = new DictationSessionController(
+            client,
+            () => new DictationEditorSnapshot("Hello", IsFocused: false, SelectionStart: 0, SelectionLength: 0),
+            maxTextLength: 100,
+            bootstrapper: bootstrapper,
+            bootOptions: bootOptions);
+        controller.StateChanged += s => states.Add(s);
+        controller.ErrorOccurred += e => errors.Add(e);
+
+        await controller.StartAsync();
+
+        Assert.Equal(DictationState.Idle, controller.State);
+        Assert.Empty(bootstrapper.LaunchedOptions);
+        Assert.Single(errors);
+        Assert.Contains("not running", errors[0]);
+        Assert.Equal([DictationState.Starting, DictationState.Idle], states);
+    }
+
+    [Fact]
+    public async Task AutoBootDisabledWhenLaunchCommandEmpty()
+    {
+        var client = new FakeDictationClient
+        {
+            HealthException = new DictationClientException(
+                DictationErrorKind.ServerUnreachable,
+                DictationDefaults.UnreachableMessage(DictationDefaults.DefaultBaseUrl))
+        };
+        var bootstrapper = new FakeServerBootstrapper();
+        var bootOptions = new DictationBootOptions(AutoStart: true, LaunchCommand: "  ");
+
+        var states = new List<DictationState>();
+        var errors = new List<string>();
+
+        using var controller = new DictationSessionController(
+            client,
+            () => new DictationEditorSnapshot("Hello", IsFocused: false, SelectionStart: 0, SelectionLength: 0),
+            maxTextLength: 100,
+            bootstrapper: bootstrapper,
+            bootOptions: bootOptions);
+        controller.StateChanged += s => states.Add(s);
+        controller.ErrorOccurred += e => errors.Add(e);
+
+        await controller.StartAsync();
+
+        Assert.Equal(DictationState.Idle, controller.State);
+        Assert.Empty(bootstrapper.LaunchedOptions);
+        Assert.Single(errors);
+        Assert.Equal([DictationState.Starting, DictationState.Idle], states);
+    }
+
+    [Fact]
+    public async Task AutoBootSuccessfulWithPollingAndSeamlessTransitionToRecordingWithoutSecondClick()
+    {
+        var client = new FakeDictationClient
+        {
+            StartResponse = new DictationStartResponse("recording", RecordingId: "boot-rec-1", Mode: "mic", Streaming: true),
+            StopResponse = new DictationStopResponse("stopped", RecordingId: "boot-rec-1", Text: "booted success!", Streaming: true)
+        };
+        client.HealthResponses = new Queue<object>(new object[]
+        {
+            new DictationClientException(DictationErrorKind.ServerUnreachable, "unreachable 1"),
+            new DictationClientException(DictationErrorKind.ServerUnreachable, "unreachable 2"),
+            new DictationHealthResponse("loading", Ready: false, StreamingSupported: true),
+            new DictationHealthResponse("ok", Ready: true, StreamingSupported: true)
+        });
+
+        var bootstrapper = new FakeServerBootstrapper();
+        var bootOptions = new DictationBootOptions(AutoStart: true, LaunchCommand: "python server.py --port 8765");
+
+        var states = new List<DictationState>();
+        var hints = new List<string>();
+        var errors = new List<string>();
+        string currentText = "Note: ";
+
+        using var controller = new DictationSessionController(
+            client,
+            () => new DictationEditorSnapshot(currentText, IsFocused: false, SelectionStart: 0, SelectionLength: 0),
+            maxTextLength: 100,
+            bootstrapper: bootstrapper,
+            bootOptions: bootOptions,
+            bootPollInterval: TimeSpan.FromMilliseconds(15));
+        controller.StateChanged += s => states.Add(s);
+        controller.StatusHintUpdated += h => hints.Add(h);
+        controller.ErrorOccurred += e => errors.Add(e);
+
+        await controller.StartAsync();
+
+        // Verify bootstrapper was called with the exact options
+        Assert.Single(bootstrapper.LaunchedOptions);
+        Assert.Equal("python server.py --port 8765", bootstrapper.LaunchedOptions[0].LaunchCommand);
+
+        // Verify hints progressed as server booted and loaded weights
+        Assert.Contains(hints, h => h.Contains("Starting local transcription server"));
+        Assert.Contains(hints, h => h.Contains("Waiting for server to start"));
+        Assert.Contains(hints, h => h.Contains("Loading transcription model weights"));
+        Assert.Contains(hints, h => h.Contains("Server ready"));
+
+        // Verify seamless transition straight to Recording WITHOUT second click
+        Assert.Equal(DictationState.Recording, controller.State);
+        Assert.Equal("boot-rec-1", controller.ActiveRecordingId);
+        Assert.Empty(errors);
+        Assert.Equal([DictationState.Starting, DictationState.Booting, DictationState.Recording], states);
+
+        // Finalize
+        await controller.StopAsync();
+        Assert.Equal(DictationState.Idle, controller.State);
+    }
+
+    [Fact]
+    public async Task AutoBootRevertsToIdleOnPrematureProcessExit()
+    {
+        var fakeProcess = new FakeServerProcess { HasExited = false };
+        var bootstrapper = new FakeServerBootstrapper { Process = fakeProcess };
+
+        var client = new FakeDictationClient();
+        client.HealthResponses = new Queue<object>(new object[]
+        {
+            new DictationClientException(DictationErrorKind.ServerUnreachable, "unreachable 1"),
+            new DictationClientException(DictationErrorKind.ServerUnreachable, "unreachable 2")
+        });
+
+        var bootOptions = new DictationBootOptions(AutoStart: true, LaunchCommand: "python server.py");
+        var states = new List<DictationState>();
+        var errors = new List<string>();
+
+        using var controller = new DictationSessionController(
+            client,
+            () => new DictationEditorSnapshot("Hello", IsFocused: false, SelectionStart: 0, SelectionLength: 0),
+            maxTextLength: 100,
+            bootstrapper: bootstrapper,
+            bootOptions: bootOptions,
+            bootPollInterval: TimeSpan.FromMilliseconds(15));
+        controller.StateChanged += s => states.Add(s);
+        controller.ErrorOccurred += e => errors.Add(e);
+
+        bootstrapper.OnLaunch = (opt, tok) =>
+        {
+            fakeProcess.HasExited = true;
+            fakeProcess.ExitCode = 42;
+            return Task.FromResult<IServerProcess>(fakeProcess);
+        };
+
+        await controller.StartAsync();
+
+        Assert.Equal(DictationState.Idle, controller.State);
+        Assert.Single(errors);
+        Assert.Contains("exited prematurely with code 42", errors[0]);
+        Assert.Equal([DictationState.Starting, DictationState.Booting, DictationState.Idle], states);
+    }
+
+    [Fact]
+    public async Task AutoBootRevertsToIdleOnTimeout()
+    {
+        var client = new FakeDictationClient
+        {
+            HealthException = new DictationClientException(DictationErrorKind.ServerUnreachable, "unreachable")
+        };
+        var bootstrapper = new FakeServerBootstrapper();
+        var bootOptions = new DictationBootOptions(
+            AutoStart: true,
+            LaunchCommand: "python server.py",
+            BootTimeoutSeconds: 5);
+
+        var states = new List<DictationState>();
+        var errors = new List<string>();
+
+        using var controller = new DictationSessionController(
+            client,
+            () => new DictationEditorSnapshot("Hello", IsFocused: false, SelectionStart: 0, SelectionLength: 0),
+            maxTextLength: 100,
+            bootstrapper: bootstrapper,
+            bootOptions: bootOptions,
+            bootPollInterval: TimeSpan.FromMilliseconds(100));
+        controller.StateChanged += s => states.Add(s);
+        controller.ErrorOccurred += e => errors.Add(e);
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(250));
+
+        await controller.StartAsync(cts.Token);
+
+        Assert.Equal(DictationState.Idle, controller.State);
+        Assert.Equal([DictationState.Starting, DictationState.Booting, DictationState.Idle], states);
+    }
+
+    [Fact]
+    public async Task AutoBootCancellingDuringBootingRevertsToIdle()
+    {
+        var client = new FakeDictationClient
+        {
+            HealthException = new DictationClientException(DictationErrorKind.ServerUnreachable, "unreachable")
+        };
+        var bootstrapper = new FakeServerBootstrapper();
+        var bootOptions = new DictationBootOptions(AutoStart: true, LaunchCommand: "python server.py");
+
+        var states = new List<DictationState>();
+        var errors = new List<string>();
+
+        using var controller = new DictationSessionController(
+            client,
+            () => new DictationEditorSnapshot("Hello", IsFocused: false, SelectionStart: 0, SelectionLength: 0),
+            maxTextLength: 100,
+            bootstrapper: bootstrapper,
+            bootOptions: bootOptions,
+            bootPollInterval: TimeSpan.FromMilliseconds(30));
+        controller.StateChanged += s => states.Add(s);
+        controller.ErrorOccurred += e => errors.Add(e);
+
+        var startTask = controller.StartAsync();
+        await WaitUntilAsync(() => controller.State == DictationState.Booting);
+
+        await controller.ToggleAsync();
+        await startTask;
+
+        Assert.Equal(DictationState.Idle, controller.State);
+        Assert.Empty(errors);
+        Assert.Equal([DictationState.Starting, DictationState.Booting, DictationState.Idle], states);
+    }
+
+    [Fact]
+    public async Task AutoBootDisposeDuringBootingCleansUp()
+    {
+        var fakeProcess = new FakeServerProcess();
+        var client = new FakeDictationClient
+        {
+            HealthException = new DictationClientException(DictationErrorKind.ServerUnreachable, "unreachable")
+        };
+        var bootstrapper = new FakeServerBootstrapper { Process = fakeProcess };
+        var bootOptions = new DictationBootOptions(AutoStart: true, LaunchCommand: "python server.py");
+
+        var controller = new DictationSessionController(
+            client,
+            () => new DictationEditorSnapshot("Hello", IsFocused: false, SelectionStart: 0, SelectionLength: 0),
+            maxTextLength: 100,
+            bootstrapper: bootstrapper,
+            bootOptions: bootOptions,
+            bootPollInterval: TimeSpan.FromMilliseconds(30));
+
+        var startTask = controller.StartAsync();
+        await WaitUntilAsync(() => controller.State == DictationState.Booting);
+
+        controller.Dispose();
+        await startTask;
+
+        Assert.Equal(DictationState.Idle, controller.State);
+        Assert.True(fakeProcess.Disposed);
+    }
+
     private static async Task WaitUntilAsync(Func<bool> predicate, int timeoutMs = 2000)
     {
         var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
@@ -427,6 +689,8 @@ public class DictationSessionControllerTests
         public List<string> Calls { get; } = new();
         public DictationHealthResponse HealthResponse { get; set; } = new("ok", Ready: true);
         public Exception? HealthException { get; set; }
+        public Queue<object>? HealthResponses { get; set; }
+        public Func<CancellationToken, Task<DictationHealthResponse>>? OnGetHealth { get; set; }
         public DictationStartResponse StartResponse { get; set; } = new("recording", RecordingId: "rec-1", Mode: "mic");
         public DictationStopResponse StopResponse { get; set; } = new("stopped", RecordingId: "rec-1", Text: "");
         public Func<Task>? OnOpenStream { get; set; }
@@ -438,6 +702,13 @@ public class DictationSessionControllerTests
         public Task<DictationHealthResponse> GetHealthAsync(CancellationToken cancellationToken = default)
         {
             Calls.Add("health");
+            if (OnGetHealth != null) return OnGetHealth(cancellationToken);
+            if (HealthResponses != null && HealthResponses.Count > 0)
+            {
+                var next = HealthResponses.Dequeue();
+                if (next is Exception ex) throw ex;
+                if (next is DictationHealthResponse resp) return Task.FromResult(resp);
+            }
             if (HealthException != null) throw HealthException;
             return Task.FromResult(HealthResponse);
         }
@@ -465,5 +736,31 @@ public class DictationSessionControllerTests
         }
 
         public void Dispose() => Disposed = true;
+    }
+
+    private sealed class FakeServerProcess : IServerProcess
+    {
+        public int Id { get; set; } = 1234;
+        public bool HasExited { get; set; }
+        public int? ExitCode { get; set; }
+        public bool Disposed { get; set; }
+
+        public void Dispose() => Disposed = true;
+    }
+
+    private sealed class FakeServerBootstrapper : IServerBootstrapper
+    {
+        public List<DictationBootOptions> LaunchedOptions { get; } = new();
+        public FakeServerProcess Process { get; set; } = new();
+        public Exception? LaunchException { get; set; }
+        public Func<DictationBootOptions, CancellationToken, Task<IServerProcess>>? OnLaunch { get; set; }
+
+        public Task<IServerProcess> LaunchAsync(DictationBootOptions options, CancellationToken cancellationToken = default)
+        {
+            LaunchedOptions.Add(options);
+            if (LaunchException != null) throw LaunchException;
+            if (OnLaunch != null) return OnLaunch(options, cancellationToken);
+            return Task.FromResult<IServerProcess>(Process);
+        }
     }
 }

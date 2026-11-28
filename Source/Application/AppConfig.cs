@@ -69,6 +69,10 @@ internal interface IAppConfig
     string DictationServerUrl => DictationDefaults.DefaultBaseUrl;
     string SkillLibraryPath => AppConfig.DefaultSkillLibraryPath;
     bool AutoImportExternalSkills => true;
+    bool DictationAutoStart => false;
+    string DictationLaunchCommand => string.Empty;
+    string DictationWorkingDirectory => string.Empty;
+    int DictationBootTimeoutSeconds => DictationBootOptions.DefaultTimeoutSeconds;
 }
 
 /// <summary>
@@ -142,6 +146,10 @@ internal sealed class AppConfig : IAppConfig, IDisposable
     public string DictationServerUrl { get; private set; } = DictationDefaults.DefaultBaseUrl;
     public string SkillLibraryPath { get; private set; }
     public bool AutoImportExternalSkills { get; private set; } = true;
+    public bool DictationAutoStart { get; private set; }
+    public string DictationLaunchCommand { get; private set; } = string.Empty;
+    public string DictationWorkingDirectory { get; private set; } = string.Empty;
+    public int DictationBootTimeoutSeconds { get; private set; } = DictationBootOptions.DefaultTimeoutSeconds;
 
     public AppConfig(IClock? clock = null, string? directory = null)
     {
@@ -221,6 +229,14 @@ internal sealed class AppConfig : IAppConfig, IDisposable
                 ? Path.GetFullPath(Environment.ExpandEnvironmentVariables(skillLibPath))
                 : _defaultSkillLibraryPath;
             AutoImportExternalSkills = GetBool(values, "AutoImportExternalSkills", defaultValue: true);
+            DictationAutoStart = GetBool(values, "DictationAutoStart", defaultValue: false);
+            DictationLaunchCommand = values.TryGetValue("DictationLaunchCommand", out var launchCmd) ? launchCmd.Trim() : string.Empty;
+            DictationWorkingDirectory = values.TryGetValue("DictationWorkingDirectory", out var workDir) ? workDir.Trim() : string.Empty;
+            DictationBootTimeoutSeconds = values.TryGetValue("DictationBootTimeoutSeconds", out var timeoutStr)
+                && int.TryParse(timeoutStr, System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture, out int parsedTimeout)
+                ? Math.Clamp(parsedTimeout, DictationBootOptions.MinimumTimeoutSeconds, DictationBootOptions.MaximumTimeoutSeconds)
+                : DictationBootOptions.DefaultTimeoutSeconds;
         }
     }
 
@@ -302,7 +318,8 @@ internal sealed class AppConfig : IAppConfig, IDisposable
                 OverviewCardEnterZoom, OverviewCardExitZoom, OverviewSimpleCardEnterZoom, OverviewSimpleCardExitZoom, ShowTaskbarInCanvas, AnimateWindowNavigation, DesktopPanMomentum, CanvasPanMomentum, EnableShortcutZoomOut, ShortcutZoomOutAmount,
                 EnableCanvasPeek, CanvasPeekDelayMs, SmoothZoom, MaximumZoom,
                 ZoomAcceleration, FlightDurationSeconds, FlightCruisingScale, FlightProfile, FlightFullDurationDistance, FlightFullClimbDistance,
-                SimplifyWindowCardsDuringMotion, EnableAsyncDesktopHandoff, EnableShortcutFlight, ShortcutFlightDuration, DictationServerUrl);
+                SimplifyWindowCardsDuringMotion, EnableAsyncDesktopHandoff, EnableShortcutFlight, ShortcutFlightDuration, DictationServerUrl,
+                DictationAutoStart, DictationLaunchCommand, DictationWorkingDirectory, DictationBootTimeoutSeconds);
         }
     }
 
@@ -353,6 +370,13 @@ internal sealed class AppConfig : IAppConfig, IDisposable
                 ["FlightFullDurationDistance"] = preferences.FlightFullDurationDistance.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture),
                 ["FlightFullClimbDistance"] = preferences.FlightFullClimbDistance.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture),
                 ["DictationServerUrl"] = DictationDefaults.NormalizeOrDefault(preferences.DictationServerUrl),
+                ["DictationAutoStart"] = preferences.DictationAutoStart.ToString().ToLowerInvariant(),
+                ["DictationLaunchCommand"] = preferences.DictationLaunchCommand ?? string.Empty,
+                ["DictationWorkingDirectory"] = preferences.DictationWorkingDirectory ?? string.Empty,
+                ["DictationBootTimeoutSeconds"] = Math.Clamp(
+                    preferences.DictationBootTimeoutSeconds <= 0 ? DictationBootOptions.DefaultTimeoutSeconds : preferences.DictationBootTimeoutSeconds,
+                    DictationBootOptions.MinimumTimeoutSeconds,
+                    DictationBootOptions.MaximumTimeoutSeconds).ToString(System.Globalization.CultureInfo.InvariantCulture),
             });
             Load();
         }
@@ -521,6 +545,12 @@ internal sealed class AppConfig : IAppConfig, IDisposable
 ; Unified passive skill library directory and external CLI auto-import
 ;SkillLibraryPath=
 ;AutoImportExternalSkills=true
+
+; Automatically launch local transcription server if unreachable
+;DictationAutoStart=false
+;DictationLaunchCommand=
+;DictationWorkingDirectory=
+;DictationBootTimeoutSeconds=60
 ");
     }
 
@@ -632,4 +662,8 @@ internal sealed record CanvasPreferences(bool Search, bool AltPan, bool ZoomHotk
     double FlightFullClimbDistance = WindowNavigationFlight.DefaultFullClimbDistance,
     bool SimplifyWindowCardsDuringMotion = false, bool AsyncDesktopHandoff = false,
     bool ShortcutFlight = true, double ShortcutFlightDuration = OverviewZoomDefaults.DefaultShortcutFlightDuration,
-    string DictationServerUrl = DictationDefaults.DefaultBaseUrl);
+    string DictationServerUrl = DictationDefaults.DefaultBaseUrl,
+    bool DictationAutoStart = false,
+    string DictationLaunchCommand = "",
+    string DictationWorkingDirectory = "",
+    int DictationBootTimeoutSeconds = DictationBootOptions.DefaultTimeoutSeconds);

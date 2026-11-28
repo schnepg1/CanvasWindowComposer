@@ -210,6 +210,59 @@ public class AnnotationDictationTests
             Assert.True(abortClient.ActiveStream!.Disposed);
         });
 
+    [Fact]
+    public void AutoBootShowsAmberStylingSpinnerAndStatusHintThenSeamlesslyRecords()
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            var client = new FakeDictationClient
+            {
+                StartResponse = new DictationStartResponse("recording", RecordingId: "rec-boot-ui", Mode: "mic", Streaming: true),
+                StopResponse = new DictationStopResponse("stopped", RecordingId: "rec-boot-ui", Text: "auto boot success", Streaming: true)
+            };
+            int healthCalls = 0;
+            client.OnGetHealth = () =>
+            {
+                healthCalls++;
+                if (healthCalls <= 2)
+                    throw new DictationClientException(DictationErrorKind.ServerUnreachable, "not started");
+
+                return Task.FromResult(new DictationHealthResponse("ok", Ready: true, StreamingSupported: true));
+            };
+
+            var bootstrapper = new FakeServerBootstrapper();
+            var bootOptions = new DictationBootOptions(AutoStart: true, LaunchCommand: "python server.py");
+
+            using var editor = new AnnotationTextEditor(
+                Note("Initial text"),
+                dictationClient: client,
+                dictationBootOptions: bootOptions,
+                dictationBootstrapper: bootstrapper);
+            editor.Show();
+
+            editor.DictationButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            PumpUntil(editor.Dispatcher, () => editor.DictationState == DictationState.Booting);
+
+            Assert.Equal(DictationState.Booting, editor.DictationState);
+            Assert.True(editor.DictationButton.IsEnabled);
+            Assert.Equal("Booting dictation server", AutomationProperties.GetName(editor.DictationButton));
+            Assert.Contains("transcription server", editor.HintTextBlock.Text);
+
+            PumpUntil(editor.Dispatcher, () => editor.DictationState == DictationState.Recording);
+
+            Assert.Equal(DictationState.Recording, editor.DictationState);
+            Assert.Equal("Stop dictation", AutomationProperties.GetName(editor.DictationButton));
+
+            client.ActiveStream!.Push(new DictationStreamEvent(Type: "final", RecordingId: "rec-boot-ui", FullText: "auto boot success"));
+            PumpUntil(editor.Dispatcher, () => editor.Editor.Text == "Initial text auto boot success");
+
+            editor.DictationButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            PumpUntil(editor.Dispatcher, () => editor.DictationState == DictationState.Idle);
+
+            Assert.Equal(DictationState.Idle, editor.DictationState);
+            Assert.Equal("Initial text auto boot success", editor.Editor.Text);
+        });
+
     private sealed class FakeDictationStream : IDictationStream
     {
         private readonly Channel<DictationStreamEvent> _channel = Channel.CreateUnbounded<DictationStreamEvent>();
@@ -238,16 +291,18 @@ public class AnnotationDictationTests
         public List<string> Calls { get; } = new();
         public DictationHealthResponse HealthResponse { get; set; } = new("ok", Ready: true);
         public Exception? HealthException { get; set; }
+        public Func<Task<DictationHealthResponse>>? OnGetHealth { get; set; }
         public DictationStartResponse StartResponse { get; set; } = new("recording", RecordingId: "rec-1", Mode: "mic");
         public DictationStopResponse StopResponse { get; set; } = new("stopped", RecordingId: "rec-1", Text: "");
         public Func<Task>? OnStop { get; set; }
         public FakeDictationStream? ActiveStream { get; private set; }
 
-        public Task<DictationHealthResponse> GetHealthAsync(CancellationToken cancellationToken = default)
+        public async Task<DictationHealthResponse> GetHealthAsync(CancellationToken cancellationToken = default)
         {
             Calls.Add("health");
+            if (OnGetHealth != null) return await OnGetHealth();
             if (HealthException != null) throw HealthException;
-            return Task.FromResult(HealthResponse);
+            return HealthResponse;
         }
 
         public Task<IDictationStream> OpenStreamAsync(CancellationToken cancellationToken = default)
@@ -271,5 +326,19 @@ public class AnnotationDictationTests
         }
 
         public void Dispose() { }
+    }
+
+    private sealed class FakeServerProcess : IServerProcess
+    {
+        public int Id => 9999;
+        public bool HasExited => false;
+        public int? ExitCode => null;
+        public void Dispose() { }
+    }
+
+    private sealed class FakeServerBootstrapper : IServerBootstrapper
+    {
+        public Task<IServerProcess> LaunchAsync(DictationBootOptions options, CancellationToken cancellationToken = default)
+            => Task.FromResult<IServerProcess>(new FakeServerProcess());
     }
 }

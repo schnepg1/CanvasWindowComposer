@@ -11,7 +11,8 @@ internal sealed class SettingsWindow : Window
 {
     private readonly CheckBox _search, _altPan, _zoom, _curve, _fixed, _clip, _parking, _flip, _intro, _reducedMotion, _lowQuality, _taskbar, _navigation, _desktopMomentum, _canvasMomentum;
     private readonly CheckBox _simplifyMovingCards, _asyncDesktopHandoff;
-    private readonly TextBox _dictationServerUrl;
+    private readonly CheckBox _dictationAutoStart;
+    private readonly TextBox _dictationServerUrl, _dictationLaunchCommand, _dictationWorkingDirectory, _dictationBootTimeout;
     private readonly FlightSettingsControl? _flightSettings;
     private readonly ZoomSettingsControl _zoomSettings;
     internal bool ZoomOnly { get; }
@@ -102,6 +103,72 @@ internal sealed class SettingsWindow : Window
         AutomationProperties.SetName(_dictationServerUrl, "Local transcription server URL");
         body.Children.Add(_dictationServerUrl);
         Hint($"Address of your local headless speech-to-text server used by the canvas text card microphone button (default: {DictationDefaults.DefaultBaseUrl}).");
+
+        _dictationAutoStart = Option("Automatically start local transcription server if unreachable", preferences.DictationAutoStart);
+        Hint("When dictation is triggered and the server is unreachable, Canvas executes the launch command below and waits for it to become ready.");
+
+        body.Children.Add(new TextBlock
+        {
+            Text = "Launch command",
+            FontSize = 13,
+            FontWeight = FontWeights.Medium,
+            Margin = new Thickness(0, 4, 0, 4)
+        });
+        _dictationLaunchCommand = new TextBox
+        {
+            Text = preferences.DictationLaunchCommand,
+            Background = ZoneTheme.Brush("#131B27"),
+            Foreground = ZoneTheme.Brush("#E2E8F0"),
+            BorderBrush = ZoneTheme.Brush("#2D3B4E"),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(8, 6, 8, 6),
+            Margin = new Thickness(0, 0, 0, 6)
+        };
+        AutomationProperties.SetName(_dictationLaunchCommand, "Launch command");
+        body.Children.Add(_dictationLaunchCommand);
+        Hint("Command or executable line to run (e.g. python server.py or full path to server script).");
+
+        body.Children.Add(new TextBlock
+        {
+            Text = "Working directory (optional)",
+            FontSize = 13,
+            FontWeight = FontWeights.Medium,
+            Margin = new Thickness(0, 4, 0, 4)
+        });
+        _dictationWorkingDirectory = new TextBox
+        {
+            Text = preferences.DictationWorkingDirectory,
+            Background = ZoneTheme.Brush("#131B27"),
+            Foreground = ZoneTheme.Brush("#E2E8F0"),
+            BorderBrush = ZoneTheme.Brush("#2D3B4E"),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(8, 6, 8, 6),
+            Margin = new Thickness(0, 0, 0, 6)
+        };
+        AutomationProperties.SetName(_dictationWorkingDirectory, "Working directory");
+        body.Children.Add(_dictationWorkingDirectory);
+        Hint("Directory to run the launch command in. Leave blank to run without changing directory.");
+
+        body.Children.Add(new TextBlock
+        {
+            Text = "Startup timeout (seconds)",
+            FontSize = 13,
+            FontWeight = FontWeights.Medium,
+            Margin = new Thickness(0, 4, 0, 4)
+        });
+        _dictationBootTimeout = new TextBox
+        {
+            Text = preferences.DictationBootTimeoutSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            Background = ZoneTheme.Brush("#131B27"),
+            Foreground = ZoneTheme.Brush("#E2E8F0"),
+            BorderBrush = ZoneTheme.Brush("#2D3B4E"),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(8, 6, 8, 6),
+            Margin = new Thickness(0, 0, 0, 6)
+        };
+        AutomationProperties.SetName(_dictationBootTimeout, "Startup timeout (seconds)");
+        body.Children.Add(_dictationBootTimeout);
+        Hint($"Maximum time in seconds to wait for the transcription server to boot and report ready ({DictationBootOptions.MinimumTimeoutSeconds}..{DictationBootOptions.MaximumTimeoutSeconds}, default: {DictationBootOptions.DefaultTimeoutSeconds}).");
         if (zoomOnly) body.Children.Clear();
         _zoomSettings = new ZoomSettingsControl(preferences);
         body.Children.Add(_zoomSettings);
@@ -136,7 +203,26 @@ internal sealed class SettingsWindow : Window
                         _status.Text = $"Transcription server URL must be a valid http:// or https:// address (default: {DictationDefaults.DefaultBaseUrl}).";
                         return;
                     }
-                    draft = draft with { DictationServerUrl = normalizedDictationUrl };
+                    int bootTimeout = DictationBootOptions.DefaultTimeoutSeconds;
+                    if (!string.IsNullOrWhiteSpace(_dictationBootTimeout.Text))
+                    {
+                        if (!int.TryParse(_dictationBootTimeout.Text.Trim(), System.Globalization.NumberStyles.Integer,
+                            System.Globalization.CultureInfo.InvariantCulture, out bootTimeout)
+                            || bootTimeout < DictationBootOptions.MinimumTimeoutSeconds
+                            || bootTimeout > DictationBootOptions.MaximumTimeoutSeconds)
+                        {
+                            _status.Text = $"Startup timeout must be between {DictationBootOptions.MinimumTimeoutSeconds} and {DictationBootOptions.MaximumTimeoutSeconds} seconds.";
+                            return;
+                        }
+                    }
+                    draft = draft with
+                    {
+                        DictationServerUrl = normalizedDictationUrl,
+                        DictationAutoStart = _dictationAutoStart.IsChecked == true,
+                        DictationLaunchCommand = _dictationLaunchCommand.Text.Trim(),
+                        DictationWorkingDirectory = _dictationWorkingDirectory.Text.Trim(),
+                        DictationBootTimeoutSeconds = bootTimeout
+                    };
                 }
                 if (!_zoomSettings.TryApply(draft, out var updated, out var error)) { _status.Text = error; return; }
                 config.SavePreferences(updated);

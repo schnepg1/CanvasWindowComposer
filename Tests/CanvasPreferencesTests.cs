@@ -350,5 +350,44 @@ public class CanvasPreferencesTests : IDisposable
         Assert.Equal(CanvasDesktop.Dictation.DictationDefaults.DefaultBaseUrl, fallback.DictationServerUrl);
     }
 
+    [Fact]
+    public void DictationAutoBootPreferencesDefaultRoundTripAndClamp()
+    {
+        using var config = new AppConfig(directory: _directory); config.Load();
+        Assert.False(config.DictationAutoStart);
+        Assert.Equal(string.Empty, config.DictationLaunchCommand);
+        Assert.Equal(string.Empty, config.DictationWorkingDirectory);
+        Assert.Equal(60, config.DictationBootTimeoutSeconds);
+        Assert.Contains(";DictationAutoStart=false", File.ReadAllText(Path.Combine(_directory, "config.ini")));
+
+        var modified = config.Preferences with
+        {
+            DictationAutoStart = true,
+            DictationLaunchCommand = "python server.py --port 8765",
+            DictationWorkingDirectory = "C:\\VoiceServer",
+            DictationBootTimeoutSeconds = 45
+        };
+        config.SavePreferences(modified);
+
+        using var reopened = new AppConfig(directory: _directory); reopened.Load();
+        Assert.True(reopened.DictationAutoStart);
+        Assert.Equal("python server.py --port 8765", reopened.DictationLaunchCommand);
+        Assert.Equal("C:\\VoiceServer", reopened.DictationWorkingDirectory);
+        Assert.Equal(45, reopened.DictationBootTimeoutSeconds);
+        Assert.Equal(modified, reopened.Preferences);
+
+        File.WriteAllText(Path.Combine(_directory, "config.ini"), "DictationBootTimeoutSeconds=2\n");
+        using var lowClamp = new AppConfig(directory: _directory); lowClamp.Load();
+        Assert.Equal(5, lowClamp.DictationBootTimeoutSeconds);
+
+        File.WriteAllText(Path.Combine(_directory, "config.ini"), "DictationBootTimeoutSeconds=9999\n");
+        using var highClamp = new AppConfig(directory: _directory); highClamp.Load();
+        Assert.Equal(600, highClamp.DictationBootTimeoutSeconds);
+
+        File.WriteAllText(Path.Combine(_directory, "config.ini"), "DictationBootTimeoutSeconds=invalid\n");
+        using var invalidFallback = new AppConfig(directory: _directory); invalidFallback.Load();
+        Assert.Equal(60, invalidFallback.DictationBootTimeoutSeconds);
+    }
+
     public void Dispose() { if (Directory.Exists(_directory)) Directory.Delete(_directory, true); }
 }

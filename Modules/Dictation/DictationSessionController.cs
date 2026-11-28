@@ -19,6 +19,9 @@ public sealed class DictationSessionController : IDisposable
     private readonly Func<DictationEditorSnapshot> _captureSnapshot;
     private readonly int _maxTextLength;
     private readonly bool _ownsClient;
+    private readonly IServerBootstrapper? _bootstrapper;
+    private readonly DictationBootOptions _bootOptions;
+    private readonly TimeSpan _bootPollInterval;
     private readonly DictationTextSpan _span = new();
 
     private DictationState _state = DictationState.Idle;
@@ -55,17 +58,24 @@ public sealed class DictationSessionController : IDisposable
     public event Action<DictationState>? StateChanged;
     public event Action<DictationTextUpdate>? TextUpdated;
     public event Action<string>? ErrorOccurred;
+    public event Action<string>? StatusHintUpdated;
 
     public DictationSessionController(
         IDictationClient client,
         Func<DictationEditorSnapshot> captureSnapshot,
         int maxTextLength,
-        bool ownsClient = false)
+        bool ownsClient = false,
+        IServerBootstrapper? bootstrapper = null,
+        DictationBootOptions? bootOptions = null,
+        TimeSpan? bootPollInterval = null)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _captureSnapshot = captureSnapshot ?? throw new ArgumentNullException(nameof(captureSnapshot));
         _maxTextLength = Math.Max(0, maxTextLength);
         _ownsClient = ownsClient;
+        _bootstrapper = bootstrapper ?? ProcessServerBootstrapper.Instance;
+        _bootOptions = bootOptions ?? new DictationBootOptions();
+        _bootPollInterval = bootPollInterval ?? TimeSpan.FromSeconds(1);
     }
 
     public Task ToggleAsync(CancellationToken cancellationToken = default)
@@ -81,8 +91,22 @@ public sealed class DictationSessionController : IDisposable
         {
             DictationState.Idle => StartAsync(cancellationToken),
             DictationState.Recording => StopAsync(cancellationToken),
+            DictationState.Booting => CancelBootAsync(),
             _ => Task.CompletedTask
         };
+    }
+
+    public async Task CancelBootAsync()
+    {
+        long gen;
+        lock (_gate)
+        {
+            if (_disposed || _state != DictationState.Booting)
+                return;
+            gen = _sessionGeneration;
+        }
+
+        await ResetSessionAsync(gen).ConfigureAwait(false);
     }
 
     public async Task StartAsync(CancellationToken cancellationToken = default)
@@ -121,6 +145,14 @@ public sealed class DictationSessionController : IDisposable
         catch (ObjectDisposedException) when (IsDisposed())
         {
             return;
+        }
+        catch (DictationClientException ex) when (ex.Kind == DictationErrorKind.ServerUnreachable && _bootOptions.CanAutoStart && _bootstrapper != null)
+        {
+            var bootedHealth = await ExecuteAutoBootAsync(gen, sessionToken).ConfigureAwait(false);
+            if (bootedHealth == null)
+                return;
+
+            health = bootedHealth;
         }
         catch (DictationClientException ex)
         {
@@ -669,6 +701,100 @@ public sealed class DictationSessionController : IDisposable
         }
     }
 
+    private async Task<DictationHealthResponse?> ExecuteAutoBootAsync(long gen, CancellationToken sessionToken)
+    {
+        lock (_gate)
+        {
+            if (_disposed || _sessionGeneration != gen)
+                return null;
+            _state = DictationState.Booting;
+        }
+
+        EmitState(DictationState.Booting);
+        EmitStatusHint("Starting local transcription server…");
+
+        IServerProcess? process = null;
+        try
+        {
+            process = await _bootstrapper!.LaunchAsync(_bootOptions, sessionToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            await ResetSessionAsync(gen).ConfigureAwait(false);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            await ResetSessionAsync(gen, $"Failed to launch transcription server: {ex.Message}").ConfigureAwait(false);
+            return null;
+        }
+
+        using (process)
+        {
+            var timeout = _bootOptions.EffectiveTimeout;
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+
+            while (stopwatch.Elapsed < timeout)
+            {
+                try
+                {
+                    await Task.Delay(_bootPollInterval, sessionToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    await ResetSessionAsync(gen).ConfigureAwait(false);
+                    return null;
+                }
+
+                if (!IsGenerationCurrent(gen))
+                    return null;
+
+                if (process.HasExited)
+                {
+                    int? exitCode = process.ExitCode;
+                    string exitMessage = exitCode.HasValue
+                        ? $"Transcription server process exited prematurely with code {exitCode}."
+                        : "Transcription server process exited prematurely.";
+                    await ResetSessionAsync(gen, exitMessage).ConfigureAwait(false);
+                    return null;
+                }
+
+                DictationHealthResponse pollHealth;
+                try
+                {
+                    pollHealth = await _client.GetHealthAsync(sessionToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    await ResetSessionAsync(gen).ConfigureAwait(false);
+                    return null;
+                }
+                catch (DictationClientException ex) when (ex.Kind == DictationErrorKind.ServerUnreachable)
+                {
+                    EmitStatusHint("Waiting for server to start…");
+                    continue;
+                }
+                catch (DictationClientException ex)
+                {
+                    await ResetSessionAsync(gen, ex.Message).ConfigureAwait(false);
+                    return null;
+                }
+
+                if (pollHealth.Ready)
+                {
+                    EmitStatusHint("Server ready. Starting dictation…");
+                    return pollHealth;
+                }
+
+                EmitStatusHint("Loading transcription model weights…");
+            }
+
+            int timeoutSeconds = (int)Math.Round(timeout.TotalSeconds);
+            await ResetSessionAsync(gen, $"Transcription server failed to start within {timeoutSeconds} seconds.").ConfigureAwait(false);
+            return null;
+        }
+    }
+
     private async Task ResetSessionAsync(long gen, string? errorMessage = null)
     {
         IDictationStream? streamToClose;
@@ -784,6 +910,12 @@ public sealed class DictationSessionController : IDisposable
     {
         if (IsDisposed()) return;
         ErrorOccurred?.Invoke(message);
+    }
+
+    private void EmitStatusHint(string hint)
+    {
+        if (IsDisposed()) return;
+        StatusHintUpdated?.Invoke(hint);
     }
 
     private bool IsDisposed()
