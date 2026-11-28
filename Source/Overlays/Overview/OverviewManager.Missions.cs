@@ -24,6 +24,14 @@ internal sealed partial class OverviewManager
     private bool _terminalWasAnchored;
 
     private readonly AgentCardController _agentCardController;
+    private AgentTemplateStore? _agentTemplates;
+    internal AgentTemplateStore AgentTemplates => _agentTemplates ??= new AgentTemplateStore();
+    internal Func<string, string?>? SaveTemplateNamePromptOverride { get; set; }
+
+    internal void SetAgentTemplateStoreForTesting(AgentTemplateStore store)
+    {
+        _agentTemplates = store;
+    }
 
     private IEnumerable<MissionAgentCard> MissionCards() => _agentCardController.QueryCards();
 
@@ -193,6 +201,14 @@ internal sealed partial class OverviewManager
             card =>
             {
                 DeleteAgentCard(card.Id);
+                ShowMission(current);
+                return true;
+            },
+            AgentTemplates.Templates,
+            template =>
+            {
+                if (_teamPods?.AddAgentFromTemplate(current.Id, template) != true) return false;
+                SaveAndReconcileAgentCards();
                 ShowMission(current);
                 return true;
             });
@@ -637,6 +653,57 @@ internal sealed partial class OverviewManager
         var subagent = _agentCardController.SpawnSubagent(parentCardId, subagentName, profileId, worktreeFolder);
         SaveAndReconcileAgentCards();
         return subagent;
+    }
+
+    internal AgentTemplate? SaveCardAsTemplate(CanvasAnnotation card, string templateName)
+    {
+        if (_disposed || string.IsNullOrWhiteSpace(templateName)) return null;
+        var current = _annotationDocument?.Items.FirstOrDefault(item => item.Id == card.Id) ?? card;
+        var extracted = AgentTemplateStore.ExtractFromCard(templateName, current, _annotationDocument);
+        return AgentTemplates.Save(extracted);
+    }
+
+    internal void PromptSaveAsTemplate(MissionAgentCard card)
+    {
+        if (_disposed || _annotationDocument == null) return;
+        var current = _annotationDocument.Items.FirstOrDefault(item => item.Id == card.Id);
+        if (current == null) return;
+
+        string defaultName = string.IsNullOrWhiteSpace(card.Name) ? "Agent Template" : card.Name;
+        string? templateName = SaveTemplateNamePromptOverride != null
+            ? SaveTemplateNamePromptOverride(defaultName)
+            : PromptTemplateNameDialog(defaultName);
+
+        if (string.IsNullOrWhiteSpace(templateName)) return;
+        SaveCardAsTemplate(current, templateName);
+    }
+
+    private string? PromptTemplateNameDialog(string defaultName)
+    {
+        var (confirmed, text) = PromptConfirmationDialog(CanvasPanelOwner, "Save as Agent Template", defaultName);
+        return confirmed && !string.IsNullOrWhiteSpace(text) ? text.Trim() : null;
+    }
+
+    internal CanvasAnnotation? CreateAgentCardFromTemplate(
+        AgentTemplate template,
+        CanvasPoint worldPosition,
+        string? taskId = null)
+    {
+        if (_disposed || _annotationDocument == null) return null;
+        ArgumentNullException.ThrowIfNull(template);
+
+        var desktop = _annotationDesktop();
+        string? workingFolder = AgentCardContext.ProjectAt(
+            _placeholderWorkspace?.Document.Zones ?? [], desktop, worldPosition)?.ProjectFolderPath;
+
+        var batch = AgentTemplateCardFactory.BuildCardBatch(
+            template, desktop, worldPosition, taskId, workingFolder);
+
+        if (!_annotationDocument.ApplyBatch(_annotationDocument.Revision, desktop, batch))
+            return null;
+
+        SaveAndReconcileAgentCards();
+        return batch[0];
     }
 
     private void SaveAndReconcileAgentCards()
