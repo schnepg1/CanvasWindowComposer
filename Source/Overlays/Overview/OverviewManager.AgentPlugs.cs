@@ -42,8 +42,25 @@ internal sealed partial class OverviewManager
                 if (!_disposed) _visualFrames.Request();
             });
         };
-        _ = _skillLibrary.RefreshAsync(runImport: _appConfig.AutoImportExternalSkills);
+        _ = InitializeSkillLibraryAsync(_skillLibrary, _appConfig.AutoImportExternalSkills);
         return _skillLibrary;
+    }
+
+    private static async System.Threading.Tasks.Task InitializeSkillLibraryAsync(
+        SkillLibraryService library,
+        bool autoImport)
+    {
+        try
+        {
+            await library.SeedBundledSkillsAsync().ConfigureAwait(false);
+            await library.RefreshAsync(runImport: autoImport).ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        catch
+        {
+        }
     }
 
     internal ResolvedCardSkills? ResolveCardSkills(CanvasAnnotation card)

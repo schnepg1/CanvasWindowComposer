@@ -156,6 +156,79 @@ internal sealed class SkillLibraryService : IDisposable
         return FindById(imported.Id) ?? imported;
     }
 
+    public async Task<SkillImportResult> ImportExternalAsync(CancellationToken cancellation = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        SkillImportResult result = await _importer.ImportAllAsync(cancellation).ConfigureAwait(false);
+        await RefreshAsync(runImport: false, cancellation).ConfigureAwait(false);
+        return result;
+    }
+
+    public async Task<bool> SeedBundledSkillsAsync(CancellationToken cancellation = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        const string slug = "canvas-agent-cli";
+        const string resourceName = "CanvasDesktop.BundledSkills.canvas-agent-cli.SKILL.md";
+
+        string? content = ReadBundledResourceText(resourceName);
+        if (string.IsNullOrWhiteSpace(content))
+            return false;
+
+        string skillDir = Path.Combine(_libraryRoot, slug);
+        string skillMdPath = Path.Combine(skillDir, SkillManifestParser.SkillFileName);
+        string originPath = Path.Combine(skillDir, SkillManifestParser.OriginMetadataFileName);
+        string contentHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(content)));
+
+        bool needsWrite = !File.Exists(skillMdPath);
+        if (!needsWrite)
+        {
+            SkillOriginMetadata? existingOrigin = SkillManifestParser.TryReadOriginMetadata(skillDir);
+            if (existingOrigin is null
+                || existingOrigin.Origin != SkillOriginKind.Bundled
+                || !string.Equals(existingOrigin.ContentHash, contentHash, StringComparison.OrdinalIgnoreCase))
+            {
+                needsWrite = true;
+            }
+        }
+
+        if (!needsWrite)
+            return false;
+
+        Directory.CreateDirectory(skillDir);
+        await File.WriteAllTextAsync(skillMdPath, content, new UTF8Encoding(false), cancellation).ConfigureAwait(false);
+
+        var metadata = new SkillOriginMetadata(
+            Origin: SkillOriginKind.Bundled,
+            SourceCli: "canvas",
+            SourcePath: resourceName,
+            ContentHash: contentHash,
+            ImportedAtUtc: DateTimeOffset.UtcNow);
+        string metaJson = System.Text.Json.JsonSerializer.Serialize(metadata, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+        await File.WriteAllTextAsync(originPath, metaJson, new UTF8Encoding(false), cancellation).ConfigureAwait(false);
+
+        await RefreshAsync(runImport: false, cancellation).ConfigureAwait(false);
+        return true;
+    }
+
+    private static string? ReadBundledResourceText(string resourceName)
+    {
+        using Stream? stream = typeof(SkillLibraryService).Assembly.GetManifestResourceStream(resourceName);
+        if (stream is not null)
+        {
+            using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            return reader.ReadToEnd();
+        }
+
+        string fallbackPath = Path.Combine(
+            AppContext.BaseDirectory,
+            "BundledSkills",
+            "canvas-agent-cli",
+            SkillManifestParser.SkillFileName);
+        return File.Exists(fallbackPath) ? File.ReadAllText(fallbackPath, Encoding.UTF8) : null;
+    }
+
     public void Dispose()
     {
         lock (_gate)

@@ -33,6 +33,7 @@
     <Content Include="icon.ico" />
     <Content Include="Assets\Backgrounds\*.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets\Terminal\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="Source\Ai\Cli\BundledSkills\canvas-agent-cli\SKILL.md" LogicalName="CanvasDesktop.BundledSkills.canvas-agent-cli.SKILL.md" />
   </ItemGroup>
 
   <ItemGroup>

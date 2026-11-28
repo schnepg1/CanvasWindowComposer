@@ -87,6 +87,7 @@ internal sealed class TrayApp : ApplicationContext
 
             _overview.AttachAnnotations(_vds, stateCache: _desktops);
             _overview.AttachTutorial();
+            _overview.StartAgentCliServer();
             _backgrounds = _lifecycle.Own(new BackgroundCoordinator(_canvas, _overview, _vds, _workspace.Zones, _config), ShutdownPhase.FinalizeLayout, "Background surfaces");
 
             _search = _lifecycle.Own(new SearchOverlay(_canvas, _wm, winApi, _input, _screens, _overview), ShutdownPhase.ReleaseUi, "Search overlay");
