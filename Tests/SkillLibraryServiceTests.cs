@@ -102,4 +102,33 @@ public sealed class SkillLibraryServiceTests : IDisposable
         Assert.Empty(await provider.SearchAsync("review"));
         Assert.Null(await provider.InstallAsync("some-id", _tempDir));
     }
+
+    [Fact]
+    public async Task SeedBundledSkillsAsync_SeedsCanvasAgentCliWithBundledOriginAndValidManifest()
+    {
+        string libraryRoot = Path.Combine(_tempDir, "bundled-library");
+        using var service = new SkillLibraryService(libraryRoot, enableWatcher: false);
+
+        bool seededFirst = await service.SeedBundledSkillsAsync();
+        Assert.True(seededFirst);
+
+        SkillManifest? bundled = service.FindById("canvas-agent-cli");
+        Assert.NotNull(bundled);
+        Assert.Equal(SkillOriginKind.Bundled, bundled!.Origin);
+        Assert.Equal("Canvas Agent CLI", bundled.Name);
+        Assert.False(string.IsNullOrWhiteSpace(bundled.Description));
+
+        string skillMd = await File.ReadAllTextAsync(Path.Combine(bundled.FolderPath, "SKILL.md"));
+        Assert.Contains("skill list", skillMd);
+        Assert.Contains("skill create", skillMd);
+        Assert.Contains("template list", skillMd);
+        Assert.Contains("template create", skillMd);
+        Assert.Contains("card create", skillMd);
+        Assert.Contains("card set-skills", skillMd);
+        Assert.Contains("team create", skillMd);
+
+        // Second seed is a no-op when content hash matches.
+        bool seededSecond = await service.SeedBundledSkillsAsync();
+        Assert.False(seededSecond);
+    }
 }
