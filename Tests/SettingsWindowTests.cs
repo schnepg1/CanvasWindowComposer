@@ -441,7 +441,7 @@ public class SettingsWindowTests
                 foreach (var name in new[] { "settings-shell-preview.png", "settings-shell-small-150-preview.png" })
                     File.Copy(Path.Combine(AppContext.BaseDirectory, name), Path.Combine(renders, name), true);
                 var boxes = WorkspaceViewTests.Descendants(window).OfType<CheckBox>().ToArray();
-                Assert.Equal(25, boxes.Length);
+                Assert.Equal(26, boxes.Length);
                 boxes[0].IsChecked = false;
                 boxes.Single(b => (b.Content as TextBlock)?.Text == "Animate navigation to apps selected with Alt+Tab or the taskbar").IsChecked = false;
                 boxes.Single(b => (b.Content as TextBlock)?.Text == "Show Windows taskbar in canvas view").IsChecked = false;
@@ -488,6 +488,63 @@ public class SettingsWindowTests
 
                 using var reopened = new AppConfig(directory: directory); reopened.Load();
                 Assert.Equal("http://127.0.0.1:9001", reopened.DictationServerUrl);
+                window.Close();
+            }
+            finally { Directory.Delete(directory, true); }
+        });
+
+    [Fact]
+    public void DictationAutoBootSettingsValidateAndSave()
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            string directory = Path.Combine(Path.GetTempPath(), "canvas-dictation-autoboot-settings-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                using var config = new AppConfig(directory: directory); config.Load();
+                int applied = 0;
+                var window = new SettingsWindow(config, () => applied++);
+
+                var autoStartBox = WorkspaceViewTests.Descendants(window).OfType<CheckBox>()
+                    .Single(b => (b.Content as TextBlock)?.Text == "Automatically start local transcription server if unreachable");
+                var launchCmdBox = WorkspaceViewTests.Descendants(window).OfType<TextBox>()
+                    .Single(tb => System.Windows.Automation.AutomationProperties.GetName(tb) == "Launch command");
+                var workDirBox = WorkspaceViewTests.Descendants(window).OfType<TextBox>()
+                    .Single(tb => System.Windows.Automation.AutomationProperties.GetName(tb) == "Working directory");
+                var timeoutBox = WorkspaceViewTests.Descendants(window).OfType<TextBox>()
+                    .Single(tb => System.Windows.Automation.AutomationProperties.GetName(tb) == "Startup timeout (seconds)");
+
+                Assert.False(autoStartBox.IsChecked);
+                Assert.Equal(string.Empty, launchCmdBox.Text);
+                Assert.Equal(string.Empty, workDirBox.Text);
+                Assert.Equal("60", timeoutBox.Text);
+
+                // Invalid timeout (< 5) fails validation
+                autoStartBox.IsChecked = true;
+                launchCmdBox.Text = "python server.py";
+                timeoutBox.Text = "2";
+
+                WorkspaceViewTests.Descendants(window).OfType<Button>().Single(b => Equals(b.Content, "Save settings"))
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(0, applied);
+                Assert.False(config.DictationAutoStart);
+
+                // Valid settings save cleanly
+                timeoutBox.Text = "45";
+                workDirBox.Text = "C:\\Tools";
+
+                WorkspaceViewTests.Descendants(window).OfType<Button>().Single(b => Equals(b.Content, "Save settings"))
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(1, applied);
+                Assert.True(config.DictationAutoStart);
+                Assert.Equal("python server.py", config.DictationLaunchCommand);
+                Assert.Equal("C:\\Tools", config.DictationWorkingDirectory);
+                Assert.Equal(45, config.DictationBootTimeoutSeconds);
+
+                using var reopened = new AppConfig(directory: directory); reopened.Load();
+                Assert.True(reopened.DictationAutoStart);
+                Assert.Equal("python server.py", reopened.DictationLaunchCommand);
+                Assert.Equal("C:\\Tools", reopened.DictationWorkingDirectory);
+                Assert.Equal(45, reopened.DictationBootTimeoutSeconds);
                 window.Close();
             }
             finally { Directory.Delete(directory, true); }

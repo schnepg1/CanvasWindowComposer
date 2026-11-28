@@ -29,6 +29,9 @@ internal sealed class AnnotationTextEditor : Window, IDisposable
     private static readonly TimeSpan DictationErrorResetDelay = TimeSpan.FromSeconds(6);
     private static readonly SolidColorBrush RecordingBackgroundBrush = CreateFrozenBrush(Color.FromRgb(0xDC, 0x26, 0x26));
     private static readonly SolidColorBrush RecordingBorderBrush = CreateFrozenBrush(Color.FromRgb(0xF8, 0x71, 0x71));
+    private static readonly SolidColorBrush BootingBackgroundBrush = CreateFrozenBrush(Color.FromRgb(0xD9, 0x77, 0x06));
+    private static readonly SolidColorBrush BootingBorderBrush = CreateFrozenBrush(Color.FromRgb(0xFB, 0xBF, 0x24));
+    private static readonly SolidColorBrush StatusHintBrush = CreateFrozenBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
     private static readonly Geometry MicGlyphGeometry = CreateFrozenGeometry(
         "M7,1.5 A2.2,2.2 0 0 1 9.2,3.7 L9.2,7.3 A2.2,2.2 0 0 1 4.8,7.3 L4.8,3.7 A2.2,2.2 0 0 1 7,1.5 Z M3,7 A4,4 0 0 0 11,7 M7,11 L7,13 M4.8,13 L9.2,13");
     private static readonly Geometry SpinnerArcGeometry = CreateFrozenGeometry("M6,1.2 A4.8,4.8 0 1 1 1.6,7.9");
@@ -71,7 +74,12 @@ internal sealed class AnnotationTextEditor : Window, IDisposable
     internal Func<bool>? ClampBelowTaskbar { get; set; }
     private bool ShouldClampBelowTaskbar => ClampBelowTaskbar?.Invoke() ?? true;
 
-    public AnnotationTextEditor(CanvasAnnotation item, string? dictationServerUrl = null, IDictationClient? dictationClient = null)
+    public AnnotationTextEditor(
+        CanvasAnnotation item,
+        string? dictationServerUrl = null,
+        IDictationClient? dictationClient = null,
+        DictationBootOptions? dictationBootOptions = null,
+        IServerBootstrapper? dictationBootstrapper = null)
     {
         CurrentItem = item;
         _minimumHeight = item.Bounds.Height;
@@ -218,10 +226,13 @@ internal sealed class AnnotationTextEditor : Window, IDisposable
             client,
             ReadEditorSnapshot,
             AnnotationDocument.MaximumTextLength,
-            ownsClient: dictationClient == null);
+            ownsClient: dictationClient == null,
+            bootstrapper: dictationBootstrapper,
+            bootOptions: dictationBootOptions);
         _dictation.StateChanged += OnDictationStateChanged;
         _dictation.TextUpdated += OnDictationTextUpdated;
         _dictation.ErrorOccurred += OnDictationErrorOccurred;
+        _dictation.StatusHintUpdated += OnDictationStatusHintUpdated;
         _hintResetTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
         {
             Interval = DictationErrorResetDelay
@@ -548,6 +559,7 @@ internal sealed class AnnotationTextEditor : Window, IDisposable
         _dictation.StateChanged -= OnDictationStateChanged;
         _dictation.TextUpdated -= OnDictationTextUpdated;
         _dictation.ErrorOccurred -= OnDictationErrorOccurred;
+        _dictation.StatusHintUpdated -= OnDictationStatusHintUpdated;
         _dictation.Dispose();
         _toolbar.Close(); Close();
     }
@@ -619,13 +631,25 @@ internal sealed class AnnotationTextEditor : Window, IDisposable
         {
             if (_disposed || _finished) return;
             ApplyDictationState(state);
-            if ((state is DictationState.Starting or DictationState.Recording && _showingDictationError)
-                || (state == DictationState.Idle && _showingDictationError && !_hintResetTimer.IsEnabled))
+            if ((state is DictationState.Starting or DictationState.Booting or DictationState.Recording && _showingDictationError)
+                || (state == DictationState.Idle && (_showingDictationError && !_hintResetTimer.IsEnabled || _hint.Text != DefaultHintText))
+                || (state == DictationState.Recording && !_showingDictationError))
             {
                 RestoreDefaultHint();
             }
             if (state is DictationState.Recording or DictationState.Idle && IsVisible)
                 FocusEditor();
+            QueueRepositionToolbar();
+        });
+
+    private void OnDictationStatusHintUpdated(string hint)
+        => DispatchUi(() =>
+        {
+            if (_disposed || _finished || string.IsNullOrWhiteSpace(hint)) return;
+            _showingDictationError = false;
+            _hintResetTimer.Stop();
+            _hint.Text = hint;
+            _hint.Foreground = StatusHintBrush;
             QueueRepositionToolbar();
         });
 
@@ -699,6 +723,16 @@ internal sealed class AnnotationTextEditor : Window, IDisposable
                 AutomationProperties.SetName(_mic, "Starting dictation");
                 break;
 
+            case DictationState.Booting:
+                _mic.IsEnabled = true;
+                _mic.Background = BootingBackgroundBrush;
+                _mic.BorderBrush = BootingBorderBrush;
+                _mic.Foreground = Brushes.White;
+                _mic.Content = BuildBootingContent();
+                _mic.ToolTip = "Starting local transcription server… (click to cancel)";
+                AutomationProperties.SetName(_mic, "Booting dictation server");
+                break;
+
             case DictationState.Recording:
                 _mic.IsEnabled = true;
                 _mic.Background = RecordingBackgroundBrush;
@@ -766,7 +800,11 @@ internal sealed class AnnotationTextEditor : Window, IDisposable
         return panel;
     }
 
-    private FrameworkElement BuildFinalizingContent()
+    private FrameworkElement BuildBootingContent() => BuildSpinnerContent("Booting…");
+
+    private FrameworkElement BuildFinalizingContent() => BuildSpinnerContent("Finalizing…");
+
+    private FrameworkElement BuildSpinnerContent(string text)
     {
         var panel = new StackPanel
         {
@@ -794,7 +832,7 @@ internal sealed class AnnotationTextEditor : Window, IDisposable
         panel.Children.Add(spinner);
         panel.Children.Add(new TextBlock
         {
-            Text = "Finalizing…",
+            Text = text,
             Margin = new Thickness(5, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center
         });

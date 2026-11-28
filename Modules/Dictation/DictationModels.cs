@@ -7,6 +7,7 @@ public enum DictationState
 {
     Idle,
     Starting,
+    Booting,
     Recording,
     Finalizing
 }

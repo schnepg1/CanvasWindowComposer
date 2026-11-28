@@ -4,6 +4,7 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Windows.Forms;
+using CanvasDesktop.Dictation;
 
 namespace CanvasDesktop;
 
@@ -478,7 +479,19 @@ internal sealed partial class OverviewManager
             var intersection = System.Windows.Rect.Intersect(projected,new System.Windows.Rect(screen.X,screen.Y,screen.Width,screen.Height));
             return intersection.IsEmpty ? 0 : intersection.Width*intersection.Height;
         }).First();
-        var editor = new AnnotationTextEditor(item, dictationServerUrl: _appConfig.DictationServerUrl) { ClampBelowTaskbar = () => ShouldClampCanvasPanelsBelowTaskbar };
+        var bootOptions = new DictationBootOptions(
+            _appConfig.DictationAutoStart,
+            _appConfig.DictationLaunchCommand,
+            _appConfig.DictationWorkingDirectory,
+            _appConfig.DictationBootTimeoutSeconds);
+        var editor = new AnnotationTextEditor(
+            item,
+            dictationServerUrl: _appConfig.DictationServerUrl,
+            dictationBootOptions: bootOptions,
+            dictationBootstrapper: ProcessServerBootstrapper.Instance)
+        {
+            ClampBelowTaskbar = () => ShouldClampCanvasPanelsBelowTaskbar
+        };
         _annotationEditor = editor;
         double dpi = pass.DeviceDpi / 96.0;
         var area = pass.Screen.Bounds;
