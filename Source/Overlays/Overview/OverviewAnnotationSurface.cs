@@ -27,6 +27,7 @@ internal sealed record OverviewAnnotationSnapshot(
     public string MinimizationStatus { get; init; } = "Auto-minimize: off";
     public bool SimplifyWindowCardsDuringMotion { get; init; }
     public AgentPlugChromeHit? AgentPlugHover { get; init; }
+    public Guid? HoveredBeaconZoneId { get; init; }
     public AgentCableKey? AgentTrayHighlight { get; init; }
     public IReadOnlyDictionary<AgentCableKey, CanvasAnnotation> DockedNotes { get; init; } =
         new Dictionary<AgentCableKey, CanvasAnnotation>();
@@ -91,6 +92,7 @@ internal sealed class OverviewAnnotationSurface : FrameworkElement
 
     public OverviewAnnotationSurface(bool useSharedAnimationClock = false)
     {
+        TextOptions.SetTextHintingMode(this, TextHintingMode.Animated);
         if (useSharedAnimationClock) return;
 
         _glowTimer = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Render)
@@ -180,7 +182,9 @@ internal sealed class OverviewAnnotationSurface : FrameworkElement
                 (int)NativeOperationStatus.Succeeded, context.Frame.Placeholders.Count);
         _zones.Draw(dc, context);
         foreach (var layer in _drawingLayers) layer.Draw(dc, context);
+        _zones.DrawCenteredTitles(dc, context);
         _hud.Draw(dc, context);
+        _zones.DrawBeaconTooltip(dc, context);
         AgentContextRadiusOverlay.DrawModal(dc, context);
         dc.Pop();
         if (tracing)

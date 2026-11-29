@@ -9,6 +9,7 @@ internal sealed partial class OverviewManager
 {
     private void HandleMouseDown(OverviewOverlay pass, MouseEventArgs e)
     {
+        if (_hoveredBeacon != null) UpdateBeaconHover(pass, null);
         if (RouteAgentContextDown(pass, e)) return;
         if (OwnsAgentPlugDrag) return;
         if (IsRepeatedTrayClick(pass, e)) return;
@@ -85,6 +86,9 @@ internal sealed partial class OverviewManager
         }
         if (e.Button == MouseButtons.Left && HitAgentPlugChrome(pointer, _gestureClock.TickCount64) is { IsGear: false }) return;
         if (TryInspectMission(pointer, e.Clicks, allowPlugToggle)) return;
+        // Leave both presses to the double-click handler so they cannot start a zone drag or pan.
+        if (pointer.Button == CanvasPointerButton.Left && pointer.Modifiers == CanvasModifiers.None
+            && CanUseMicroBeacons && HitMicroBeacon(pointer) != null) return;
         if (_tools.TryBeginTool(pointer)) { ApplyPointerCapture(); RefreshToolPreview(); return; }
         if (e.Button == MouseButtons.Left)
         {
@@ -140,6 +144,8 @@ internal sealed partial class OverviewManager
     private void HandleMouseMove(OverviewOverlay pass, MouseEventArgs e)
     {
         var pointer = Pointer(pass, e);
+        bool canHoverBeacon = e.Button == MouseButtons.None && pointer.Modifiers == CanvasModifiers.None && CanHoverMicroBeacons;
+        if (!canHoverBeacon && _hoveredBeacon != null) UpdateBeaconHover(pass, null);
         if (RouteAgentContextMove(pass, pointer)) return;
         if (OwnsAgentPlugDrag)
         {
@@ -150,6 +156,7 @@ internal sealed partial class OverviewManager
         }
         if (ObserveAgentContextHover(pointer))
         {
+            UpdateBeaconHover(pass, null);
             ClearAgentPlugHover();
             ResetPeekHover();
             pass.Cursor = _agentContextHover?.Header == AgentContextHeader.Search ? Cursors.Hand : Cursors.Default;
@@ -204,7 +211,9 @@ internal sealed partial class OverviewManager
         }
         UpdateInventoryDropHover(pass, e);
         if (!_cfg.InputEnabled || _annotationEditor != null || _shapeEditor != null) return;
-        if (plugHit) ResetPeekHover();
+        var beacon = canHoverBeacon && !plugHit ? HitMicroBeacon(pointer) : null;
+        UpdateBeaconHover(pass, beacon?.Id);
+        if (plugHit || beacon != null) ResetPeekHover();
         else ObserveWindowPeek(pass, new(vx, vy));
         if (RouteCanvasWindowPointer(pass, e)) return;
         if (resendHit)
@@ -264,6 +273,7 @@ internal sealed partial class OverviewManager
             _hoveredResizeEdge = WindowResizeEdge.None;
             _visualFrames.Request();
         }
+        if (beacon != null) pass.Cursor = Cursors.Hand;
         if (_tools.Kind == CanvasInteractionKind.Window && _dragIndex >= 0 && _dragIndex < _windows.Count)
         {
             double dx = (vx - _dragStartVx) / _camera.Zoom;
@@ -488,6 +498,13 @@ internal sealed partial class OverviewManager
         var doubleClick = Pointer(pass, e);
         if (doubleClick.Button == CanvasPointerButton.Left && doubleClick.Modifiers == CanvasModifiers.None
             && (IsRepeatedContextResend(doubleClick) || (CanUseContextResend && HitContextResend(doubleClick) != null))) return;
+        if (doubleClick.Button == CanvasPointerButton.Left && doubleClick.Modifiers == CanvasModifiers.None
+            && CanUseMicroBeacons && HitMicroBeacon(doubleClick) is { } beacon)
+        {
+            UpdateBeaconHover(pass, null);
+            JumpToZone(beacon);
+            return;
+        }
         if (e.Button == MouseButtons.Left && HitMissionCard(Pointer(pass, e)) is { } missionCard)
         {
             ExpandAndFlyToAgentCard(missionCard);

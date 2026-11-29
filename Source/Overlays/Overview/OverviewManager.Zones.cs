@@ -13,6 +13,25 @@ internal sealed partial class OverviewManager
     private WorkspaceService? _placeholderWorkspace;
     private IReadOnlyDictionary<IntPtr, string> _placeholderTitles = new Dictionary<IntPtr, string>();
     private IntPtr _hoveredPlaceholder;
+    private (OverviewOverlay Pass, Guid ZoneId)? _hoveredBeacon;
+
+    private bool CanUseMicroBeacons => CurrentMode == OverviewMode.Zooming && _cfg.InputEnabled
+        && InteractionToolReady && !CanvasInputSuspended && !HasBlockingModalOrDropdownUi
+        && !_windowInteraction.Active && !PeekWorking && !_isSpaceHeld();
+
+    private bool CanHoverMicroBeacons => CanUseMicroBeacons && !WindowNavigationActive
+        && !_inertia.IsActive && !_smoothZoom.IsActive;
+
+    private ZoneView? HitMicroBeacon(CanvasPointer pointer)
+        => _zones is { } zones ? ZoneLabelLayout.HitMicroBeacon(zones.Items, pointer.View, pointer.Position) : null;
+
+    private void UpdateBeaconHover(OverviewOverlay pass, Guid? zoneId)
+    {
+        (OverviewOverlay Pass, Guid ZoneId)? hover = zoneId is { } id ? (pass, id) : null;
+        if (_hoveredBeacon == hover) return;
+        _hoveredBeacon = hover;
+        _visualFrames.Request();
+    }
 
     private bool IsActiveWindowCard(IntPtr cardHandle, PlaceholderForm? card)
     {
@@ -140,6 +159,7 @@ internal sealed partial class OverviewManager
         if (_zones != null && _zoneDesktop != _zones.DesktopId)
         {
             _zoneDesktop = _zones.DesktopId;
+            _hoveredBeacon = null;
             CancelInteraction();
         }
         if (CurrentMode == OverviewMode.Hidden) return;
@@ -287,6 +307,7 @@ internal sealed partial class OverviewManager
     private void RefreshToolPreview()
     {
         if (_disposed || CurrentMode == OverviewMode.Hidden) return;
+        if (_hoveredBeacon != null && !CanHoverMicroBeacons) _hoveredBeacon = null;
         bool reduceMotion = ReduceOverviewMotion;
         long timestamp = _gestureClock.TickCount64;
         ValidateAgentPlugDrag();
@@ -355,6 +376,7 @@ internal sealed partial class OverviewManager
                 {
                     Screen = new(b.X, b.Y, b.Width, b.Height),
                     ShowIntroTitle = p.Screen.Primary,
+                    HoveredBeaconZoneId = _hoveredBeacon?.Pass == p ? _hoveredBeacon?.ZoneId : null,
                     AgentRuntime = BuildAgentRuntimePass(p, AgentPlugView(p, camera), missionCards, terminalOverlays),
                     AgentPlugHover = AgentPlugHoverForPass(p),
                     AgentContextHover = _agentContextHover?.Pass == p ? contextHover : null,

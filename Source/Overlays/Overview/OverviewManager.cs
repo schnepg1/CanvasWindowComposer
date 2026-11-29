@@ -565,6 +565,7 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
             };
             pass.Deactivate += (_, _) =>
             {
+                if (_hoveredBeacon?.Pass == pass) UpdateBeaconHover(pass, null);
                 CheckAgentContextFocusAfterDeactivation(pass);
                 if (OwnsAgentPlugDrag && _tools.OwnsSurface(_passes.IndexOf(pass)))
                 {
@@ -587,6 +588,7 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
             pass.OnMouseMoved = HandleMouseMove;
             pass.MouseLeave += (_, _) =>
             {
+                if (_hoveredBeacon?.Pass == pass) UpdateBeaconHover(pass, null);
                 ClearAgentPlugHover(pass);
                 ClearAgentContextHover(pass);
                 if (_peekWindow == null) ResetPeekHover();
@@ -704,6 +706,7 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
 
         StopWindowNavigation();
         if (!_state.SetMode(target)) return;
+        _hoveredBeacon = null;
         CancelWebResourcePlacement();
 
 

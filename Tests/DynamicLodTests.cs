@@ -61,21 +61,76 @@ public class DynamicLodTests
         => RenderSurface([card], zoom, motionActive, out surface, 400, 300);
 
     private static byte[] RenderSurface(IReadOnlyList<PlaceholderAnnotation> cards, double zoom, bool motionActive,
-        out OverviewAnnotationSurface surface, int width = 400, int height = 300, bool simplify = true)
+        out OverviewAnnotationSurface surface, int width = 400, int height = 300, bool simplify = true,
+        IReadOnlyList<ZoneView>? zones = null)
     {
         surface = new OverviewAnnotationSurface();
-        var snapshot = OverviewAnnotationSnapshot.Create([], 0, 0, zoom, new(0, 0, width, height),
+        VisualTreeHelper.SetRootDpi(surface, new DpiScale(1, 1));
+        var snapshot = OverviewAnnotationSnapshot.Create(zones ?? [], 0, 0, zoom, new(0, 0, width, height),
             null, false, placeholders: cards, showHints: false, motionActive: motionActive)
             with { SimplifyWindowCardsDuringMotion = simplify };
         surface.Update(snapshot);
         surface.Measure(new System.Windows.Size(width, height));
         surface.Arrange(new Rect(0, 0, width, height));
+        surface.UpdateLayout();
         var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
         bitmap.Render(surface);
         var pixels = new byte[width * height * 4];
         bitmap.CopyPixels(pixels, width * 4, 0);
         return pixels;
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PlaceholderCenteredInMicroBeaconZoneLeavesOnlyTheBeacon(bool motionActive)
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            const double zoom = 0.002;
+            var zone = new ZoneView(Guid.NewGuid(), "Project", "#60A5FA",
+                new WorldRect { X = 20000, Y = 20000, W = 4000, H = 4000 }, MemberCount: 1);
+            var card = new PlaceholderAnnotation((IntPtr)1, "Grouped window",
+                new WorldRect { X = 16000, Y = 18000, W = 12000, H = 8000 },
+                ImageOpacity: 0, LabelOpacity: 1, PeekProgress: 0.5, IsActiveWindow: true);
+
+            var grouped = RenderSurface([card], zoom, motionActive, out var surface, zones: [zone]);
+            var beaconOnly = RenderSurface([], zoom, motionActive, out _, zones: [zone]);
+            var emptyBeacon = RenderSurface([], zoom, motionActive, out _, zones: [zone with { MemberCount = 0 }]);
+            var ungrouped = RenderSurface(card, zoom, motionActive, out _);
+
+            // This pixel is inside the card but beyond the beacon's left edge.
+            int outsideBeaconAlpha = (44 * 400 + 33) * 4 + 3;
+            Assert.True(ungrouped[outsideBeaconAlpha] > 0);
+            Assert.Equal(0, grouped[outsideBeaconAlpha]);
+            Assert.Equal(beaconOnly, grouped);
+            int stackAlpha = (47 * 400 + 44) * 4 + 3;
+            Assert.True(beaconOnly[stackAlpha] > emptyBeacon[stackAlpha]);
+            Assert.Empty(surface.Placeholders.Labels);
+            Assert.Equal(0, surface.Placeholders.WireframeCardCount);
+        });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TinyUngroupedPlaceholderRendersOnlyAFlatCard(bool motionActive)
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            var card = new PlaceholderAnnotation((IntPtr)1, "Tiny window",
+                new WorldRect { X = 10000, Y = 10000, W = 3000, H = 2000 },
+                Occluders: [new WorldRect { X = 10000, Y = 10000, W = 1500, H = 2000 }],
+                ImageOpacity: 0, LabelOpacity: 1, PeekProgress: 0.5, IsActiveWindow: true);
+
+            var pixels = RenderSurface(card, zoom: 0.002, motionActive, out var surface);
+
+            // The 6-by-4 rectangle uses one color, including the occluded left half.
+            byte[] fill = [84, 52, 18, 255];
+            for (int y = 20; y < 24; y++)
+                for (int x = 20; x < 26; x++)
+                    Assert.Equal(fill, pixels.AsSpan((y * 400 + x) * 4, 4).ToArray());
+            Assert.Equal(24, Enumerable.Range(0, pixels.Length / 4).Count(i => pixels[i * 4 + 3] != 0));
+            Assert.Empty(surface.Placeholders.Labels);
+            Assert.Equal(0, surface.Placeholders.WireframeCardCount);
+        });
 
     [Theory]
     [InlineData(false)]

@@ -21,7 +21,8 @@ internal static class ZoneResizeLayout
         double x = rect.X, y = rect.Y, w = rect.Width, h = rect.Height;
         var monitor = view.Monitor;
         double dpiX = view.DpiX, dpiY = view.DpiY;
-        if (w < 24 * dpiX || h < 24 * dpiY) return handles;
+        if (w < 24 * dpiX || h < 24 * dpiY || ZoneLabelLayout.IsMicroBeacon(w / dpiX, h / dpiY))
+            return handles;
         double size = hitTarget ? 18 : 8;
         void Add(ZoneResizeCorner corner, double cx, double cy)
         {
