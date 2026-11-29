@@ -125,9 +125,10 @@ internal sealed class PlaceholderAnnotationLayer : IOverviewAnnotationLayer
         WireframeCardCount = 0;
         try
         {
-            DrawPlaceholderCards(dc, context);
-            DrawPlaceholderLabels(dc, context);
-            DrawPeekActivation(dc, context);
+            List<PlaceholderAnnotation> detailedCards = [];
+            DrawPlaceholderCards(dc, context, detailedCards);
+            DrawPlaceholderLabels(dc, context, detailedCards);
+            DrawPeekActivation(dc, context, detailedCards);
         }
         finally
         {
@@ -136,22 +137,44 @@ internal sealed class PlaceholderAnnotationLayer : IOverviewAnnotationLayer
             _cardClips.Clear();
         }
     }
-    private void DrawPlaceholderCards(DrawingContext dc, OverviewAnnotationContext context)
+    private void DrawPlaceholderCards(DrawingContext dc, OverviewAnnotationContext context,
+        List<PlaceholderAnnotation> detailedCards)
     {
+        if (context.Frame.Placeholders.Count == 0) return;
+
+        List<WorldRect>? beaconBounds = null;
+        foreach (var zone in context.Frame.Zones)
+            if (ZoneLabelLayout.GetPresentation(zone.Bounds, context.View) is { IsMicroBeacon: true })
+                (beaconBounds ??= []).Add(zone.Bounds);
+
+        var viewport = new Rect(context.Size);
         foreach (var card in context.Frame.Placeholders)
         {
             if (card.Opacity <= 0) continue;
             var rect = context.Project(card.Bounds);
-            if (!rect.IntersectsWith(new Rect(context.Size))) continue;
+            if (!rect.IntersectsWith(viewport) || IsGroupedInBeacon(card.Bounds, beaconBounds)) continue;
 
-            if (UsesWireframe(context, card.Bounds))
+            bool wireframe = UsesWireframe(context, card.Bounds);
+            double imageOpacity = card.ImageOpacity ?? (context.View.Zoom < WindowManager.OverviewLivePreviewZoom ? 0 : 1);
+            if (Math.Max(rect.Width, rect.Height) < OverviewZoomDefaults.AnnotationMicroCardMinProjectedSize)
+            {
+                if (wireframe || imageOpacity < 1 || card.Image != null)
+                {
+                    if (card.Opacity < 1) dc.PushOpacity(card.Opacity);
+                    dc.DrawRectangle(FlatCardFill(card), null, rect);
+                    if (card.Opacity < 1) dc.Pop();
+                }
+                continue;
+            }
+
+            if (wireframe)
             {
                 WireframeCardCount++;
                 DrawWireframeCard(dc, card, rect, context);
                 continue;
             }
 
-            double imageOpacity = card.ImageOpacity ?? (context.View.Zoom < WindowManager.OverviewLivePreviewZoom ? 0 : 1);
+            detailedCards.Add(card);
             // A peek activation border is drawn separately in DrawPeekActivation,
             // so a fully live card without pixels stays out of the fill pass.
             if (imageOpacity >= 1 && card.Image == null && card.PeekProgress == null) continue;
@@ -263,11 +286,24 @@ internal sealed class PlaceholderAnnotationLayer : IOverviewAnnotationLayer
         }
     }
 
-    private void DrawWireframeCard(DrawingContext dc, PlaceholderAnnotation card, Rect rect, OverviewAnnotationContext context)
+    private static bool IsGroupedInBeacon(WorldRect bounds, List<WorldRect>? beacons)
     {
-        var fill = card.IsActiveWindow ? WireframeActiveCardFill
+        if (beacons == null) return false;
+
+        double x = bounds.X + bounds.W / 2, y = bounds.Y + bounds.H / 2;
+        foreach (var beacon in beacons)
+            if (x >= beacon.X && x < beacon.X + beacon.W && y >= beacon.Y && y < beacon.Y + beacon.H)
+                return true;
+        return false;
+    }
+
+    private static Brush FlatCardFill(PlaceholderAnnotation card)
+        => card.IsActiveWindow ? WireframeActiveCardFill
             : card.IsMinimizedWindow ? WireframeMinimizedCardFill
             : WireframeCardFill;
+
+    private void DrawWireframeCard(DrawingContext dc, PlaceholderAnnotation card, Rect rect, OverviewAnnotationContext context)
+    {
         var outline = card.IsActiveWindow ? WireframeActiveOutline
             : card.IsMinimizedWindow ? WireframeMinimizedOutline
             : WireframeOutline;
@@ -278,7 +314,7 @@ internal sealed class PlaceholderAnnotationLayer : IOverviewAnnotationLayer
         if (clip != null) dc.PushClip(clip);
         if (card.Opacity < 1) dc.PushOpacity(card.Opacity);
 
-        dc.DrawRectangle(fill, outline, rect);
+        dc.DrawRectangle(FlatCardFill(card), outline, rect);
 
         if (card.Opacity < 1) dc.Pop();
         if (clip != null) dc.Pop();
@@ -289,14 +325,13 @@ internal sealed class PlaceholderAnnotationLayer : IOverviewAnnotationLayer
     /// card border as the preview is being armed. Draws above live DWM
     /// thumbnails and placeholder fills alike; occlusion clipping still applies.
     /// </summary>
-    private void DrawPeekActivation(DrawingContext dc, OverviewAnnotationContext context)
+    private void DrawPeekActivation(DrawingContext dc, OverviewAnnotationContext context,
+        IReadOnlyList<PlaceholderAnnotation> detailedCards)
     {
-        foreach (var card in context.Frame.Placeholders)
+        foreach (var card in detailedCards)
         {
-            if (card.PeekProgress is not { } progress || card.Opacity <= 0) continue;
+            if (card.PeekProgress is not { } progress) continue;
             var rect = context.Project(card.Bounds);
-            if (!rect.IntersectsWith(new Rect(context.Size))) continue;
-            if (UsesWireframe(context, card.Bounds)) continue;
             var clip = CardClip(card, context);
             if (ReferenceEquals(clip, Geometry.Empty)) continue;
             dc.PushClip(clip);
@@ -357,31 +392,17 @@ internal sealed class PlaceholderAnnotationLayer : IOverviewAnnotationLayer
         return geometry;
     }
 
-    private void DrawPlaceholderLabels(DrawingContext dc, OverviewAnnotationContext context)
+    private void DrawPlaceholderLabels(DrawingContext dc, OverviewAnnotationContext context,
+        IReadOnlyList<PlaceholderAnnotation> detailedCards)
     {
-        bool simplifyDuringMotion = context.MotionActive && context.Frame.SimplifyWindowCardsDuringMotion;
-        if (simplifyDuringMotion && context.View.Zoom < DistantLodZoomThreshold)
-        {
-            Labels = Array.Empty<PlaceholderLabel>();
-            return;
-        }
-
-        var placeholders = context.Frame.Placeholders;
-        if (simplifyDuringMotion)
-        {
-            placeholders = placeholders
-                .Where(p => !UsesWireframe(context, p.Bounds))
-                .ToList();
-        }
-
-        if (placeholders.Count == 0)
+        if (detailedCards.Count == 0)
         {
             Labels = Array.Empty<PlaceholderLabel>();
             return;
         }
 
         var monitor = new ScreenRect(context.Frame.Screen.X, context.Frame.Screen.Y, context.Frame.Screen.Width, context.Frame.Screen.Height);
-        Labels = PlaceholderLabelLayout.Get(placeholders, context.View.CameraX, context.View.CameraY, context.View.Zoom, monitor,
+        Labels = PlaceholderLabelLayout.Get(detailedCards, context.View.CameraX, context.View.CameraY, context.View.Zoom, monitor,
             context.Dpi.DpiScaleX, context.Dpi.DpiScaleY);
         foreach (var label in Labels)
         {

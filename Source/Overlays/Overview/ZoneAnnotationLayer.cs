@@ -16,7 +16,8 @@ internal sealed class ZoneAnnotationLayer : IOverviewAnnotationLayer
                 ? baseName
                 : baseName + (zone.IsTemporaryArea ? " · temporary windows" : "") + $" · {zone.MemberCount}";
             DrawZone(dc, zone.Bounds, baseName, fullName, (Color)ColorConverter.ConvertFromString(zone.Color), context,
-                false, zone.IsTemporaryArea, context.Frame.SelectedZoneId == zone.Id, zone.IsMission, zone.MissionPositionLocked);
+                false, zone.IsTemporaryArea, context.Frame.SelectedZoneId == zone.Id, zone.IsMission, zone.MissionPositionLocked,
+                zone.MemberCount > 0);
         }
         foreach (var ghost in context.Frame.Ghosts)
             DrawZone(dc, ghost, "", "", Color.FromRgb(148, 163, 184), context, true);
@@ -24,7 +25,8 @@ internal sealed class ZoneAnnotationLayer : IOverviewAnnotationLayer
             DrawZone(dc, bounds, "New project area", "New project area", Color.FromRgb(96, 165, 250), context, true);
     }
     private void DrawZone(DrawingContext dc, WorldRect b, string baseName, string fullName, Color color, OverviewAnnotationContext context,
-        bool preview, bool temporary = false, bool isSelected = false, bool mission = false, bool locked = false)
+        bool preview, bool temporary = false, bool isSelected = false, bool mission = false, bool locked = false,
+        bool hasMembers = false)
     {
         var rect = context.Project(b);
         var presentation = ZoneLabelLayout.GetPresentation(b, context.View);
@@ -36,6 +38,11 @@ internal sealed class ZoneAnnotationLayer : IOverviewAnnotationLayer
             var beaconPen = new Pen(beaconBrush, preview || mission ? 2.5 : (isSelected ? 2.5 : 2.0));
             if (preview || temporary) beaconPen.DashStyle = DashStyles.Dash;
             dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(44, color.R, color.G, color.B)), beaconPen, beaconRect, 4, 4);
+            if (hasMembers)
+            {
+                dc.DrawRectangle(beaconBrush, null, new Rect(beaconRect.Right - 8, beaconRect.Bottom - 8, 4, 2));
+                dc.DrawRectangle(beaconBrush, null, new Rect(beaconRect.Right - 10, beaconRect.Bottom - 5, 6, 2));
+            }
             return;
         }
         if (!rect.IntersectsWith(new Rect(context.Size))) return;
