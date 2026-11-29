@@ -354,15 +354,15 @@ public class CanvasPreferencesTests : IDisposable
     public void DictationAutoBootPreferencesDefaultRoundTripAndClamp()
     {
         using var config = new AppConfig(directory: _directory); config.Load();
-        Assert.False(config.DictationAutoStart);
+        Assert.True(config.DictationAutoStart);
         Assert.Equal(string.Empty, config.DictationLaunchCommand);
         Assert.Equal(string.Empty, config.DictationWorkingDirectory);
         Assert.Equal(60, config.DictationBootTimeoutSeconds);
-        Assert.Contains(";DictationAutoStart=false", File.ReadAllText(Path.Combine(_directory, "config.ini")));
+        Assert.Contains(";DictationAutoStart=true", File.ReadAllText(Path.Combine(_directory, "config.ini")));
 
         var modified = config.Preferences with
         {
-            DictationAutoStart = true,
+            DictationAutoStart = false,
             DictationLaunchCommand = "python server.py --port 8765",
             DictationWorkingDirectory = "C:\\VoiceServer",
             DictationBootTimeoutSeconds = 45
@@ -370,7 +370,7 @@ public class CanvasPreferencesTests : IDisposable
         config.SavePreferences(modified);
 
         using var reopened = new AppConfig(directory: _directory); reopened.Load();
-        Assert.True(reopened.DictationAutoStart);
+        Assert.False(reopened.DictationAutoStart);
         Assert.Equal("python server.py --port 8765", reopened.DictationLaunchCommand);
         Assert.Equal("C:\\VoiceServer", reopened.DictationWorkingDirectory);
         Assert.Equal(45, reopened.DictationBootTimeoutSeconds);

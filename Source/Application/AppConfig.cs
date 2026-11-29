@@ -69,7 +69,7 @@ internal interface IAppConfig
     string DictationServerUrl => DictationDefaults.DefaultBaseUrl;
     string SkillLibraryPath => AppConfig.DefaultSkillLibraryPath;
     bool AutoImportExternalSkills => true;
-    bool DictationAutoStart => false;
+    bool DictationAutoStart => true;
     string DictationLaunchCommand => string.Empty;
     string DictationWorkingDirectory => string.Empty;
     int DictationBootTimeoutSeconds => DictationBootOptions.DefaultTimeoutSeconds;
@@ -146,7 +146,7 @@ internal sealed class AppConfig : IAppConfig, IDisposable
     public string DictationServerUrl { get; private set; } = DictationDefaults.DefaultBaseUrl;
     public string SkillLibraryPath { get; private set; }
     public bool AutoImportExternalSkills { get; private set; } = true;
-    public bool DictationAutoStart { get; private set; }
+    public bool DictationAutoStart { get; private set; } = true;
     public string DictationLaunchCommand { get; private set; } = string.Empty;
     public string DictationWorkingDirectory { get; private set; } = string.Empty;
     public int DictationBootTimeoutSeconds { get; private set; } = DictationBootOptions.DefaultTimeoutSeconds;
@@ -229,7 +229,7 @@ internal sealed class AppConfig : IAppConfig, IDisposable
                 ? Path.GetFullPath(Environment.ExpandEnvironmentVariables(skillLibPath))
                 : _defaultSkillLibraryPath;
             AutoImportExternalSkills = GetBool(values, "AutoImportExternalSkills", defaultValue: true);
-            DictationAutoStart = GetBool(values, "DictationAutoStart", defaultValue: false);
+            DictationAutoStart = GetBool(values, "DictationAutoStart", defaultValue: true);
             DictationLaunchCommand = values.TryGetValue("DictationLaunchCommand", out var launchCmd) ? launchCmd.Trim() : string.Empty;
             DictationWorkingDirectory = values.TryGetValue("DictationWorkingDirectory", out var workDir) ? workDir.Trim() : string.Empty;
             DictationBootTimeoutSeconds = values.TryGetValue("DictationBootTimeoutSeconds", out var timeoutStr)
@@ -547,7 +547,7 @@ internal sealed class AppConfig : IAppConfig, IDisposable
 ;AutoImportExternalSkills=true
 
 ; Automatically launch local transcription server if unreachable
-;DictationAutoStart=false
+;DictationAutoStart=true
 ;DictationLaunchCommand=
 ;DictationWorkingDirectory=
 ;DictationBootTimeoutSeconds=60
@@ -663,7 +663,7 @@ internal sealed record CanvasPreferences(bool Search, bool AltPan, bool ZoomHotk
     bool SimplifyWindowCardsDuringMotion = false, bool AsyncDesktopHandoff = false,
     bool ShortcutFlight = true, double ShortcutFlightDuration = OverviewZoomDefaults.DefaultShortcutFlightDuration,
     string DictationServerUrl = DictationDefaults.DefaultBaseUrl,
-    bool DictationAutoStart = false,
+    bool DictationAutoStart = true,
     string DictationLaunchCommand = "",
     string DictationWorkingDirectory = "",
     int DictationBootTimeoutSeconds = DictationBootOptions.DefaultTimeoutSeconds);
