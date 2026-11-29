@@ -10,8 +10,9 @@ public class OverviewCameraTests
     [InlineData(1, .15, .85)]
     [InlineData(.5, .30, .35)]
     [InlineData(1, .80, .20)]
-    [InlineData(.03, .80, .02)]
-    [InlineData(.02, .15, .02)]
+    [InlineData(.03, .80, .006)]
+    [InlineData(.02, .15, .017)]
+    [InlineData(.002, .15, .002)]
     [InlineData(1, 0, 1)]
     public void ShortcutZoomOutPreservesScreenCenterAndRespectsZoomLimits(double zoom, double amount, double expected)
     {

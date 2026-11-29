@@ -1,4 +1,5 @@
 using CanvasDesktop;
+using CanvasDesktop.CanvasView;
 
 namespace CanvasDesktop.Tests;
 
@@ -71,4 +72,149 @@ public class OverviewZoneInteractionTests
         Assert.False(header.Contains(header.X, header.Y + header.Height));
         Assert.Equal(28 * dpi, header.Height);
     }
+
+    [Fact]
+    public void SemanticZoomTransitionsHeaderToCenterThenImageOnlyMicroBeacon()
+    {
+        Assert.Equal(0.002, OverviewCamera.ZoomMin);
+        var monitor = new CanvasRect(0, 0, 1920, 1080);
+        var zone = new WorldRect { X = 1000, Y = 1000, W = 2000, H = 1200 };
+
+        // Detail range (projW = 2000 * 0.20 = 400 >= 260): top-left header with metadata
+        var detail = ZoneLabelLayout.GetPresentation(zone, new CanvasViewTransform(0, 0, 0.20, monitor, 1, 1))!.Value;
+        Assert.Equal(0.0, detail.CenterProgress);
+        Assert.Equal(1.0, detail.TitleOpacity);
+        Assert.True(detail.ShowMetadata);
+        Assert.False(detail.IsMicroBeacon);
+
+        // Mid-transition (projW = 2000 * 0.10 = 200): between top-left and center
+        var mid = ZoneLabelLayout.GetPresentation(zone, new CanvasViewTransform(0, 0, 0.10, monitor, 1, 1))!.Value;
+        Assert.InRange(mid.CenterProgress, 0.2, 0.8);
+        Assert.Equal(1.0, mid.TitleOpacity);
+        Assert.False(mid.IsMicroBeacon);
+
+        // Centered landmark (projW = 2000 * 0.05 = 100): centered, no metadata, larger font
+        var centered = ZoneLabelLayout.GetPresentation(zone, new CanvasViewTransform(0, 0, 0.05, monitor, 1, 1))!.Value;
+        Assert.Equal(1.0, centered.CenterProgress);
+        Assert.Equal(1.0, centered.TitleOpacity);
+        Assert.False(centered.ShowMetadata);
+        Assert.True(centered.FontSize > detail.FontSize);
+        Assert.False(centered.IsMicroBeacon);
+
+        // Fading title (projW = 2000 * 0.03 = 60): title fades out so background image dominates
+        var fading = ZoneLabelLayout.GetPresentation(zone, new CanvasViewTransform(0, 0, 0.03, monitor, 1, 1))!.Value;
+        Assert.InRange(fading.TitleOpacity, 0.05, 0.95);
+        Assert.False(fading.IsMicroBeacon);
+
+        // Micro-beacon (projW = 2000 * 0.002 = 4, projH = 2.4): clamped to >= 14 DIPs, title hidden
+        var beacon = ZoneLabelLayout.GetPresentation(zone, new CanvasViewTransform(0, 0, 0.002, monitor, 1, 1))!.Value;
+        Assert.True(beacon.IsMicroBeacon);
+        Assert.Equal(0.0, beacon.TitleOpacity);
+        Assert.True(beacon.BeaconDipRect.Width >= OverviewZoomDefaults.ZoneMicroBeaconMinSize);
+        Assert.True(beacon.BeaconDipRect.Height >= OverviewZoomDefaults.ZoneMicroBeaconMinSize);
+    }
+
+    [Fact]
+    public void HiddenTitleAndMicroBeaconDoNotExposeHeaderHitRects()
+    {
+        var bounds = new WorldRect { X = 100, Y = 100, W = 400, H = 300 };
+        var monitor = new CanvasRect(0, 0, 400, 300);
+        var hiddenTitleView = new CanvasViewTransform(0, 0, 0.121, monitor);
+        var hiddenTitle = ZoneLabelLayout.GetPresentation(bounds, hiddenTitleView)!.Value;
+        Assert.False(hiddenTitle.IsMicroBeacon);
+        Assert.InRange(hiddenTitle.TitleOpacity, double.Epsilon, 0.01);
+        Assert.Null(ZoneLabelLayout.Get(bounds, hiddenTitleView));
+
+        var beaconView = new CanvasViewTransform(0, 0, 0.10, monitor);
+        Assert.True(ZoneLabelLayout.GetPresentation(bounds, beaconView)!.Value.IsMicroBeacon);
+        Assert.Null(ZoneLabelLayout.Get(bounds, beaconView));
+    }
+
+    [Fact]
+    public void ZoneMicroBeaconRendersAtMinimumZoom()
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            var zone = new ZoneView(Guid.NewGuid(), "Project Atlas", "#60A5FA",
+                new WorldRect { X = 1000, Y = 1000, W = 2000, H = 1200 }, MemberCount: 4);
+            var surface = new OverviewAnnotationSurface();
+            surface.Update(OverviewAnnotationSnapshot.Create([zone], 0, 0, OverviewCamera.ZoomMin,
+                new(0, 0, 400, 300), null, false, showHints: false));
+            surface.Measure(new System.Windows.Size(400, 300));
+            surface.Arrange(new System.Windows.Rect(0, 0, 400, 300));
+            surface.UpdateLayout();
+            var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(400, 300, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            bitmap.Render(surface);
+            var pixels = new byte[400 * 300 * 4];
+            bitmap.CopyPixels(pixels, 1600, 0);
+            int lit = Enumerable.Range(0, 400 * 300).Count(i => pixels[i * 4 + 3] > 20);
+            Assert.True(lit >= 100);
+        });
+
+    [Fact]
+    public void MicroBeaconHitAreaMatchesRenderedDipRectAtMinimumZoom()
+    {
+        var zone = Zone();
+        var view = new CanvasViewTransform(0, 0, 0.002, new(-1920, -1080, 1920, 1080), 1.5, 2);
+        zone = zone with { Bounds = new WorldRect { X = -900000, Y = -500000, W = 2000, H = 1200 } };
+        var beacon = ZoneLabelLayout.GetPresentation(zone.Bounds, view)!.Value;
+        Assert.True(beacon.IsMicroBeacon);
+
+        var dip = beacon.BeaconDipRect;
+        var left = new CanvasPoint(dip.X * view.DpiX, (dip.Y + dip.Height / 2) * view.DpiY);
+        var right = new CanvasPoint((dip.X + dip.Width) * view.DpiX, left.Y);
+        Assert.Equal(zone, ZoneLabelLayout.HitMicroBeacon([zone], view, left));
+        Assert.Equal(zone, ZoneLabelLayout.HitMicroBeacon([zone], view, right with { X = right.X - 0.01 }));
+        Assert.Null(ZoneLabelLayout.HitMicroBeacon([zone], view, left with { X = left.X - 0.01 }));
+        Assert.Null(ZoneLabelLayout.HitMicroBeacon([zone], view, right));
+
+        var detail = new CanvasViewTransform(-900250, -500250, 0.2, new(0, 0, 1920, 1080), 1, 1);
+        var header = ZoneLabelLayout.GetPresentation(zone.Bounds, detail)!.Value;
+        Assert.False(header.IsMicroBeacon);
+        Assert.Null(ZoneLabelLayout.HitMicroBeacon([zone], detail, new(header.Rect.X + 1, header.Rect.Y + 1)));
+    }
+
+    [Theory]
+    [InlineData(1000, 1000, false)] // Top-left beacon leaves room below the beacon.
+    [InlineData(180000, 100000, true)] // Interior beacon leaves room above the beacon.
+    public void HoveredMicroBeaconRendersTooltipWithBrightText(int x, int y, bool expectAbove)
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            const int width = 400, height = 300;
+            var zone = new ZoneView(Guid.NewGuid(), "Project Atlas", "#60A5FA",
+                new WorldRect { X = x, Y = y, W = 2000, H = 1200 }, MemberCount: 4);
+            var frame = OverviewAnnotationSnapshot.Create([zone], 0, 0, 0.002,
+                new(0, 0, width, height), null, false, showHints: false);
+
+            (int Lit, int Bright) CountTooltipPixels(Guid? hoveredId)
+            {
+                var surface = new OverviewAnnotationSurface();
+                surface.Update(frame with { HoveredBeaconZoneId = hoveredId });
+                surface.Measure(new System.Windows.Size(width, height));
+                surface.Arrange(new System.Windows.Rect(0, 0, width, height));
+                surface.UpdateLayout();
+                var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(surface);
+                var beacon = ZoneLabelLayout.GetPresentation(zone.Bounds,
+                    new CanvasViewTransform(0, 0, 0.002, new(0, 0, width, height), dpi.DpiScaleX, dpi.DpiScaleY))!.Value.BeaconDipRect;
+                int rowStart = Math.Max(0, (int)Math.Floor(expectAbove ? beacon.Y - 38 : beacon.Y + beacon.Height + 2));
+                int rowEnd = Math.Min(height, (int)Math.Ceiling(expectAbove ? beacon.Y - 2 : beacon.Y + beacon.Height + 38));
+                var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(width, height, 96, 96,
+                    System.Windows.Media.PixelFormats.Pbgra32);
+                bitmap.Render(surface);
+                var pixels = new byte[width * height * 4];
+                bitmap.CopyPixels(pixels, width * 4, 0);
+                int lit = 0, bright = 0;
+                for (int i = rowStart * width * 4; i < rowEnd * width * 4; i += 4)
+                {
+                    if (pixels[i + 3] > 20) lit++;
+                    if (pixels[i] > 200 && pixels[i + 1] > 200 && pixels[i + 2] > 200) bright++;
+                }
+                return (lit, bright);
+            }
+
+            var idle = CountTooltipPixels(null);
+            var hovered = CountTooltipPixels(zone.Id);
+            Assert.Equal(idle, CountTooltipPixels(Guid.NewGuid()));
+            Assert.True(hovered.Lit > idle.Lit + 1800);
+            Assert.True(hovered.Bright > idle.Bright + 80);
+        });
 }

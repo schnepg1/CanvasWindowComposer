@@ -170,7 +170,8 @@ public class CanvasAnnotationRenderingTests
             var full=Extent(0,0,1);var small=Extent(0,0,.5);var panned=Extent(20,0,.5);
             Assert.InRange(small.Width,full.Width*.45,full.Width*.55);
             Assert.InRange(small.Height,full.Height*.45,full.Height*.55);
-            Assert.InRange(small.Left-panned.Left,9,11);
+            double expectedShift=10/VisualTreeHelper.GetDpi(surface).DpiScaleX;
+            Assert.InRange(small.Left-panned.Left,expectedShift-1,expectedShift+1);
         });
 
     [Fact]
@@ -234,10 +235,11 @@ public class CanvasAnnotationRenderingTests
         {
             var desktop=Guid.NewGuid();
             var item=new CanvasAnnotation(Guid.NewGuid(),desktop,AnnotationKind.Text,new(20,20),new(340,240),Text:"Style me",FontSize:28);
+            var surface=new OverviewAnnotationSurface();
+            var dpi=VisualTreeHelper.GetDpi(surface);
             byte[] Render(CanvasAnnotation candidate)
             {
                 var document=new AnnotationDocument([candidate]);
-                var surface=new OverviewAnnotationSurface();
                 surface.SetDrawingLayers([new CanvasAnnotationLayer(document,new AnnotationCanvasTool(document,()=>desktop),()=>desktop,()=>true)]);
                 surface.Update(OverviewAnnotationSnapshot.Create([],0,0,1,new(0,0,360,260),null,false,showHints:false));
                 surface.Measure(new Size(360,260));surface.Arrange(new Rect(0,0,360,260));surface.UpdateLayout();
@@ -248,15 +250,17 @@ public class CanvasAnnotationRenderingTests
                 =>Enumerable.Range(0,360*260).Count(i=> { int x=i%360; return x>=fromX && x<toX && pixels[i*4+2]>200 && pixels[i*4+1]>140; });
             var left=Render(item with { TextAlign=AnnotationTextAlign.Left });
             var right=Render(item with { TextAlign=AnnotationTextAlign.Right });
-            Assert.True(Gold(left,0,180)>Gold(left,180,360));
-            Assert.True(Gold(right,180,360)>Gold(right,0,180));
+            int midpoint=(int)Math.Round(180/dpi.DpiScaleX);
+            Assert.True(Gold(left,0,midpoint)>Gold(left,midpoint,360));
+            Assert.True(Gold(right,midpoint,360)>Gold(right,0,midpoint));
             var normal=Render(item);
             var bold=Render(item with { Emphasis=AnnotationTextEmphasis.Bold });
             Assert.True(Gold(bold,0,360)>Gold(normal,0,360));
             static int Alpha(byte[] pixels,int x,int y)=>pixels[(y*360+x)*4+3];
-            Assert.True(Alpha(Render(item),60,210)>200);
-            Assert.Equal(42,Alpha(Render(item with { CardFill=AnnotationCardFill.Tinted }),60,210));
-            Assert.Equal(0,Alpha(Render(item with { CardFill=AnnotationCardFill.None }),60,210));
+            int sampleX=(int)(60/dpi.DpiScaleX),sampleY=(int)(210/dpi.DpiScaleY);
+            Assert.True(Alpha(Render(item),sampleX,sampleY)>200);
+            Assert.Equal(42,Alpha(Render(item with { CardFill=AnnotationCardFill.Tinted }),sampleX,sampleY));
+            Assert.Equal(0,Alpha(Render(item with { CardFill=AnnotationCardFill.None }),sampleX,sampleY));
         });
 
     [Fact]
@@ -311,5 +315,220 @@ public class CanvasAnnotationRenderingTests
             }
             Assert.True(Render(40)>Render(10));
         });
+
+    [Theory]
+    [InlineData(AnnotationKind.Text, 18, 1.0, 200, 100, "Full")]
+    [InlineData(AnnotationKind.Text, 18, 0.30, 60, 30, "Full")]
+    [InlineData(AnnotationKind.Text, 18, 0.20, 40, 20, "Simplified")]
+    [InlineData(AnnotationKind.Text, 200, 0.05, 100, 40, "Full")]
+    [InlineData(AnnotationKind.Text, 18, 0.02, 5, 3, "Micro")]
+    [InlineData(AnnotationKind.Arrow, 18, 0.02, 5, 3, "Simplified")]
+    public void LodLevelUsesProjectedFontSizeAndProjectedCardBounds(
+        AnnotationKind kind, double fontSize, double zoom, double projW, double projH, string expected)
+    {
+        var item = new CanvasAnnotation(Guid.NewGuid(), Guid.NewGuid(), kind, new(0, 0), new(200, 100), Text: "Title", FontSize: fontSize);
+        Assert.Equal(expected, CanvasAnnotationLayer.GetLodLevel(item, zoom, new Rect(0, 0, projW, projH)).ToString());
+    }
+
+    [Theory]
+    [InlineData(0.15, "Simplified")]
+    [InlineData(0.25, "HeadingsOnly")]
+    [InlineData(0.50, "Full")]
+    [InlineData(4.0 / 18.0, "HeadingsOnly")]
+    [InlineData(6.5 / 18.0, "Full")]
+    public void MultilineTextUsesHeadingDetailAtIntermediateZoom(double zoom, string expected)
+    {
+        var item = new CanvasAnnotation(Guid.NewGuid(), Guid.NewGuid(), AnnotationKind.Text,
+            new(0, 0), new(400, 200), Text: "# Heading\nBody text\nAnother line", FontSize: 18);
+        Assert.Equal(expected, CanvasAnnotationLayer.GetLodLevel(item, zoom, new Rect(0, 0, 400 * zoom, 200 * zoom)).ToString());
+    }
+
+    [Fact]
+    public void HeadingDetailDrawsHeadingAndBarsInsteadOfFullBody()
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            var item = new CanvasAnnotation(Guid.NewGuid(), Guid.NewGuid(), AnnotationKind.Text,
+                new(0, 0), new(300, 180), Text: "\n# Heading\nFirst body line\nSecond body line", FontSize: 18);
+            byte[] Render(CanvasAnnotation candidate, AnnotationTextDetail detail, bool drawText = true)
+            {
+                var visual = new DrawingVisual();
+                using (var dc = visual.RenderOpen()) AnnotationVisual.Draw(dc, candidate, 1, drawText, detail);
+                var bitmap = new RenderTargetBitmap(320, 200, 96, 96, PixelFormats.Pbgra32);
+                bitmap.Render(visual);
+                var pixels = new byte[320 * 200 * 4];
+                bitmap.CopyPixels(pixels, 320 * 4, 0);
+                return pixels;
+            }
+            var heading = Render(item, AnnotationTextDetail.HeadingsOnly);
+            Assert.False(heading.SequenceEqual(Render(item, AnnotationTextDetail.Full)));
+            Assert.False(heading.SequenceEqual(Render(item, AnnotationTextDetail.None)));
+            Assert.True(heading.SequenceEqual(Render(item with { Text = "Heading\nFirst body line\nSecond body line" }, AnnotationTextDetail.HeadingsOnly)));
+            Assert.True(Render(item, AnnotationTextDetail.None).SequenceEqual(Render(item, AnnotationTextDetail.HeadingsOnly, false)));
+        });
+
+    [Fact]
+    public void DistantZoomSkipsSmallCardTextWhileKeepingLargeTitleTextAndCrispBorder()
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            var surface = new OverviewAnnotationSurface();
+            Assert.Equal(TextFormattingMode.Ideal, TextOptions.GetTextFormattingMode(surface));
+            Assert.Equal(TextHintingMode.Animated, TextOptions.GetTextHintingMode(surface));
+
+            var desktop = Guid.NewGuid();
+            int RenderGoldPixels(CanvasAnnotation candidate, double zoom)
+            {
+                var doc = new AnnotationDocument([candidate]);
+                surface.SetDrawingLayers([new CanvasAnnotationLayer(doc, new AnnotationCanvasTool(doc, () => desktop), () => desktop, () => true)]);
+                surface.Update(OverviewAnnotationSnapshot.Create([], 0, 0, zoom, new(0, 0, 400, 240), null, false, showHints: false));
+                surface.Measure(new Size(400, 240));
+                surface.Arrange(new Rect(0, 0, 400, 240));
+                surface.UpdateLayout();
+                var bitmap = new RenderTargetBitmap(400, 240, 96, 96, PixelFormats.Pbgra32);
+                bitmap.Render(surface);
+                var pixels = new byte[400 * 240 * 4];
+                bitmap.CopyPixels(pixels, 1600, 0);
+                return Enumerable.Range(0, 400 * 240).Count(i => pixels[i * 4 + 2] > 180 && pixels[i * 4 + 1] > 120);
+            }
+
+            // 18pt note at 0.15 zoom -> projected font 2.7 DIPs (< 5.0): text is skipped, so different text lengths render identically.
+            var smallShort = new CanvasAnnotation(Guid.NewGuid(), desktop, AnnotationKind.Text,
+                new(100, 100), new(900, 500), Text: "A", FontSize: 18);
+            var smallLong = smallShort with { Text = "Small note text\nSecond line of text\nThird line of text" };
+            Assert.Equal(RenderGoldPixels(smallShort, 0.15), RenderGoldPixels(smallLong, 0.15));
+
+            // 120pt title at 0.15 zoom -> projected font 18 DIPs (>= 5.0): text still renders.
+            var bigTitle = smallShort with { FontSize = 120, Text = "BIG TITLE" };
+            Assert.True(RenderGoldPixels(bigTitle, 0.15) > RenderGoldPixels(smallShort, 0.15));
+
+            // At 0.02 zoom, a 3000x1600 card (60x32 virtual px) with Stroke=3 keeps a crisp border.
+            var largeCard = new CanvasAnnotation(Guid.NewGuid(), desktop, AnnotationKind.Text,
+                new(500, 500), new(3500, 2100), Text: "Border check", Stroke: 3);
+            Assert.True(RenderGoldPixels(largeCard, 0.02) > 40);
+        });
+
+    [Fact]
+    public void CenteredZoneTitleSuppressesLargeCardText()
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            const double zoom = 0.05;
+            var desktop = Guid.NewGuid();
+            var card = new CanvasAnnotation(Guid.NewGuid(), desktop, AnnotationKind.Text,
+                new(200, 200), new(1800, 800), Text: "A", FontSize: 120);
+            var zone = new ZoneView(Guid.NewGuid(), "Project", "#FFFFFF",
+                new WorldRect { X = 0, Y = 0, W = 2000, H = 1200 });
+            var view = new CanvasViewTransform(0, 0, zoom, new(0, 0, 160, 120));
+            var presentation = ZoneLabelLayout.GetPresentation(zone.Bounds, view)!.Value;
+            Assert.Equal(1.0, presentation.CenterProgress);
+            Assert.Equal(1.0, presentation.TitleOpacity);
+
+            int Render(string text, IReadOnlyList<ZoneView> zones)
+            {
+                var document = new AnnotationDocument([card with { Text = text }]);
+                var layer = new CanvasAnnotationLayer(document, new AnnotationCanvasTool(document, () => desktop), () => desktop, () => true);
+                var frame = OverviewAnnotationSnapshot.Create(zones, 0, 0, zoom, new(0, 0, 160, 120), null, false, showHints: false);
+                var visual = new DrawingVisual();
+                using (var dc = visual.RenderOpen())
+                    layer.Draw(dc, new OverviewAnnotationContext(frame, view, new DpiScale(1, 1), new Size(160, 120)));
+                var bitmap = new RenderTargetBitmap(160, 120, 96, 96, PixelFormats.Pbgra32);
+                bitmap.Render(visual);
+                var pixels = new byte[160 * 120 * 4];
+                bitmap.CopyPixels(pixels, 160 * 4, 0);
+                return Enumerable.Range(0, 160 * 120).Count(i => pixels[i * 4 + 2] > 180 && pixels[i * 4 + 1] > 120);
+            }
+
+            Assert.Equal(Render("A", [zone]), Render("GIANT TITLE", [zone]));
+            Assert.True(Render("GIANT TITLE", []) > Render("A", []));
+            var elsewhere = zone with { Bounds = new WorldRect { X = 2100, Y = 0, W = 2000, H = 1200 } };
+            Assert.True(Render("GIANT TITLE", [elsewhere]) > Render("A", [elsewhere]));
+        });
+
+    [Theory]
+    [InlineData(ConnectorRouting.Straight)]
+    [InlineData(ConnectorRouting.Curved)]
+    public void DistantArrowKeepsVisibleStroke(ConnectorRouting routing)
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            var desktop = Guid.NewGuid();
+            var arrow = new CanvasAnnotation(Guid.NewGuid(), desktop, AnnotationKind.Arrow,
+                new(1000, 1000), new(12000, 8000), Color: "#FFFFFF", Stroke: 3) with { Routing = routing };
+            Assert.True(RenderDistantArrow(arrow, []) > 100);
+        });
+
+    [Fact]
+    public void CenteredZoneTitleRendersAboveOpaqueCardInCompositedSurface()
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            const double zoom = 0.05;
+            var desktop = Guid.NewGuid();
+            var card = new CanvasAnnotation(Guid.NewGuid(), desktop, AnnotationKind.Rectangle,
+                new(100, 100), new(1900, 1100), CardFill: AnnotationCardFill.Solid);
+            var zone = new ZoneView(Guid.NewGuid(), "Project Atlas", "#FFFFFF",
+                new WorldRect { X = 0, Y = 0, W = 2000, H = 1200 });
+            var document = new AnnotationDocument([card]);
+            var surface = new OverviewAnnotationSurface();
+            surface.SetDrawingLayers([new CanvasAnnotationLayer(document, new AnnotationCanvasTool(document, () => desktop),
+                () => desktop, () => true)]);
+            surface.Update(OverviewAnnotationSnapshot.Create([zone], 0, 0, zoom, new(0, 0, 160, 120),
+                null, false, showHints: false));
+            surface.Measure(new Size(160, 120));
+            surface.Arrange(new Rect(0, 0, 160, 120));
+            surface.UpdateLayout();
+            var bitmap = new RenderTargetBitmap(160, 120, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(surface);
+
+            var titleInterior = new byte[60 * 16 * 4];
+            bitmap.CopyPixels(new Int32Rect(20, 22, 60, 16), titleInterior, 60 * 4, 0);
+            Assert.Contains(Enumerable.Range(0, 60 * 16),
+                i => titleInterior[i * 4] > 170 && titleInterior[i * 4 + 1] > 170 && titleInterior[i * 4 + 2] > 170);
+        });
+
+    [Theory]
+    [InlineData(0.30, 1.00, true)]
+    [InlineData(0.30, 1.25, false)]
+    [InlineData(0.36, 1.25, true)]
+    public void MinimumStrokeArrowShowsLabelAtReadableDipSize(double zoom, double dpi, bool labelVisible)
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            var arrow = new CanvasAnnotation(Guid.NewGuid(), Guid.NewGuid(), AnnotationKind.Arrow,
+                new(40, 220), new(480, 220), Text: "Finish", Color: "#FFFFFF", Stroke: 3, FontSize: 18);
+            int labeled = RenderDistantArrow(arrow, [], zoom, dpi);
+            int unlabeled = RenderDistantArrow(arrow with { Text = "" }, [], zoom, dpi);
+            if (labelVisible) Assert.True(labeled > unlabeled);
+            else Assert.Equal(unlabeled, labeled);
+        });
+
+    [Fact]
+    public void MicroBeaconCullsOnlyArrowsWithinTheSameZone()
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            var desktop = Guid.NewGuid();
+            var zones = new[]
+            {
+                new ZoneView(Guid.NewGuid(), "A", "#FFFFFF", new WorldRect { X = 1000, Y = 1000, W = 3000, H = 3000 }),
+                new ZoneView(Guid.NewGuid(), "B", "#FFFFFF", new WorldRect { X = 12000, Y = 8000, W = 3000, H = 3000 })
+            };
+            var arrow = new CanvasAnnotation(Guid.NewGuid(), desktop, AnnotationKind.Arrow,
+                new(1500, 1500), new(3500, 3500), Color: "#FFFFFF", Stroke: 3);
+            Assert.Equal(0, RenderDistantArrow(arrow, zones));
+            Assert.True(RenderDistantArrow(arrow with { B = new(13000, 9000) }, zones) > 100);
+        });
+
+    private static int RenderDistantArrow(CanvasAnnotation arrow, IReadOnlyList<ZoneView> zones,
+        double zoom = 0.005, double dpi = 1)
+    {
+        var document = new AnnotationDocument([arrow]);
+        var layer = new CanvasAnnotationLayer(document, new AnnotationCanvasTool(document, () => arrow.DesktopId),
+            () => arrow.DesktopId, () => true);
+        var frame = OverviewAnnotationSnapshot.Create(zones, 0, 0, zoom, new(0, 0, 160, 120), null, false, showHints: false);
+        var view = new CanvasViewTransform(0, 0, zoom, new(0, 0, 160, 120), dpi, dpi);
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+            layer.Draw(dc, new OverviewAnnotationContext(frame, view, new DpiScale(dpi, dpi), new Size(160, 120)));
+        var bitmap = new RenderTargetBitmap(160, 120, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        var pixels = new byte[160 * 120 * 4];
+        bitmap.CopyPixels(pixels, 160 * 4, 0);
+        return Enumerable.Range(0, 160 * 120).Count(i => pixels[i * 4 + 3] > 32);
+    }
 
 }

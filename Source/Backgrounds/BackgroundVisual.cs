@@ -33,6 +33,12 @@ internal sealed class BackgroundVisual(BackgroundImageCache images)
             var p=view.WorldToDip(new(item.Bounds.X,item.Bounds.Y,item.Bounds.W,item.Bounds.H));
             if(!double.IsFinite(p.X)||!double.IsFinite(p.Y)||!double.IsFinite(p.Width)||!double.IsFinite(p.Height)) continue;
             var rect=new Rect(p.X,p.Y,Math.Max(0,p.Width),Math.Max(0,p.Height));
+            if(item.ZoneId != null && Math.Max(rect.Width, rect.Height) < OverviewZoomDefaults.ZoneMicroBeaconThreshold)
+            {
+                double bw = Math.Max(rect.Width, OverviewZoomDefaults.ZoneMicroBeaconMinSize);
+                double bh = Math.Max(rect.Height, OverviewZoomDefaults.ZoneMicroBeaconMinSize);
+                rect = new Rect(rect.X + (rect.Width - bw) / 2.0, rect.Y + (rect.Height - bh) / 2.0, bw, bh);
+            }
             if(!visible.IntersectsWith(rect) || item.Opacity<=0) continue;
             var image=images.TryGet(item.AssetId,lowQuality || Math.Max(rect.Width,rect.Height)*Math.Max(view.DpiX,view.DpiY)<=1024)
                 ?? images.GetResident(item.AssetId);

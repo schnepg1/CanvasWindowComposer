@@ -71,4 +71,14 @@ public class ZoneResizeTests
         Assert.Equal(2, clipped.Count); Assert.All(clipped, h => Assert.True(h.Corner is ZoneResizeCorner.TopRight or ZoneResizeCorner.BottomRight));
         Assert.Empty(ZoneResizeLayout.Get(b, 0, 0, 0.01, monitor, dpi, dpi));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MicroBeaconHasNoResizeHandlesOrHitTargets(bool hitTarget)
+    {
+        var monitor = new ScreenRect(0, 0, 1920, 1080);
+        Assert.Empty(ZoneResizeLayout.Get(Bounds, 0, 0, 0.06, monitor, 1.25, 1.25, hitTarget));
+        Assert.Equal(4, ZoneResizeLayout.Get(Bounds, 0, 0, 0.075, monitor, 1.25, 1.25, hitTarget).Count);
+    }
 }

@@ -5,6 +5,8 @@ using System.Windows.Media;
 
 namespace CanvasDesktop;
 
+internal enum AnnotationTextDetail { Full, HeadingsOnly, None }
+
 /// <summary>Card artwork in canvas units, shared by the canvas and the text editor.</summary>
 internal static class AnnotationVisual
 {
@@ -82,8 +84,35 @@ internal static class AnnotationVisual
         return item with { A = new(bounds.X, bounds.Y), B = new(bounds.X + width, bounds.Y + height) };
     }
 
-    internal static void Draw(DrawingContext dc, CanvasAnnotation item, double pixelsPerDip, bool drawText = true)
+    internal static void DrawArrowLabel(DrawingContext dc, CanvasAnnotation item, double pixelsPerDip, Brush brush)
     {
+        if (string.IsNullOrWhiteSpace(item.Text)) return;
+        var bounds = item.Bounds;
+        var midpoint = new CanvasPoint((item.A.X + item.B.X) / 2.0, (item.A.Y + item.B.Y) / 2.0);
+        var tangent = new CanvasPoint(item.B.X - item.A.X, item.B.Y - item.A.Y);
+        if (item.Routing == ConnectorRouting.Curved)
+        {
+            var (c1, c2) = AnnotationGeometry.BezierControlPoints(item.A, item.SourcePort, item.B, item.TargetPort);
+            (midpoint, tangent) = AnnotationGeometry.BezierMidpointAndTangent(item.A, c1, c2, item.B);
+        }
+        var text = new FormattedText(item.Text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+            TypefaceFor(item.Emphasis), item.FontSize, brush, pixelsPerDip);
+        double padX = Math.Max(8.0, item.FontSize * 0.35);
+        double padY = Math.Max(4.0, item.FontSize * 0.2);
+        var label = AnnotationGeometry.ArrowLabelBounds(midpoint, tangent, item.Stroke,
+            text.Width + 2 * padX, text.Height + 2 * padY);
+        var badge = new Rect(label.X - bounds.X, label.Y - bounds.Y, label.Width, label.Height);
+        var pen = new Pen(brush, Math.Min(2.0, Math.Max(1.0, item.Stroke * 0.15)));
+        pen.Freeze();
+        dc.DrawRoundedRectangle(CardBackground, pen, badge, 6, 6);
+        dc.PushClip(new RectangleGeometry(badge));
+        dc.DrawText(text, new Point(badge.X + padX, badge.Y + padY));
+        dc.Pop();
+    }
+
+    internal static void Draw(DrawingContext dc, CanvasAnnotation item, double pixelsPerDip, bool drawText = true, AnnotationTextDetail textDetail = AnnotationTextDetail.Full)
+    {
+        drawText &= textDetail != AnnotationTextDetail.None;
         var bounds = item.Bounds;
         var rect = new Rect(0,0,bounds.Width,bounds.Height);
         var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(item.Color));
@@ -148,37 +177,7 @@ internal static class AnnotationVisual
                 dc.DrawGeometry(brush, null, headGeom);
             }
 
-            if (drawText && !string.IsNullOrWhiteSpace(item.Text))
-            {
-                var (midw, tanw) = item.Routing == ConnectorRouting.Curved
-                    ? AnnotationGeometry.BezierMidpointAndTangent(item.A, AnnotationGeometry.BezierControlPoints(item.A, item.SourcePort, item.B, item.TargetPort).C1, AnnotationGeometry.BezierControlPoints(item.A, item.SourcePort, item.B, item.TargetPort).C2, item.B)
-                    : (new CanvasPoint((item.A.X + item.B.X) / 2.0, (item.A.Y + item.B.Y) / 2.0), new CanvasPoint(item.B.X - item.A.X, item.B.Y - item.A.Y));
-
-                var formattedText = new FormattedText(
-                    item.Text,
-                    CultureInfo.CurrentUICulture,
-                    FlowDirection.LeftToRight,
-                    TypefaceFor(item.Emphasis),
-                    item.FontSize,
-                    brush,
-                    pixelsPerDip);
-
-                double padX = Math.Max(8.0, item.FontSize * 0.35);
-                double padY = Math.Max(4.0, item.FontSize * 0.2);
-                double badgeWidth = formattedText.Width + padX * 2.0;
-                double badgeHeight = formattedText.Height + padY * 2.0;
-
-                var labelWorld = AnnotationGeometry.ArrowLabelBounds(midw, tanw, item.Stroke, badgeWidth, badgeHeight);
-                var badgeRect = new Rect(labelWorld.X - bounds.X, labelWorld.Y - bounds.Y, labelWorld.Width, labelWorld.Height);
-
-                var badgePen = new Pen(brush, Math.Min(2.0, Math.Max(1.0, item.Stroke * 0.15)));
-                badgePen.Freeze();
-                dc.DrawRoundedRectangle(CardBackground, badgePen, badgeRect, 6, 6);
-
-                dc.PushClip(new RectangleGeometry(badgeRect));
-                dc.DrawText(formattedText, new Point(badgeRect.X + padX, badgeRect.Y + padY));
-                dc.Pop();
-            }
+            if (drawText) DrawArrowLabel(dc, item, pixelsPerDip, brush);
 
             return;
         }
@@ -194,7 +193,10 @@ internal static class AnnotationVisual
         if (item.Kind == AnnotationKind.Text)
         {
             dc.PushClip(new RectangleGeometry(textRect));
-            AnnotationTextLayout.Layout(item, textRect.Width, dc, textRect.TopLeft, brush);
+            if (textDetail == AnnotationTextDetail.HeadingsOnly)
+                DrawHeadingAndBars(dc, item, textRect, brush);
+            else
+                AnnotationTextLayout.Layout(item, textRect.Width, dc, textRect.TopLeft, brush);
             dc.Pop();
             return;
         }
@@ -206,5 +208,30 @@ internal static class AnnotationVisual
         dc.PushClip(new RectangleGeometry(textRect));
         dc.DrawText(text,textRect.TopLeft);
         dc.Pop();
+    }
+
+    private static void DrawHeadingAndBars(DrawingContext dc, CanvasAnnotation item, Rect textRect, SolidColorBrush brush)
+    {
+        var lines = item.Text.Split('\n');
+        int headingIndex = Array.FindIndex(lines, line => !string.IsNullOrWhiteSpace(line));
+        if (headingIndex < 0) return;
+        string heading = lines[headingIndex].Trim();
+        if (heading.StartsWith("# ", StringComparison.Ordinal)) heading = heading[2..];
+        double headingHeight = AnnotationTextLayout.Layout(item with { Text = heading }, textRect.Width, dc, textRect.TopLeft, brush);
+        var barBrush = new SolidColorBrush(Color.FromArgb(90, brush.Color.R, brush.Color.G, brush.Color.B));
+        barBrush.Freeze();
+        double barHeight = Math.Max(1, item.FontSize * 0.18);
+        double lineHeight = Math.Max(barHeight * 2, item.FontSize * 0.7);
+        double y = textRect.Y + headingHeight + barHeight;
+        int count = 0;
+        for (int i = headingIndex + 1; i < lines.Length && count < 3; i++)
+        {
+            if (string.IsNullOrWhiteSpace(lines[i])) continue;
+            if (y + barHeight > textRect.Bottom) break;
+            double width = Math.Min(textRect.Width, Math.Max(item.FontSize, lines[i].Trim().Length * item.FontSize * 0.45));
+            dc.DrawRoundedRectangle(barBrush, null, new Rect(textRect.X, y, width, barHeight), barHeight / 2, barHeight / 2);
+            y += lineHeight;
+            count++;
+        }
     }
 }
