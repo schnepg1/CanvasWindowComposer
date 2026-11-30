@@ -26,7 +26,8 @@ internal static class AgentCardContextMenuBuilder
         Action? onInspect = null,
         Action? onSaveAsTemplate = null,
         IReadOnlyList<AgentTemplate>? templates = null,
-        Action<AgentTemplate>? onCreateFromTemplate = null)
+        Action<AgentTemplate>? onCreateFromTemplate = null,
+        Action? onRename = null)
     {
         var menu = new ContextMenuStrip();
         var activeProfile = HerdrSessions.FindAgent(note.AgentRole);
@@ -50,6 +51,12 @@ internal static class AgentCardContextMenuBuilder
             profileMenu.DropDownItems.Add(item);
         }
         menu.Items.Add(profileMenu);
+        if (onRename != null)
+        {
+            var rename = new ToolStripMenuItem("Rename Agent…");
+            rename.Click += (_, _) => onRename();
+            menu.Items.Add(rename);
+        }
 
         // 2. Start Agent / Stop Agent (toggles based on whether the agent session is currently live)
         var toggleAgent = new ToolStripMenuItem(isLive ? "Stop Agent" : "Start Agent");

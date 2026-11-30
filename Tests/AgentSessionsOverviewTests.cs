@@ -2,6 +2,7 @@ using CanvasDesktop.CanvasView;
 
 namespace CanvasDesktop.Tests;
 
+[Collection("ShellViews")]
 public class AgentSessionsOverviewTests
 {
     private static (OverviewManager Overview, Guid Desktop, string Folder) Create(bool animate = false)
@@ -25,6 +26,52 @@ public class AgentSessionsOverviewTests
     private static CanvasAnnotation Card(Guid desktop, string text = "Codex")
         => new(Guid.NewGuid(), desktop, AnnotationKind.Text, new(400, 300), new(680, 440),
             Text: text, AgentTaskId: "session-task", AgentRole: "codex");
+
+    [Fact]
+    [Trait("Category", "NativeRendering")]
+    public void RenamePersistsAndUpdatesTheLiveDrawerWithoutRelinkingTheSession()
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            var (overview, desktop, folder) = Create();
+            try
+            {
+                var card = Card(desktop, "Original title\nCard details");
+                overview.Annotations!.Put(card);
+                ((MockAgentSessionManager)overview.HerdrSessions).Sessions =
+                    [new("t0", "live", "idle", null) { Name = card.Id.ToString("N") }];
+                overview.ToggleAgentSessions();
+                var drawer = overview.AgentSessionsDrawer!;
+                Assert.True(drawer.State.IsOpen);
+                var panel = drawer.Panel;
+                panel.SetFilter("original t0");
+                Assert.Equal(1, panel.VisibleRowCount);
+                panel.SetFilter("reviewer t0");
+                Assert.Equal(0, panel.VisibleRowCount);
+
+                Assert.True(overview.RenameAgentCard(card.Id, "  Reviewer  "));
+                Assert.Equal("Reviewer", new MissionAgentCard(overview.Annotations.Items.Single()).Name);
+                Assert.True(drawer.State.IsOpen);
+                Assert.Equal(1, panel.VisibleRowCount);
+                var saved = new AnnotationPersistence(Path.Combine(folder, "annotations.json")).Document.Items.Single();
+                Assert.Equal("Reviewer", new MissionAgentCard(saved).Name);
+                Assert.Equal(card with { AgentName = "Reviewer" }, saved);
+
+                Assert.True(overview.Annotations.Undo(desktop));
+                Assert.Equal(0, panel.VisibleRowCount);
+                Assert.True(overview.Annotations.Undo(desktop, redo: true));
+                Assert.Equal(1, panel.VisibleRowCount);
+
+                Assert.False(overview.RenameAgentCard(card.Id, "Two\nlines"));
+                Assert.True(overview.RenameAgentCard(card.Id, " "));
+                Assert.Equal(0, panel.VisibleRowCount);
+                Assert.Equal("Original title", new MissionAgentCard(overview.Annotations.Items.Single()).Name);
+            }
+            finally
+            {
+                overview.Dispose();
+                if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            }
+        });
 
     [Fact]
     public void FlyToAgentSessionStartsAFlightCenteredOnTheCard()

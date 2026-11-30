@@ -160,6 +160,18 @@ internal sealed class AgentCardController(
             && document.Update(current with { AgentRole = roleId });
     }
 
+    public bool RenameAgentCard(Guid cardId, string name)
+    {
+        if (getDocument() is not { } document || FindCard(document, cardId) is not { } card) return false;
+
+        name = name.Trim();
+        if (name.Length > AnnotationDocument.MaximumAgentNameLength || name.Contains('\r') || name.Contains('\n'))
+            return false;
+
+        string? customName = name.Length == 0 ? null : name;
+        return card.AgentName != customName && document.Update(card with { AgentName = customName });
+    }
+
     public bool SetPlugsExpanded(Guid cardId, bool expanded)
     {
         if (getDocument() is not { } document

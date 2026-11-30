@@ -70,6 +70,13 @@ public class AgentSessionsDrawerViewTests
             Assert.True(linkedButton.IsEnabled);
             Assert.False(orphanButton.IsEnabled);
 
+            var rename = buttons.Single(b => AutomationProperties.GetName(b).StartsWith("Rename agent "));
+            Assert.Equal("Rename agent Codex card", AutomationProperties.GetName(rename));
+            Guid? renamed = null;
+            panel.RenameRequested += id => renamed = id;
+            rename.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(linked, renamed);
+
             Guid? flown = null;
             panel.FlyRequested += id => flown = id;
             linkedButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

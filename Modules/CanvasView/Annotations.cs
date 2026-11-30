@@ -34,6 +34,8 @@ public sealed record CanvasAnnotation
     public bool InInventory { get; init; }
     public string AgentTaskId { get; init; } = "";
     public string AgentRole { get; init; } = "";
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? AgentName { get; init; }
     public string? AgentWorkingFolder { get; init; }
     public string? AgentPrompt { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -92,6 +94,7 @@ public sealed class AnnotationDocument
 {
     public const int MaximumItems = 2000;
     public const int MaximumTextLength = 10000;
+    public const int MaximumAgentNameLength = 200;
     public const double DefaultFontSize = 18;
     public const double MinimumFontSize = 8;
     public const double MaximumFontSize = 4096;
@@ -184,6 +187,7 @@ public sealed class AnnotationDocument
                 || !ValidColor(item.Color) || item.Text is null || item.Text.Length > MaximumTextLength
                 || item.AgentTaskId is null || item.AgentTaskId.Length > 200 || item.AgentRole is null || item.AgentRole.Length > 80
                 || item.AgentPrompt?.Length > MaximumTextLength
+                || item.AgentName?.Length > MaximumAgentNameLength
                 || (item.Kind == AnnotationKind.Arrow ? AnnotationGeometry.Distance(item.A, item.B) < 1
                     : item.Bounds.Width < 1 || item.Bounds.Height < 1)
                 || (item.Kind == AnnotationKind.Text && string.IsNullOrWhiteSpace(item.Text)))

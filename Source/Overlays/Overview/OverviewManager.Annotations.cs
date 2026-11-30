@@ -136,6 +136,7 @@ internal sealed partial class OverviewManager
     private void OnAnnotationsChanged()
     {
         AgentRuntimeDocumentChanged();
+        UpdateAgentSessionCards();
         ValidateAgentPlugDrag();
         ValidateAgentContext();
         SyncAgentPlugTargets(ReduceOverviewMotion, _gestureClock.TickCount64, retarget: true);

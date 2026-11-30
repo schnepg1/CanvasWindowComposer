@@ -22,13 +22,20 @@ internal static partial class WorkspaceInteractionDialogs
         => CreateNamePlace(owner, workspace, id).ShowDialog();
 
     internal static Window CreateNamePlace(IntPtr owner, IWorkspaceCommands workspace, Guid id)
+        => CreateNameDialog(owner, "Rename saved window", "Saved place name",
+            "Choose a name, or leave blank to follow the application's window title.",
+            workspace.Items.FirstOrDefault(i => i.Id == id)?.Name ?? "", 200,
+            name => workspace.SetName(id, name));
+
+    internal static Window CreateNameDialog(IntPtr owner, string title, string fieldLabel,
+        string hint, string currentName, int maxLength, Action<string> saveName)
     {
-        var dialog = Create(owner, "Rename saved window", 520, 280);
+        var dialog = Create(owner, title, 520, 280);
         var root = new StackPanel { Margin = new Thickness(24) }; dialog.Content = root;
-        root.Children.Add(new TextBlock { Text = "Choose a name, or leave blank to follow the application's window title.",
+        root.Children.Add(new TextBlock { Text = hint,
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 16) });
-        var name = new TextBox { MaxLength = 200, Text = workspace.Items.FirstOrDefault(i => i.Id == id)?.Name ?? "" };
-        System.Windows.Automation.AutomationProperties.SetName(name, "Saved place name");
+        var name = new TextBox { MaxLength = maxLength, Text = currentName };
+        System.Windows.Automation.AutomationProperties.SetName(name, fieldLabel);
         root.Children.Add(name);
         var actions = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new Thickness(0, 12, 0, 0) };
         var save = ZoneTheme.Button("Save", () => dialog.DialogResult = true); save.IsDefault = true;
@@ -36,7 +43,7 @@ internal static partial class WorkspaceInteractionDialogs
         save.Margin = new Thickness(0, 0, 6, 0); cancel.Margin = new Thickness(6, 0, 0, 0);
         actions.Children.Add(save); actions.Children.Add(cancel); root.Children.Add(actions);
         dialog.Loaded += (_, _) => { name.Focus(); name.SelectAll(); };
-        dialog.Closed += (_, _) => { if (dialog.DialogResult == true) workspace.SetName(id, name.Text); };
+        dialog.Closed += (_, _) => { if (dialog.DialogResult == true) saveName(name.Text); };
         return dialog;
     }
 

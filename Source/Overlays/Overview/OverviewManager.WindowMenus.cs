@@ -227,6 +227,7 @@ internal sealed partial class OverviewManager
                         }),
                         onToggleExpandCollapse: () => pass.BeginInvoke(() => { if (!_disposed) ToggleAgentCardSize(note.Id); }),
                         onInspect: () => pass.BeginInvoke(() => ShowMissionAgent(card)),
+                        onRename: () => pass.BeginInvoke(() => PromptRenameAgentCard(note.Id, CanvasPanelOwner)),
                         onSaveAsTemplate: () => pass.BeginInvoke(() => { if (!_disposed) PromptSaveAsTemplate(card); }),
                         templates: AgentTemplates.Templates,
                         onCreateFromTemplate: template => pass.BeginInvoke(() =>

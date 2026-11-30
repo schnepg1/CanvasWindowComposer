@@ -12,7 +12,8 @@ internal sealed record MissionAgentCard(CanvasAnnotation Layout)
     public Guid Id => Layout.Id;
     public string TaskId => Layout.AgentTaskId;
     public string Role => Layout.AgentRole;
-    public string Name => string.IsNullOrWhiteSpace(Layout.Text) ? Role : Layout.Text.Split('\n')[0].Trim();
+    public string Name => Layout.AgentName ??
+        (string.IsNullOrWhiteSpace(Layout.Text) ? Role : Layout.Text.Split('\n')[0].Trim());
     public CanvasRect Bounds => Layout.Bounds;
     public string? Prompt => Layout.AgentPrompt;
     public string? WorkingFolder => Layout.AgentWorkingFolder;

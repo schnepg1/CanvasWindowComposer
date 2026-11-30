@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Interop;
 using CanvasDesktop.CanvasView;
 
 namespace CanvasDesktop;
@@ -14,6 +15,8 @@ internal sealed partial class OverviewManager
     private System.Windows.Forms.Timer? _agentSessionsTimer;
     private CancellationTokenSource? _agentSessionsRequest;
     private bool _agentSessionsAttached;
+    private IReadOnlyList<HerdrSessions.Terminal> _listedAgentSessions = [];
+    private Window? _agentNameDialog;
 
     internal AgentSessionsDrawerWindow? AgentSessionsDrawer => _agentSessionsDrawer;
 
@@ -75,6 +78,8 @@ internal sealed partial class OverviewManager
                 ClampBelowTaskbar = () => ShouldClampCanvasPanelsBelowTaskbar
             };
             _agentSessionsDrawer.Panel.FlyRequested += id => FlyToAgentSession(id);
+            var drawer = _agentSessionsDrawer;
+            drawer.Panel.RenameRequested += id => PromptRenameAgentCard(id, new WindowInteropHelper(drawer).Handle);
             _agentSessionsDrawer.Panel.RefreshRequested += RefreshAgentSessions;
             _agentSessionsDrawer.RefreshRequested += RefreshAgentSessions;
         }
@@ -114,6 +119,7 @@ internal sealed partial class OverviewManager
             if (_disposed || request.IsCancellationRequested) return;
             var directory = AgentSessionDirectoryBuilder.Build(
                 sessions, _annotationDesktop(), LocateAgentSessionCard, ListAgentCards);
+            _listedAgentSessions = sessions;
             string? status = directory.OrphanedCount == 0 ? null
                 : directory.OrphanedCount == 1
                     ? "1 session lost its agent card and cannot fly there."
@@ -127,6 +133,7 @@ internal sealed partial class OverviewManager
             // down window or a disposed transport would otherwise terminate the process.
             TrayApp.Log("Agent sessions refresh failed: " + ex);
             if (_disposed || request.IsCancellationRequested) return;
+            _listedAgentSessions = [];
             PostAgentSessions(drawer, CardsWithoutSessions(),
                 "Herdr sessions are unavailable: " + ex.Message, reduceMotion: true);
         }
@@ -156,6 +163,41 @@ internal sealed partial class OverviewManager
     private void NotifyAgentSessionsChanged()
     {
         if (_agentSessionsDrawer != null) RefreshAgentSessions();
+    }
+
+    private void PromptRenameAgentCard(Guid cardId, IntPtr owner)
+    {
+        if (_disposed || _agentNameDialog != null || LocateAgentSessionCard(cardId) is not { } card) return;
+
+        var dialog = WorkspaceInteractionDialogs.CreateNameDialog(owner, "Rename agent", "Agent name",
+            "Leave the name blank to restore the card’s default title.", card.Title,
+            AnnotationDocument.MaximumAgentNameLength, name =>
+            {
+                if (!_disposed && name.Trim() != card.Title) RenameAgentCard(cardId, name);
+            });
+        _agentNameDialog = dialog;
+        const string layer = "AgentNameDialog";
+        _layerCoordinator.Register(CanvasLayerTier.ModalDialogs, layer,
+            () => CanvasZOrder.PlaceAtCeiling(new WindowInteropHelper(dialog).Handle, ShouldClampCanvasPanelsBelowTaskbar),
+            () => dialog.IsVisible);
+        dialog.Loaded += (_, _) => _layerCoordinator.RaiseAbove(CanvasLayerTier.ContextPopups);
+        try { dialog.ShowDialog(); }
+        finally
+        {
+            _layerCoordinator.Unregister(layer);
+            _agentNameDialog = null;
+        }
+    }
+
+    internal bool RenameAgentCard(Guid cardId, string name)
+        => !_disposed && _agentCardController.RenameAgentCard(cardId, name);
+
+    private void UpdateAgentSessionCards()
+    {
+        if (_agentSessionsDrawer is not { State.IsOpen: true } drawer) return;
+        var directory = AgentSessionDirectoryBuilder.Build(
+            _listedAgentSessions, _annotationDesktop(), LocateAgentSessionCard, ListAgentCards);
+        drawer.Panel.UpdateDirectory(directory, ReduceAgentSessionsMotion);
     }
 
     private AgentSessionCardLocation? LocateAgentSessionCard(Guid cardId)
@@ -244,6 +286,7 @@ internal sealed partial class OverviewManager
 
     private void DisposeAgentSessions()
     {
+        _agentNameDialog?.Close();
         AfterModeChanged -= OnAgentSessionsModeChanged;
         _agentSessionsTimer?.Stop();
         _agentSessionsTimer?.Dispose();

@@ -42,6 +42,7 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
     public event Action? RefreshRequested;
     /// <summary>The fly button of a linked row was pressed.</summary>
     public event Action<Guid>? FlyRequested;
+    public event Action<Guid>? RenameRequested;
 
     /// <summary>Hover and rebuild allocate no brushes: the parsed inks are frozen and reused.</summary>
     private static SolidColorBrush Ink(string color)
@@ -224,6 +225,12 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
 
     public void Update(AgentSessionDirectory directory, string? status, bool reduceMotion)
     {
+        SetStatus(status);
+        UpdateDirectory(directory, reduceMotion);
+    }
+
+    internal void UpdateDirectory(AgentSessionDirectory directory, bool reduceMotion)
+    {
         _directory = directory;
         _reduceMotion = reduceMotion;
         string agents = directory.TotalCount == 1 ? "1 agent" : $"{directory.TotalCount} agents";
@@ -231,7 +238,6 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
         _count.Text = $"{agents} \u00b7 {live} \u00b7 " +
             (directory.ProjectCount == 1 ? "1 project" : $"{directory.ProjectCount} projects");
         _railCount.Text = directory.TotalCount.ToString();
-        _status.Text = status ?? "";
         var signature = Signature(directory);
         if (_built && signature == _signature) return;
         _signature = signature;
@@ -285,7 +291,7 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
     {
         if (e.Key == Key.Down && MoveFocus(1)) { e.Handled = true; return; }
         if (e.Key == Key.Up && MoveFocus(-1)) { e.Handled = true; return; }
-        if (e.Key == Key.Enter && ActivateFocusedRow()) e.Handled = true;
+        if (e.Key == Key.Enter && e.Source is not Button && ActivateFocusedRow()) e.Handled = true;
     }
 
     private static string Signature(AgentSessionDirectory directory) => string.Join("\u001f",
@@ -490,9 +496,29 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
             });
         }
 
-        var fly = BuildFlyButton(entry);
-        Grid.SetColumn(fly, 2);
-        content.Children.Add(fly);
+        var actions = new StackPanel { Orientation = Orientation.Horizontal };
+        if (entry.CardId is { } cardId && entry.Link is not AgentSessionLinkState.Orphaned and not AgentSessionLinkState.External)
+        {
+            var rename = new Button
+            {
+                Content = "Rename",
+                FontSize = 10.5,
+                Margin = new Thickness(8, 0, 0, 0),
+                Padding = new Thickness(7, 3, 8, 3),
+                VerticalAlignment = VerticalAlignment.Center,
+                Cursor = Cursors.Hand,
+                Background = Ink("#1E293B"),
+                BorderBrush = Ink("#4C7A9E"),
+                BorderThickness = new Thickness(1),
+                Foreground = Ink("#DBEAFE")
+            };
+            AutomationProperties.SetName(rename, "Rename agent " + entry.Title);
+            rename.Click += (_, _) => RenameRequested?.Invoke(cardId);
+            actions.Children.Add(rename);
+        }
+        actions.Children.Add(BuildFlyButton(entry));
+        Grid.SetColumn(actions, 2);
+        content.Children.Add(actions);
 
         row.MouseEnter += (_, _) =>
         {
