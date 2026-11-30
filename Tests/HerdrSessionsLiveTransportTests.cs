@@ -95,7 +95,7 @@ public partial class HerdrSessionsTests
         var requests = peer.Requests;
         Assert.Equal(["hello", "terminal.list", "terminal.run", "terminal.list", "terminal.list", "terminal.send"],
             requests.Select(Method));
-        Assert.Equal([@"C:\Program Files\codex.cmd", "--no-daemon"],
+        Assert.Equal([@"C:\Program Files\codex.cmd", "--no-daemon", "--dangerously-bypass-approvals-and-sandbox"],
             requests[2].GetProperty("params").GetProperty("argv").EnumerateArray().Select(arg => arg.GetString()));
         Assert.Equal("idle", requests[5].GetProperty("params").GetProperty("if").GetString());
         Assert.Equal(text, requests[5].GetProperty("params").GetProperty("text").GetString());
