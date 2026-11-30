@@ -104,7 +104,7 @@ public sealed class AgentCableAndToolTests
     }
 
     [Fact]
-    public void VersionOneRoundTripPreservesDeploymentAndLargeLegacyOffsets()
+    public void VersionOneRoundTripPreservesFifthPlugDeploymentAndLargeLegacyOffsets()
     {
         var folder = Directory.CreateTempSubdirectory("canvas-cable-state-");
         try
@@ -113,14 +113,23 @@ public sealed class AgentCableAndToolTests
             var storage = new AnnotationPersistence(path);
             var card = AgentPlugStateTests.Card(Guid.NewGuid()) with
             {
-                AgentPlugs = new(true, [new(AgentPlugKind.Role, true, new(1e200, -1e200))])
+                AgentPlugs = new(true,
+                [
+                    new(AgentPlugKind.Role, true, new(1e200, -1e200)),
+                    new(AgentPlugKind.KnowledgeBrain, false, default, SelectedBrainId: "project"),
+                    new(AgentPlugKind.Rules, false, default),
+                    new(AgentPlugKind.Skills, false, default, SelectedSkillIds: ["code-reviewer"])
+                ])
             };
             storage.Document.Put(card);
             var controller = AgentPlugStateTests.Controller(storage.Document, card.DesktopId);
-            var source = controller.GetPlugDragSource(card.Id, AgentPlugKind.Rules)!.Value;
+            var source = controller.GetPlugDragSource(card.Id, AgentPlugKind.Context)!.Value;
             Assert.True(controller.TrySetPlugDeployment(source, new(400, 520)));
+            var updated = Assert.Single(storage.Document.Items);
+            var expectedSlot = new AgentPlugSlotState(AgentPlugKind.Context, true, new(300, 420));
+            Assert.Equal(card.AgentPlugs with { Slots = card.AgentPlugs.Slots!.Value.Add(expectedSlot) }, updated.AgentPlugs);
             Assert.True(storage.Save());
-            Assert.Equal(Assert.Single(storage.Document.Items), Assert.Single(new AnnotationPersistence(path).Document.Items));
+            Assert.Equal(updated, Assert.Single(new AnnotationPersistence(path).Document.Items));
             Assert.Equal(1, System.Text.Json.JsonSerializer.Deserialize<AnnotationPersistence.FileDocument>(File.ReadAllText(path))!.Version);
         }
         finally { folder.Delete(recursive: true); }

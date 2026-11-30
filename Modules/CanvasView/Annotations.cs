@@ -197,7 +197,6 @@ public sealed class AnnotationDocument
         if (item.AgentPlugs is not { } plugs) return;
         if (!item.IsAgentCard()) throw new ArgumentException("Only agent cards can have plug state.");
         if (plugs.Slots is not { } slots) return;
-        if (slots.Length > 4) throw new ArgumentException("An agent card can have at most four plug slots.");
 
         var kinds = new HashSet<AgentPlugKind>();
         foreach (var slot in slots)
