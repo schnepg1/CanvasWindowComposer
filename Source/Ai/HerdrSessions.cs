@@ -244,10 +244,30 @@ internal sealed partial class HerdrSessions(
     public async Task<IReadOnlyList<Terminal>> ListSessions(CancellationToken cancellation)
     {
         using var json = JsonDocument.Parse(await Run(cancellation, "ls", "--json", "--all"));
-        return json.RootElement.GetProperty("terminals").EnumerateArray()
-            .Select(ReadSession)
-            .Where(terminal => terminal.IsLive)
-            .GroupBy(terminal => terminal.Address, StringComparer.OrdinalIgnoreCase)
+        return ReadSessionList(json.RootElement);
+    }
+
+    /// <summary>
+    /// Projects an <c>hc ls</c> document onto live, local sessions. A missing payload, a
+    /// malformed record or a remote terminal is skipped rather than thrown: one foreign entry
+    /// must never fail the whole listing or escape a drawer refresh onto the dispatcher.
+    /// </summary>
+    internal static IReadOnlyList<Terminal> ReadSessionList(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object
+            || !root.TryGetProperty("terminals", out var terminals)
+            || terminals.ValueKind != JsonValueKind.Array)
+            return [];
+        var sessions = new List<Terminal>();
+        foreach (var record in terminals.EnumerateArray())
+        {
+            if (record.ValueKind != JsonValueKind.Object) continue;
+            var address = ReadString(record, "address");
+            if (address == null || !LocalAddress().IsMatch(address)) continue;
+            var terminal = ReadSession(record);
+            if (terminal.IsLive) sessions.Add(terminal);
+        }
+        return sessions.GroupBy(terminal => terminal.Address, StringComparer.OrdinalIgnoreCase)
             .Select(group => group.First())
             .ToArray();
     }

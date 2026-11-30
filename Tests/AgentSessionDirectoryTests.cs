@@ -20,6 +20,10 @@ public class AgentSessionDirectoryTests
         bool inInventory = false, string? folder = null)
         => new(id, title, desktop, new CanvasRect(100, 100, 280, 140), inInventory, folder);
 
+    private static AgentSessionCardLocation Card(Guid id, string title, Guid desktop,
+        bool inInventory = false, string? folder = null, string role = "codex", string? roleText = null)
+        => new(id, title, desktop, new CanvasRect(100, 100, 280, 140), inInventory, folder, role, roleText);
+
     [Fact]
     public void GroupsLiveSessionsByProjectAndSortsGroupsAndRows()
     {
@@ -135,5 +139,73 @@ public class AgentSessionDirectoryTests
 
         var session = Assert.Single(Assert.Single(directory.Projects).Sessions);
         Assert.Equal("one", session.Title);
+    }
+
+    [Fact]
+    public void AgentCardsWithoutSessionsAreListedGroupedAndFlyable()
+    {
+        var desktop = Guid.NewGuid();
+        var here = Guid.NewGuid();
+        var elsewhere = Guid.NewGuid();
+        var cards = new[]
+        {
+            Card(here, "Planner", desktop, folder: @"C:\work\Canvas", roleText: "Owns the launch plan"),
+            Card(elsewhere, "Reviewer", Guid.NewGuid(), folder: @"C:\work\Canvas")
+        };
+
+        var directory = AgentSessionDirectoryBuilder.Build([], desktop, _ => null, () => cards);
+
+        var project = Assert.Single(directory.Projects);
+        Assert.Equal("Canvas", project.Name);
+        Assert.Equal(["Planner", "Reviewer"], project.Sessions.Select(s => s.Title));
+        var planner = project.Sessions[0];
+        Assert.False(planner.HasSession);
+        Assert.Equal(AgentSessionLinkState.Linked, planner.Link);
+        Assert.True(planner.CanFly);
+        Assert.Equal("Owns the launch plan", planner.RoleText);
+        Assert.Equal(AgentSessionLinkState.OtherDesktop, project.Sessions[1].Link);
+        Assert.False(project.Sessions[1].CanFly);
+        Assert.Equal(0, directory.SessionCount);
+        Assert.Equal(2, directory.TotalCount);
+    }
+
+    [Fact]
+    public void LiveSessionsMergeIntoTheirCardRow()
+    {
+        var desktop = Guid.NewGuid();
+        var card = Guid.NewGuid();
+        var cards = new[] { Card(card, "Planner", desktop, folder: @"C:\work\Canvas", role: "claude") };
+
+        var directory = AgentSessionDirectoryBuilder.Build(
+            [Session("t1", card.ToString("N"), @"C:\work\Canvas")], desktop, _ => null, () => cards);
+
+        var entry = Assert.Single(Assert.Single(directory.Projects).Sessions);
+        Assert.True(entry.HasSession);
+        Assert.Equal("t1", entry.Address);
+        Assert.Equal("Planner", entry.Title);
+        Assert.Equal(HerdrSessions.FindAgent("claude").DisplayName, entry.AgentLabel);
+        Assert.Equal(1, directory.SessionCount);
+        Assert.Equal(1, directory.TotalCount);
+    }
+
+    [Fact]
+    public void SessionsWhoseCardIsGoneStayOrphanedBesideListedCards()
+    {
+        var desktop = Guid.NewGuid();
+        var listed = Guid.NewGuid();
+        var gone = Guid.NewGuid();
+        var cards = new[] { Card(listed, "Planner", desktop, folder: @"C:\repo") };
+
+        var directory = AgentSessionDirectoryBuilder.Build(
+            [Session("t1", gone.ToString("N"), @"C:\repo"), Session("t2", listed.ToString("N"), @"C:\repo")],
+            desktop, _ => null, () => cards);
+
+        var entries = Assert.Single(directory.Projects).Sessions;
+        var orphan = Assert.Single(entries, entry => entry.Link == AgentSessionLinkState.Orphaned);
+        var planned = Assert.Single(entries, entry => entry.Title == "Planner");
+        Assert.False(orphan.CanFly);
+        Assert.True(planned.HasSession);
+        Assert.Equal(1, directory.OrphanedCount);
+        Assert.Equal(2, directory.TotalCount);
     }
 }

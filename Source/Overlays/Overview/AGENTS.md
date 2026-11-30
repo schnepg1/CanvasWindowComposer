@@ -24,11 +24,13 @@ All floating windows and panels must register with `CanvasLayerCoordinator` unde
 | `Zones` | `10` | Zone boundary overlays, `ZoneWindow` |
 | `BackpackAndDrawers` | `20` | `BackpackWindow`, `TemporaryDrawer`, `BackgroundEditor` |
 | `DockAndToolbars` | `30` | `UnifiedDockWindow` (the only canvas toolbelt) |
+| `DrawerOverlays` | `35` | Explicitly opened panels that may cover the toolbelt (`AgentSessionsDrawer`) |
 | `PeekPreview` | `40` | `CanvasPeekWindow` (hover pop-out preview) |
 | `ContextPopups` | `50` | `CanvasControlsPopup`, context menus |
 | `ModalDialogs` | `60` | Modal confirmation dialogs |
 
 - **Raising Panels:** Invoke `_layerCoordinator.RaiseAll()` or `_layerCoordinator.RaiseAbove(CanvasLayerTier.DockAndToolbars)` to raise windows in strictly ascending tier order.
+- **Panels over the toolbelt:** A panel that must visibly cover the dock while open registers at `DrawerOverlays` (35), so `RaiseAbove(DockAndToolbars)` from dock refreshes keeps it above the dock. Passive drawers stay at `BackpackAndDrawers` (20); popups and previews stay above `35`.
 - **Non-Activating TopMost Creation:** To keep a floating window topmost without stealing foreground focus on creation, set `WS_EX_TOPMOST` (`0x00000008`) and `WS_EX_NOACTIVATE` (`0x08000000`) in `CreateParams` rather than setting `TopMost = true` in the constructor.
 - **Exception Isolation:** Window raising callbacks are wrapped with `catch (ObjectDisposedException)` so asynchronously closed panels do not disrupt the stack.
 

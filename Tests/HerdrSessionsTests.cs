@@ -285,6 +285,39 @@ public partial class HerdrSessionsTests
         Assert.Equal("architect", session.Name);
     }
 
+    [Fact]
+    public void ReadSessionListSkipsRemoteAndMalformedRecordsInsteadOfFailing()
+    {
+        using var json = JsonDocument.Parse("""
+        {
+            "terminals": [
+                { "address": "t1h", "state": "live", "status": "idle", "name": "architect" },
+                { "address": "vps/t2", "state": "live", "status": "idle", "name": "remote" },
+                { "address": 42, "state": "live" },
+                { "state": "live" },
+                "not-an-object",
+                { "address": "t3c", "state": "finished", "status": "done", "name": "closed" }
+            ]
+        }
+        """);
+
+        var session = Assert.Single(HerdrSessions.ReadSessionList(json.RootElement));
+
+        Assert.Equal("t1h", session.Address);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("{\"terminals\":null}")]
+    [InlineData("{\"terminals\":{}}")]
+    [InlineData("[]")]
+    public void ReadSessionListTreatsUnexpectedPayloadsAsEmpty(string payload)
+    {
+        using var json = JsonDocument.Parse(payload);
+
+        Assert.Empty(HerdrSessions.ReadSessionList(json.RootElement));
+    }
+
     [Theory]
     [InlineData("codex", "codex")]
     [InlineData(@"C:\\Users\\Dev\\AppData\\Local\\Microsoft\\WinGet\\Links\\opencode.exe", "opencode")]

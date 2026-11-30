@@ -180,7 +180,7 @@ internal sealed class AgentTemplateStore
             now);
     }
 
-    private static string? ResolveDockedNoteText(
+    internal static string? ResolveDockedNoteText(
         Guid cardId,
         AgentPlugKind kind,
         System.Collections.Immutable.ImmutableArray<AgentPlugSlotState>? slots,

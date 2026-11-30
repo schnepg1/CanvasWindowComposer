@@ -122,6 +122,23 @@ public class CanvasLayerCoordinatorTests
     }
 
     [Fact]
+    public void RaiseAbove_DockRefresh_RaisesPanelsThatOverlayTheToolbelt()
+    {
+        var coordinator = new CanvasLayerCoordinator();
+        var executionLog = new List<string>();
+
+        coordinator.Register(CanvasLayerTier.DockAndToolbars, "Dock", () => executionLog.Add("Dock"));
+        coordinator.Register(CanvasLayerTier.DrawerOverlays, "Sessions", () => executionLog.Add("Sessions"));
+        coordinator.Register(CanvasLayerTier.PeekPreview, "Peek", () => executionLog.Add("Peek"));
+
+        // RefreshDock calls RaiseAbove(DockAndToolbars); the sessions drawer must come back
+        // above the dock instead of being buried by it.
+        coordinator.RaiseAbove(CanvasLayerTier.DockAndToolbars);
+
+        Assert.Equal(new[] { "Sessions", "Peek" }, executionLog);
+    }
+
+    [Fact]
     public void IsAlive_False_SkipsInvocationWithoutThrowing()
     {
         var coordinator = new CanvasLayerCoordinator();

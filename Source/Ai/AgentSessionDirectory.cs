@@ -28,9 +28,11 @@ internal sealed record AgentSessionCardLocation(
     Guid DesktopId,
     CanvasRect Bounds,
     bool InInventory,
-    string? WorkingFolder);
+    string? WorkingFolder,
+    string AgentRole = "",
+    string? RoleText = null);
 
-/// <summary>One live Herdr session, ready for display and for a camera flight.</summary>
+/// <summary>One agent card, or one live session whose card is gone, ready for display and a camera flight.</summary>
 internal sealed record AgentSessionEntry(
     string Address,
     string SessionName,
@@ -42,8 +44,12 @@ internal sealed record AgentSessionEntry(
     string? AgentState,
     AgentSessionLinkState Link,
     Guid? CardId,
-    CanvasRect? CardBounds)
+    CanvasRect? CardBounds,
+    string? RoleText = null)
 {
+    /// <summary>False for an agent card that has no live terminal session right now.</summary>
+    public bool HasSession => Address.Length > 0;
+
     public bool CanFly => Link == AgentSessionLinkState.Linked && CardId is not null;
 
     public string LinkLabel => Link switch
@@ -67,12 +73,13 @@ internal sealed record AgentSessionEntry(
 
 internal sealed record AgentSessionProject(string Folder, string Name, IReadOnlyList<AgentSessionEntry> Sessions);
 
-/// <summary>Live sessions grouped by project folder, sorted for a stable drawer.</summary>
+/// <summary>Agents grouped by project folder, sorted for a stable drawer.</summary>
 internal sealed record AgentSessionDirectory(IReadOnlyList<AgentSessionProject> Projects)
 {
     public static AgentSessionDirectory Empty { get; } = new([]);
 
     public int TotalCount => Projects.Sum(p => p.Sessions.Count);
+    public int SessionCount => Projects.Sum(p => p.Sessions.Count(s => s.HasSession));
     public int ProjectCount => Projects.Count;
     public int LinkedCount => Projects.Sum(p => p.Sessions.Count(s => s.Link == AgentSessionLinkState.Linked));
     public int OrphanedCount => Projects.Sum(p => p.Sessions.Count(s => s.Link == AgentSessionLinkState.Orphaned));
@@ -80,15 +87,18 @@ internal sealed record AgentSessionDirectory(IReadOnlyList<AgentSessionProject> 
 }
 
 /// <summary>
-/// Pure projection of Herdr terminals onto project groups and canvas card links.
-/// UI and process access stay outside so the grouping rules remain unit-testable.
+/// Pure projection of agent cards and Herdr terminals onto project groups. Agent cards are the
+/// definition of an agent, so a card appears even while no session is running for it; terminals
+/// whose card is gone stay visible as orphaned rows. UI and process access stay outside so the
+/// grouping rules remain unit-testable.
 /// </summary>
 internal static class AgentSessionDirectoryBuilder
 {
     public static AgentSessionDirectory Build(
         IEnumerable<HerdrSessions.Terminal> terminals,
         Guid currentDesktop,
-        Func<Guid, AgentSessionCardLocation?> locateCard)
+        Func<Guid, AgentSessionCardLocation?> locateCard,
+        Func<IReadOnlyList<AgentSessionCardLocation>>? listCards = null)
     {
         var locations = new Dictionary<Guid, AgentSessionCardLocation?>();
         AgentSessionCardLocation? Locate(Guid id)
@@ -98,33 +108,68 @@ internal static class AgentSessionDirectoryBuilder
             return cached;
         }
 
-        var entries = terminals
+        var sessions = terminals
             .Where(t => t.IsLive)
             .GroupBy(t => t.Address, StringComparer.OrdinalIgnoreCase)
             .Select(g => g.First())
-            .Select(t => BuildEntry(t, currentDesktop, Locate))
             .ToArray();
 
-        var projects = entries
-            .GroupBy(e => e.ProjectFolder, StringComparer.OrdinalIgnoreCase)
-            .Select(g => new AgentSessionProject(
-                g.Key, ProjectNameFor(g.Key),
-                g.OrderBy(e => e.Title, StringComparer.CurrentCultureIgnoreCase)
-                    .ThenBy(e => e.Address, StringComparer.OrdinalIgnoreCase)
-                    .ToArray()))
-            .OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase)
-            .ThenBy(p => p.Folder, StringComparer.OrdinalIgnoreCase)
+        var cards = (listCards?.Invoke() ?? [])
+            .GroupBy(card => card.CardId)
+            .Select(g => g.First())
             .ToArray();
 
-        return new(projects);
+        if (cards.Length == 0)
+            return Group(sessions.Select(terminal => BuildSessionEntry(terminal, currentDesktop, Locate)));
+
+        var cardsById = cards.ToDictionary(card => card.CardId);
+        var sessionByCard = new Dictionary<Guid, HerdrSessions.Terminal>();
+        var merged = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var terminal in sessions)
+        {
+            if (CardIdOf(terminal) is not { } cardId || !cardsById.ContainsKey(cardId)) continue;
+            if (sessionByCard.TryAdd(cardId, terminal)) merged.Add(terminal.Address);
+        }
+
+        var entries = new List<AgentSessionEntry>(cards.Length + sessions.Length);
+        foreach (var card in cards)
+        {
+            sessionByCard.TryGetValue(card.CardId, out var terminal);
+            entries.Add(BuildCardEntry(card, terminal, currentDesktop));
+        }
+        foreach (var terminal in sessions)
+        {
+            if (merged.Contains(terminal.Address)) continue;
+            if (CardIdOf(terminal) is { } cardId && cardsById.ContainsKey(cardId)) continue;
+            entries.Add(BuildSessionEntry(terminal, currentDesktop, Locate));
+        }
+
+        return Group(entries);
     }
 
-    private static AgentSessionEntry BuildEntry(
+    private static AgentSessionEntry BuildCardEntry(
+        AgentSessionCardLocation card,
+        HerdrSessions.Terminal? terminal,
+        Guid currentDesktop)
+    {
+        var link = card.InInventory ? AgentSessionLinkState.InBackpack
+            : card.DesktopId != currentDesktop ? AgentSessionLinkState.OtherDesktop
+            : AgentSessionLinkState.Linked;
+        var profile = HerdrSessions.FindAgent(card.AgentRole);
+        string folder = NormalizeFolder(terminal?.WorkingDirectory) ?? NormalizeFolder(card.WorkingFolder) ?? "";
+        string title = string.IsNullOrWhiteSpace(card.Title) ? profile.DisplayName : card.Title;
+
+        return new AgentSessionEntry(
+            terminal?.Address ?? "", terminal?.Name ?? "", title, profile.DisplayName, profile.AccentColorHex, folder,
+            ProjectNameFor(folder), terminal?.AgentState, link, card.CardId, card.Bounds, card.RoleText);
+    }
+
+    private static AgentSessionEntry BuildSessionEntry(
         HerdrSessions.Terminal terminal,
         Guid currentDesktop,
         Func<Guid, AgentSessionCardLocation?> locateCard)
     {
-        var cardId = terminal.CardId ?? ParseCardName(terminal.Name);
+        var cardId = CardIdOf(terminal);
         var location = cardId is { } id ? locateCard(id) : null;
         var link = cardId is null ? AgentSessionLinkState.External
             : location is null ? AgentSessionLinkState.Orphaned
@@ -143,8 +188,27 @@ internal static class AgentSessionDirectoryBuilder
 
         return new AgentSessionEntry(
             terminal.Address, terminal.Name ?? "", title, agentLabel, accent, folder,
-            ProjectNameFor(folder), terminal.AgentState, link, cardId, location?.Bounds);
+            ProjectNameFor(folder), terminal.AgentState, link, cardId, location?.Bounds, location?.RoleText);
     }
+
+    private static AgentSessionDirectory Group(IEnumerable<AgentSessionEntry> entries)
+    {
+        var projects = entries
+            .GroupBy(e => e.ProjectFolder, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new AgentSessionProject(
+                g.Key, ProjectNameFor(g.Key),
+                g.OrderBy(e => e.Title, StringComparer.CurrentCultureIgnoreCase)
+                    .ThenBy(e => e.Address, StringComparer.OrdinalIgnoreCase)
+                    .ToArray()))
+            .OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ThenBy(p => p.Folder, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        return new(projects);
+    }
+
+    private static Guid? CardIdOf(HerdrSessions.Terminal terminal)
+        => terminal.CardId ?? ParseCardName(terminal.Name);
 
     internal static Guid? ParseCardName(string? name)
         => Guid.TryParseExact(name, "N", out var id) ? id : null;

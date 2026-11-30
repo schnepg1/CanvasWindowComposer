@@ -75,7 +75,8 @@ internal sealed partial class OverviewManager
             () => _temporaryDrawer?.RaiseWithoutActivation(),
             () => _temporaryDrawer is { IsVisible: true });
 
-        _layerCoordinator.Register(CanvasLayerTier.BackpackAndDrawers, "AgentSessionsDrawer",
+        // The drawer may expand over the toolbelt; dock refreshes raise this tier too.
+        _layerCoordinator.Register(CanvasLayerTier.DrawerOverlays, "AgentSessionsDrawer",
             () => _agentSessionsDrawer?.RaiseWithoutActivation(),
             () => _agentSessionsDrawer is { IsVisible: true });
 

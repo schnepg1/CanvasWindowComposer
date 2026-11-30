@@ -10,6 +10,8 @@ internal enum CanvasLayerTier
     Zones = 10,
     BackpackAndDrawers = 20,
     DockAndToolbars = 30,
+    /// <summary>Explicitly opened panels that may cover the dock while they are visible.</summary>
+    DrawerOverlays = 35,
     PeekPreview = 40,
     AgentTerminal = 45,
     ContextPopups = 50,

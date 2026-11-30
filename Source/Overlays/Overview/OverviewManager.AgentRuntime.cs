@@ -173,6 +173,7 @@ internal sealed partial class OverviewManager
             }
             if (result.Delivery.Status is not (AgentDeliveryStatus.Busy or AgentDeliveryStatus.ConfirmationRequired))
                 RefreshMissionTerminals();
+            NotifyAgentSessionsChanged();
             _visualFrames.Request();
             return result;
         }).Task.Unwrap();

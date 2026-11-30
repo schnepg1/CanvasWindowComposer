@@ -21,13 +21,20 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
     private readonly TextBlock _name = new(), _count = new(), _railCount = new(), _status = new(), _empty = new();
     private readonly TextBlock _chevron = new() { FontSize = 26, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly Button _rail;
+    private readonly TextBox _filter;
     private readonly Border _shell;
     private readonly StackPanel _rows = new();
     private readonly ScrollViewer _scroll;
     private readonly HashSet<string> _seen = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<(FrameworkElement View, AgentSessionEntry Entry)> _visible = [];
     private AgentSessionDirectory _directory = AgentSessionDirectory.Empty;
     private string _signature = "";
     private bool _built, _reduceMotion;
+    private bool? _expanded;
+    private int _focusIndex = -1;
+
+    private static readonly Color FallbackAccent = Color.FromRgb(148, 163, 184);
+    private static readonly Dictionary<string, SolidColorBrush> Inks = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The user folded or unfolded the drawer.</summary>
     public event Action? ToggleRequested;
@@ -36,7 +43,15 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
     /// <summary>The fly button of a linked row was pressed.</summary>
     public event Action<Guid>? FlyRequested;
 
-    private static SolidColorBrush Ink(string color) => (SolidColorBrush)new BrushConverter().ConvertFromString(color)!;
+    /// <summary>Hover and rebuild allocate no brushes: the parsed inks are frozen and reused.</summary>
+    private static SolidColorBrush Ink(string color)
+    {
+        if (Inks.TryGetValue(color, out var cached)) return cached;
+        var created = (SolidColorBrush)new BrushConverter().ConvertFromString(color)!;
+        created.Freeze();
+        Inks[color] = created;
+        return created;
+    }
 
     public AgentSessionsDrawerPanel()
     {
@@ -45,6 +60,7 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
         FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
         Foreground = Ink("#E7EFF6");
         Focusable = true;
+        PreviewKeyDown += OnPanelKeyDown;
 
         var root = new Grid();
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(RailWidth) });
@@ -120,6 +136,37 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
         _count.Foreground = Ink("#94ABBF");
         header.Children.Add(_count);
 
+        var search = new Grid { Margin = new Thickness(0, 10, 0, 0) };
+        _filter = new TextBox
+        {
+            Background = Ink("#12222F"),
+            Foreground = Ink("#E7EFF6"),
+            CaretBrush = Ink("#7DD3FC"),
+            BorderBrush = Ink("#345367"),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(8, 5, 8, 5),
+            FontSize = 12,
+            ToolTip = "Filter by project, agent, title, role or terminal ID"
+        };
+        AutomationProperties.SetName(_filter, "Filter agent sessions");
+        var hint = new TextBlock
+        {
+            Text = "Filter agents\u2026",
+            FontSize = 12,
+            Foreground = Ink("#7E93A6"),
+            Margin = new Thickness(10, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false
+        };
+        _filter.TextChanged += (_, _) =>
+        {
+            hint.Visibility = string.IsNullOrEmpty(_filter.Text) ? Visibility.Visible : Visibility.Collapsed;
+            if (_built) Rebuild(resetScroll: true);
+        };
+        search.Children.Add(_filter);
+        search.Children.Add(hint);
+        header.Children.Add(search);
+
         var list = new Grid();
         Grid.SetRow(list, 1);
         layout.Children.Add(list);
@@ -131,7 +178,7 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
             Padding = new Thickness(0, 0, 5, 0)
         };
         list.Children.Add(_scroll);
-        _empty.Text = "No live agent sessions.\n\nSessions started from Canvas agent cards appear here, grouped by project.";
+        _empty.Text = "No agents found.\n\nAgent cards and their terminal sessions appear here, grouped by project.";
         _empty.TextWrapping = TextWrapping.Wrap;
         _empty.TextAlignment = TextAlignment.Center;
         _empty.Foreground = Ink("#94ABBF");
@@ -169,6 +216,8 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
 
     public void SetExpanded(bool expanded)
     {
+        if (_expanded == expanded) return;
+        _expanded = expanded;
         _chevron.Text = expanded ? "\u2039" : "\u203a";
         _rail.ToolTip = expanded ? "Fold agent sessions" : "Open agent sessions";
     }
@@ -177,9 +226,10 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
     {
         _directory = directory;
         _reduceMotion = reduceMotion;
-        _count.Text = directory.TotalCount == 1
-            ? $"1 live session \u00b7 {directory.ProjectCount} project"
-            : $"{directory.TotalCount} live sessions \u00b7 {directory.ProjectCount} projects";
+        string agents = directory.TotalCount == 1 ? "1 agent" : $"{directory.TotalCount} agents";
+        string live = directory.SessionCount == 1 ? "1 live" : $"{directory.SessionCount} live";
+        _count.Text = $"{agents} \u00b7 {live} \u00b7 " +
+            (directory.ProjectCount == 1 ? "1 project" : $"{directory.ProjectCount} projects");
         _railCount.Text = directory.TotalCount.ToString();
         _status.Text = status ?? "";
         var signature = Signature(directory);
@@ -190,27 +240,91 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
 
     public void SetStatus(string? status) => _status.Text = status ?? "";
 
+    /// <summary>Clears the filter and reports whether anything was filtered.</summary>
+    internal bool ClearFilter()
+    {
+        if (string.IsNullOrEmpty(_filter.Text)) return false;
+        _filter.Text = "";
+        return true;
+    }
+
+    internal void SetFilter(string text) => _filter.Text = text;
+
+    internal int VisibleRowCount => _visible.Count;
+
+    internal int FocusedRowIndex => _focusIndex;
+
+    /// <summary>Moves the keyboard cursor through the visible rows and reports whether it moved.</summary>
+    internal bool MoveFocus(int delta)
+    {
+        if (_visible.Count == 0) return false;
+        int next = _focusIndex < 0
+            ? (delta >= 0 ? 0 : _visible.Count - 1)
+            : Math.Clamp(_focusIndex + delta, 0, _visible.Count - 1);
+        if (next == _focusIndex) return false;
+        _focusIndex = next;
+        _visible[next].View.Focus();
+        _visible[next].View.BringIntoView();
+        return true;
+    }
+
+    /// <summary>Flies to the focused row when it has a canvas card. Returns whether a flight was requested.</summary>
+    internal bool ActivateFocusedRow()
+    {
+        if (_visible.Count == 0) return false;
+        // Enter from the filter acts on the first match before the cursor has been moved.
+        int index = _focusIndex < 0 ? 0 : _focusIndex;
+        if (index >= _visible.Count) return false;
+        var entry = _visible[index].Entry;
+        if (!entry.CanFly || entry.CardId is not { } cardId) return false;
+        FlyRequested?.Invoke(cardId);
+        return true;
+    }
+
+    private void OnPanelKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Down && MoveFocus(1)) { e.Handled = true; return; }
+        if (e.Key == Key.Up && MoveFocus(-1)) { e.Handled = true; return; }
+        if (e.Key == Key.Enter && ActivateFocusedRow()) e.Handled = true;
+    }
+
     private static string Signature(AgentSessionDirectory directory) => string.Join("\u001f",
         directory.Projects.SelectMany(project => new[] { "P:" + project.Folder }
             .Concat(project.Sessions.Select(session => string.Join('|', "S", session.Address, session.Title,
-                session.AgentLabel, session.Link, session.AgentState, session.ProjectFolder, session.CardId)))));
+                session.AgentLabel, session.Link, session.AgentState, session.ProjectFolder, session.RoleText,
+                session.CardId)))));
 
-    private void Rebuild()
+    private void Rebuild(bool resetScroll = false)
     {
         _built = true;
-        double offset = _scroll.VerticalOffset;
+        double offset = resetScroll ? 0 : _scroll.VerticalOffset;
         _rows.Children.Clear();
-        _empty.Visibility = _directory.TotalCount == 0 ? Visibility.Visible : Visibility.Collapsed;
+        _visible.Clear();
+        _focusIndex = -1;
+
+        var tokens = _filter.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var projects = _directory.Projects
+            .Select(project => (Project: project,
+                Sessions: project.Sessions.Where(entry => Matches(entry, tokens)).ToArray()))
+            .Where(group => group.Sessions.Length > 0)
+            .ToArray();
+        _empty.Visibility = projects.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        _empty.Text = tokens.Length == 0
+            ? "No agents found.\n\nAgent cards and their terminal sessions appear here, grouped by project."
+            : $"No agent matches \u201c{_filter.Text.Trim()}\u201d.";
+
         int stagger = 0;
-        foreach (var project in _directory.Projects)
+        foreach (var (project, sessions) in projects)
         {
-            _rows.Children.Add(BuildProjectHeader(project));
-            foreach (var entry in project.Sessions)
+            _rows.Children.Add(BuildProjectHeader(project, sessions.Length));
+            foreach (var entry in sessions)
             {
-                bool added = !_seen.Contains(entry.Address);
-                var row = BuildRow(entry);
+                string key = entry.Address.Length > 0 ? entry.Address : "card:" + entry.CardId;
+                bool added = !_seen.Contains(key);
+                var row = BuildRow(entry, _visible.Count);
                 _rows.Children.Add(row);
-                if (added && !_reduceMotion)
+                _visible.Add((row, entry));
+                if (added && !_reduceMotion && tokens.Length == 0)
                 {
                     var delay = TimeSpan.FromMilliseconds(Math.Min(stagger++, 6) * 45);
                     var move = new TranslateTransform();
@@ -222,13 +336,31 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
                 }
             }
         }
-        var live = _directory.Projects.SelectMany(p => p.Sessions.Select(s => s.Address)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var live = _directory.Projects.SelectMany(p => p.Sessions
+            .Select(s => s.Address.Length > 0 ? s.Address : "card:" + s.CardId)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         _seen.IntersectWith(live);
         _seen.UnionWith(live);
         _scroll.ScrollToVerticalOffset(offset);
     }
 
-    private static FrameworkElement BuildProjectHeader(AgentSessionProject project)
+    private static bool Matches(AgentSessionEntry entry, string[] tokens)
+    {
+        foreach (var token in tokens)
+        {
+            if (entry.Title.Contains(token, StringComparison.OrdinalIgnoreCase)
+                || entry.AgentLabel.Contains(token, StringComparison.OrdinalIgnoreCase)
+                || entry.ProjectName.Contains(token, StringComparison.OrdinalIgnoreCase)
+                || entry.ProjectFolder.Contains(token, StringComparison.OrdinalIgnoreCase)
+                || entry.Address.Contains(token, StringComparison.OrdinalIgnoreCase)
+                || entry.LinkLabel.Contains(token, StringComparison.OrdinalIgnoreCase)
+                || entry.RoleText?.Contains(token, StringComparison.OrdinalIgnoreCase) == true)
+                continue;
+            return false;
+        }
+        return true;
+    }
+
+    private static FrameworkElement BuildProjectHeader(AgentSessionProject project, int count)
     {
         var panel = new StackPanel { Margin = new Thickness(0, 8, 0, 5) };
         var title = new Grid();
@@ -243,15 +375,15 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
             TextTrimming = TextTrimming.CharacterEllipsis
         };
         title.Children.Add(name);
-        var count = new TextBlock
+        var badge = new TextBlock
         {
-            Text = project.Sessions.Count.ToString(),
+            Text = count.ToString(),
             FontSize = 10.5,
             Foreground = Ink("#94A3B8"),
             Margin = new Thickness(8, 0, 0, 0)
         };
-        Grid.SetColumn(count, 1);
-        title.Children.Add(count);
+        Grid.SetColumn(badge, 1);
+        title.Children.Add(badge);
         panel.Children.Add(title);
 
         var folder = new TextBlock
@@ -266,10 +398,12 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
         return panel;
     }
 
-    private FrameworkElement BuildRow(AgentSessionEntry entry)
+    private FrameworkElement BuildRow(AgentSessionEntry entry, int index)
     {
         var background = entry.Link == AgentSessionLinkState.Orphaned ? "#33281A" : "#1D3042";
         var border = entry.Link == AgentSessionLinkState.Orphaned ? "#7C5B2A" : "#344F63";
+        var hoverBackground = entry.Link == AgentSessionLinkState.Orphaned ? "#3E3121" : "#24405A";
+        var hoverBorder = entry.Link == AgentSessionLinkState.Orphaned ? "#9A7335" : "#4C7A9E";
         var row = new Border
         {
             Background = Ink(background),
@@ -278,7 +412,8 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
             CornerRadius = new CornerRadius(7),
             Padding = new Thickness(10, 9, 10, 9),
             Margin = new Thickness(0, 0, 0, 6),
-            ToolTip = ProjectTooltip(entry)
+            ToolTip = ProjectTooltip(entry),
+            Focusable = true
         };
         AutomationProperties.SetName(row, entry.Title);
 
@@ -335,7 +470,9 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
         });
         meta.Children.Add(new TextBlock
         {
-            Text = $"{entry.AgentLabel} \u00b7 {StateLabel(entry.AgentState)} \u00b7 {entry.Address}",
+            Text = entry.HasSession
+                ? $"{entry.AgentLabel} \u00b7 {StateLabel(entry.AgentState)} \u00b7 {entry.Address}"
+                : $"{entry.AgentLabel} \u00b7 no live session",
             FontSize = 10,
             Foreground = Ink("#A7BFD0"),
             TextTrimming = TextTrimming.CharacterEllipsis
@@ -359,13 +496,27 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
 
         row.MouseEnter += (_, _) =>
         {
-            row.Background = Ink(entry.Link == AgentSessionLinkState.Orphaned ? "#3E3121" : "#24405A");
-            row.BorderBrush = Ink(entry.Link == AgentSessionLinkState.Orphaned ? "#9A7335" : "#4C7A9E");
+            row.Background = Ink(hoverBackground);
+            row.BorderBrush = Ink(hoverBorder);
         };
         row.MouseLeave += (_, _) =>
         {
+            if (row.IsKeyboardFocusWithin) return;
             row.Background = Ink(background);
             row.BorderBrush = Ink(border);
+        };
+        row.GotKeyboardFocus += (_, _) =>
+        {
+            _focusIndex = index;
+            row.Background = Ink(hoverBackground);
+            row.BorderBrush = Ink("#7DD3FC");
+            row.BorderThickness = new Thickness(2);
+        };
+        row.LostKeyboardFocus += (_, _) =>
+        {
+            row.Background = Ink(background);
+            row.BorderBrush = Ink(border);
+            row.BorderThickness = new Thickness(1);
         };
         return row;
     }
@@ -408,7 +559,10 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
     private static string ProjectTooltip(AgentSessionEntry entry)
     {
         string folder = string.IsNullOrWhiteSpace(entry.ProjectFolder) ? "No project folder reported" : entry.ProjectFolder;
-        return $"{folder}\nSession {entry.SessionName} ({entry.Address})\n{entry.LinkHint}";
+        string role = string.IsNullOrWhiteSpace(entry.RoleText) ? ""
+            : (entry.RoleText.Length <= 240 ? entry.RoleText : entry.RoleText[..240] + "\u2026") + "\n";
+        string session = entry.HasSession ? $"Session {entry.SessionName} ({entry.Address})" : "No live session";
+        return $"{folder}\n{role}{session}\n{entry.LinkHint}";
     }
 
     private static string StateLabel(string? state) => state switch
@@ -429,8 +583,10 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
 
     private static Color Accent(string hex)
     {
+        if (string.IsNullOrWhiteSpace(hex)) return FallbackAccent;
         try { return (Color)ColorConverter.ConvertFromString(hex); }
-        catch (FormatException) { return Color.FromRgb(148, 163, 184); }
+        catch (Exception ex) when (ex is FormatException or NotSupportedException or InvalidCastException)
+        { return FallbackAccent; }
     }
 
     private static string Initial(string label)

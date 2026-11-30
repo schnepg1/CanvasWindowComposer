@@ -35,7 +35,13 @@ internal sealed class AgentSessionsDrawerWindow : CanvasPanelWindow, IDisposable
         Content = new Grid { ClipToBounds = true, Children = { Panel } };
 
         Panel.ToggleRequested += Toggle;
-        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && State.IsOpen) { ClosePeek(); e.Handled = true; } };
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape || !State.IsOpen) return;
+            // Escape clears an active filter first, then folds the drawer.
+            if (!Panel.ClearFilter()) ClosePeek();
+            e.Handled = true;
+        };
         Closing += (_, e) => { if (!_disposing) { e.Cancel = true; ClosePeek(); } };
         _timer.Tick += (_, _) => Advance(Environment.TickCount64);
     }
@@ -44,6 +50,7 @@ internal sealed class AgentSessionsDrawerWindow : CanvasPanelWindow, IDisposable
 
     public void Toggle()
     {
+        if (_disposing) return;
         if (State.IsOpen) State.Close();
         else
         {
@@ -55,6 +62,7 @@ internal sealed class AgentSessionsDrawerWindow : CanvasPanelWindow, IDisposable
 
     public void ClosePeek()
     {
+        if (_disposing) return;
         State.Close();
         Animate();
     }
@@ -103,7 +111,8 @@ internal sealed class AgentSessionsDrawerWindow : CanvasPanelWindow, IDisposable
         }
         double t = _reduceMotion ? 1 : Math.Clamp((now - _animationStarted) / 240.0, 0, 1);
         _progress = _from + (_target - _from) * (1 - Math.Pow(1 - t, 3));
-        Width = AgentSessionsDrawerPanel.RailWidth + AgentSessionsDrawerPanel.PanelWidth * _progress;
+        double width = AgentSessionsDrawerPanel.RailWidth + AgentSessionsDrawerPanel.PanelWidth * _progress;
+        if (Math.Abs(Width - width) > 0.01) Width = width;
         Position();
         if (!State.IsOpen && _progress == 0) _timer.Stop();
     }
@@ -113,8 +122,9 @@ internal sealed class AgentSessionsDrawerWindow : CanvasPanelWindow, IDisposable
         var handle = new WindowInteropHelper(this).Handle;
         if (handle == IntPtr.Zero || _disposing || !_canvasVisible) return;
         var dpi = VisualTreeHelper.GetDpi(this);
-        Panel.Height = Math.Min(620, Math.Max(240, _work.Height / dpi.DpiScaleY - 40));
-        Height = State.IsOpen || _progress > 0 ? Panel.Height : Math.Min(190, Panel.Height);
+        double panelHeight = Math.Min(620, Math.Max(240, _work.Height / dpi.DpiScaleY - 40));
+        SetHeight(Panel, panelHeight);
+        SetHeight(this, State.IsOpen || _progress > 0 ? panelHeight : Math.Min(190, panelHeight));
         int width = (int)Math.Ceiling(Width * dpi.DpiScaleX);
         int height = Math.Min(_work.Height, (int)Math.Ceiling(Height * dpi.DpiScaleY));
         int top = Math.Clamp(_work.Top + (int)Math.Round(190 * dpi.DpiScaleY), _work.Top,
@@ -125,6 +135,12 @@ internal sealed class AgentSessionsDrawerWindow : CanvasPanelWindow, IDisposable
         CanvasZOrder.PlaceAtCeiling(handle, ShouldClampBelowTaskbar,
             SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER,
             bounds.X, bounds.Y, width, height);
+    }
+
+    /// <summary>Height writes invalidate layout, so unchanged and unset (NaN) values are skipped.</summary>
+    private static void SetHeight(FrameworkElement element, double value)
+    {
+        if (double.IsNaN(element.Height) || Math.Abs(element.Height - value) > 0.5) element.Height = value;
     }
 
     public void Dispose()
