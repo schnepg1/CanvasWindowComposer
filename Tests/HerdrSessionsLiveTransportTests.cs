@@ -90,6 +90,7 @@ public partial class HerdrSessionsTests
         var text = new string('あ', 33000) + "\n%PATH%\n\"quotes\"";
         var terminal = await sessions.StartAgent(HerdrSessions.DefaultAgent, Path.GetTempPath(), card, default, text);
         Assert.Equal(Key(card), terminal.SessionKey);
+        Assert.True(terminal.Reported);
         Assert.Equal(AgentDeliveryStatus.Accepted, terminal.InitialDelivery?.Status);
         var requests = peer.Requests;
         Assert.Equal(["hello", "terminal.list", "terminal.run", "terminal.list", "terminal.list", "terminal.send"],
@@ -98,6 +99,34 @@ public partial class HerdrSessionsTests
             requests[2].GetProperty("params").GetProperty("argv").EnumerateArray().Select(arg => arg.GetString()));
         Assert.Equal("idle", requests[5].GetProperty("params").GetProperty("if").GetString());
         Assert.Equal(text, requests[5].GetProperty("params").GetProperty("text").GetString());
+    }
+
+    [Theory]
+    [InlineData("opencode")]
+    [InlineData("aider")]
+    public async Task StartSendsInitialPromptAfterGraceWhenTerminalHasNeverReported(string agentId)
+    {
+        var card = Guid.NewGuid();
+        var unreported = Owned(card, status: null, reported: false);
+        using var peer = new ScriptedPeer(Hello(1), Listed(2), Reply(3, unreported), Listed(4, unreported),
+            Listed(5, unreported), Reply(6, new { turn = 0 }));
+        var sessions = new HerdrSessions(peer.Connect, _ => $@"C:\{agentId}.exe",
+            readinessTimeout: TimeSpan.FromSeconds(5), startupGrace: TimeSpan.FromMilliseconds(250));
+        const string text = "Task\n\n## [CANVAS SPATIAL CONTEXT JSON]\n{}";
+
+        var terminal = await sessions.StartAgent(HerdrSessions.FindAgent(agentId), Path.GetTempPath(), card, default, text);
+
+        Assert.Equal(Key(card), terminal.SessionKey);
+        Assert.False(terminal.Reported);
+        Assert.Null(terminal.AgentState);
+        Assert.Equal(AgentDeliveryStatus.Accepted, terminal.InitialDelivery?.Status);
+        var requests = peer.Requests;
+        Assert.Equal(["hello", "terminal.list", "terminal.run", "terminal.list", "terminal.list", "terminal.send"],
+            requests.Select(Method));
+        var parameters = requests[5].GetProperty("params");
+        Assert.False(parameters.TryGetProperty("if", out _));
+        Assert.False(parameters.GetProperty("force").GetBoolean());
+        Assert.Equal(text, parameters.GetProperty("text").GetString());
     }
 
     [Fact]
@@ -111,17 +140,22 @@ public partial class HerdrSessionsTests
         Assert.Equal(AgentDeliveryStatus.TooLarge, (await sessions.SendToLiveAgent(card, Key(card), text, default)).Status);
     }
 
-    [Fact]
-    public async Task ReadinessExpiryPreservesTerminalWithoutSending()
+    [Theory]
+    [InlineData("blocked")]
+    [InlineData("working")]
+    [InlineData(null)]
+    public async Task ReadinessExpiryPreservesReportingTerminalWithoutSending(string? status)
     {
         var card = Guid.NewGuid();
-        var booting = Owned(card, status: "blocked");
+        var booting = Owned(card, status: status);
         using var peer = new ScriptedPeer(Hello(1), Listed(2), Reply(3, booting), Listed(4, booting));
-        var sessions = new HerdrSessions(peer.Connect, _ => @"C:\codex.exe", readinessTimeout: TimeSpan.FromMilliseconds(30));
+        var sessions = new HerdrSessions(peer.Connect, _ => @"C:\codex.exe",
+            readinessTimeout: TimeSpan.FromMilliseconds(150), startupGrace: TimeSpan.Zero);
         var terminal = await sessions.StartAgent(HerdrSessions.DefaultAgent, Path.GetTempPath(), card, default, "Task");
         Assert.True(terminal.IsLive);
+        Assert.True(terminal.Reported);
         Assert.Equal(AgentDeliveryStatus.Rejected, terminal.InitialDelivery?.Status);
-        Assert.DoesNotContain(peer.Requests, request => Method(request) == "terminal.send");
+        Assert.Equal(["hello", "terminal.list", "terminal.run", "terminal.list"], peer.Requests.Select(Method));
     }
 
     [Fact]
@@ -187,9 +221,9 @@ public partial class HerdrSessionsTests
     });
     private static string Listed(int id, params object[] terminals) => Reply(id, new { terminals });
     private static object Owned(Guid card, string address = "t7", ulong created = 7, string managed = "1",
-        bool keep = false, string? reason = null, string state = "live", string status = "idle") => new
+        bool keep = false, string? reason = null, string state = "live", string? status = "idle", bool reported = true) => new
     {
-        address, created_ms = created, state, status = new { state = status }, keep, reason,
+        address, created_ms = created, state, status = status == null ? null : new { state = status }, reported, keep, reason,
         labels = new { canvas_agent = card.ToString("N"), canvas_managed = managed }
     };
 
