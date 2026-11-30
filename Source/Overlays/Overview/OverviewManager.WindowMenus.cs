@@ -30,6 +30,7 @@ internal sealed partial class OverviewManager
             {
                 AddWindowPeekCommand(_activeCardMenu, pass, window, borrowed: true);
                 AddMainPlaceholderFlight(_activeCardMenu, pass, window);
+                CanvasZOrder.RegisterPriorityMenu(_activeCardMenu);
             }
             card.ShowContextMenu(pass, location);
         }
@@ -39,8 +40,7 @@ internal sealed partial class OverviewManager
             _windowContextMenu = new WorkspaceContextMenu(_placeholderWorkspace, id, ExportWorkflowFromWindow);
             AddWindowInteractionCommand(_windowContextMenu, pass, window);
             AddWindowPeekCommand(_windowContextMenu, pass, window);
-            PInvoke.SetForegroundWindow((HWND)pass.Handle);
-            _windowContextMenu.Show(pass, location);
+            ShowCanvasContextMenu(_windowContextMenu, pass, location);
         }
         else ShowWindowInteractionMenu(pass, window, location);
         return true;
@@ -97,7 +97,13 @@ internal sealed partial class OverviewManager
                 if (entry.HWnd == window) { GoToWindow(window, entry.World); break; }
         });
         AddWindowPeekCommand(menu, pass, window);
+        ShowCanvasContextMenu(menu, pass, location);
+    }
+
+    private static void ShowCanvasContextMenu(ContextMenuStrip menu, OverviewOverlay pass, Point location)
+    {
         PInvoke.SetForegroundWindow((HWND)pass.Handle);
+        CanvasZOrder.RegisterPriorityMenu(menu);
         menu.Show(pass, location);
     }
 
@@ -292,8 +298,7 @@ internal sealed partial class OverviewManager
                     menu.Items.Add(deleteNote);
                 }
 
-                PInvoke.SetForegroundWindow((HWND)pass.Handle);
-                menu.Show(pass, location);
+                ShowCanvasContextMenu(menu, pass, location);
                 return true;
             }
         }
@@ -326,8 +331,7 @@ internal sealed partial class OverviewManager
                 });
                 menu.Items.Add(deleteArea);
 
-                PInvoke.SetForegroundWindow((HWND)pass.Handle);
-                menu.Show(pass, location);
+                ShowCanvasContextMenu(menu, pass, location);
                 return true;
             }
         }

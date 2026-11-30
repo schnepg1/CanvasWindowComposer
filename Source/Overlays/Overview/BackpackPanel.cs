@@ -850,6 +850,7 @@ internal sealed class BackpackPanel : UserControl
                 "Project" => "Delete from backpack",
                 _ => "Forget saved entry"
             }, SymbolRegular.Delete20, () => ForgetRequested?.Invoke(item.Id));
+            CanvasZOrder.RegisterPriorityMenu(menu);
             tile.ContextMenu = menu;
 
             _tiles.Children.Add(tile);

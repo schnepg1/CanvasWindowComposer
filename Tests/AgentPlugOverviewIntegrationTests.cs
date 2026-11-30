@@ -113,9 +113,25 @@ public sealed class AgentPlugOverviewIntegrationTests
                 var avatar = layout.AvatarRect!.Value;
                 var avatarEvent = EventAt(avatar.Left + 8, avatar.Top + 8, MouseButtons.Left, 1);
                 Assert.True(overview.TryShowAnnotationContextMenu(pass, new(avatarEvent.X, avatarEvent.Y)));
+                var menu = Assert.IsType<ContextMenuStrip>(overview.AnnotationContextMenu);
+                Assert.Equal(1, CanvasZOrder.ActivePriorityPopupCount);
+                var profile = Assert.Single(menu.Items.OfType<ToolStripMenuItem>(), item => item.Text == "Agent Profile");
+                profile.ShowDropDown();
+                Assert.Equal(2, CanvasZOrder.ActivePriorityPopupCount);
+                overview.RefreshConfig();
+                var dock = Assert.IsType<UnifiedDockWindow>(overview.UnifiedDock);
+                var dockHandle = new WindowInteropHelper(dock).Handle;
+                Assert.True(menu.Visible);
+                Assert.True(profile.DropDown.Visible);
+                Assert.True(CanvasZOrder.IsWindowAbove(profile.DropDown.Handle, menu.Handle));
+                Assert.True(CanvasZOrder.IsWindowAbove(menu.Handle, dockHandle));
+                profile.HideDropDown();
+                Assert.True(menu.Visible);
+                Assert.Equal(1, CanvasZOrder.ActivePriorityPopupCount);
                 pass.OnMouseMoved!(pass, Gear());
                 Assert.Null(FrameHover());
                 Assert.True(overview.CloseActiveMenus());
+                Assert.Equal(0, CanvasZOrder.ActivePriorityPopupCount);
 
                 pass.OnMouseMoved!(pass, Gear());
                 Assert.Equal(new AgentPlugChromeHit(card.Id, null), FrameHover());

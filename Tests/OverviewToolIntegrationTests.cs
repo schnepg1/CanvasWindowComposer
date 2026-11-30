@@ -1,6 +1,8 @@
 using CanvasDesktop;
 using CanvasDesktop.CanvasView;
 using System.Windows.Forms;
+using Windows.Win32;
+using Windows.Win32.Foundation;
 
 namespace CanvasDesktop.Tests;
 
@@ -59,32 +61,71 @@ public class OverviewToolIntegrationTests
             card.ContextMenuStrip.Close();
         });
 
-    [Fact]
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     [Trait("Category", "NativeRendering")]
-    public void RightClickingSavedLivePreviewAlsoOffersRenameWithoutCreatingAPlaceholder()
+    public void RightClickingSavedLivePreviewOffersRenameAndStaysAboveCanvas(bool showTaskbar)
         => WorkspaceViewTests.OnSta(() =>
         {
             using var source = new Form();
-            var config = new FakeAppConfig { EnableStartupIntro = false };
+            var config = new FakeAppConfig { EnableStartupIntro = false, ShowTaskbarInCanvas = showTaskbar };
             var item = new WorkspaceItem { Title = "Editor", ExecutablePath = @"C:\Apps\Editor.exe",
                 Bounds = new WorldRect { X = 100, Y = 100, W = 400, H = 300 } };
             using var rig = new WorkspaceHarness(new WorkspaceDocument { Items = [item] }, config: config);
             rig.Api.AddWindow(source.Handle, 100, 100, 400, 300, title: item.Title);
             rig.Workspace.Start(); Assert.True(rig.Workspace.IsOpen(item));
             using var overview = new OverviewManager(rig.Canvas, rig.Wm, rig.Api, rig.Input, config);
-            overview.AttachPlaceholderWorkspace(rig.Workspace); overview.TransitionTo(OverviewMode.Zooming);
+            overview.AttachPlaceholderWorkspace(rig.Workspace);
+            overview.AttachAnnotations(rig.Desktops, System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"canvas-zorder-{Guid.NewGuid()}", "annotations.json"));
+            overview.TransitionTo(OverviewMode.Zooming);
             var pass = (OverviewOverlay)Control.FromHandle(overview.MonitorHandles[0])!;
-            pass.OnMouseButtonDown!(pass, new(MouseButtons.Right, 1, 300, 250, 0));
+            var native = new Win32WindowInteractionApi();
+            Assert.True(native.Activate(pass.Handle), "The test overview must have native foreground focus.");
+            Application.DoEvents();
+            Assert.Equal((HWND)pass.Handle, PInvoke.GetForegroundWindow());
+
+            int deactivated = 0;
+            pass.Deactivate += (_, _) => deactivated++;
+            const uint rightButtonDown = 0x0204, rightButtonUp = 0x0205;
+            const uint rightButtonFlag = 0x0002;
+            var location = (LPARAM)(300 | (250 << 16));
+            Assert.True(PInvoke.PostMessage((HWND)pass.Handle, rightButtonDown, rightButtonFlag, location));
+            Application.DoEvents();
             var field = typeof(OverviewManager).GetField("_windowContextMenu", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
             var menu = Assert.IsType<WorkspaceContextMenu>(field.GetValue(overview));
             Assert.True(menu.Visible);
-            // Releasing the right mouse button MUST NOT close the menu
-            pass.OnMouseButtonUp!(pass, new(MouseButtons.Right, 1, 300, 250, 0));
-            Assert.True(menu.Visible); Assert.Empty(rig.Workspace.GetPlaceholderTitles());
+            int closed = 0;
+            menu.Closed += (_, _) => closed++;
+            int released = 0;
+            pass.MouseUp += (_, args) => { if (args.Button == MouseButtons.Right) released++; };
+            Assert.True(PInvoke.PostMessage((HWND)pass.Handle, rightButtonUp, 0, location));
+            Application.DoEvents();
+            Assert.Equal(1, released);
+            Assert.True(menu.Visible);
+            Assert.Empty(rig.Workspace.GetPlaceholderTitles());
+            overview.RefreshConfig();
+            Application.DoEvents();
+            Assert.Equal(0, closed);
+            Assert.Equal(0, deactivated);
+            Assert.Equal((HWND)pass.Handle, PInvoke.GetForegroundWindow());
+            Assert.True(menu.Visible);
+            Assert.True(CanvasZOrder.IsTopmostWindow(pass.Handle));
+            Assert.True(CanvasZOrder.IsWindowAbove(menu.Handle, pass.Handle), "The menu must stay above the canvas after a layer raise.");
+            var dock = Assert.IsType<UnifiedDockWindow>(overview.UnifiedDock);
+            var dockHandle = new System.Windows.Interop.WindowInteropHelper(dock).Handle;
+            Assert.True(CanvasZOrder.IsWindowAbove(menu.Handle, dockHandle), "The menu must stay above the dock after a layer raise.");
+            Assert.Equal(1, CanvasZOrder.ActivePriorityPopupCount);
             Assert.Contains(menu.Items.OfType<ToolStripMenuItem>(), i => i.Text == "Rename…");
-            // CloseActiveMenus properly closes it
-            Assert.True(overview.CloseActiveMenus());
+
+            source.Show();
+            Assert.True(native.Activate(source.Handle), "The source window must take native foreground focus.");
+            Application.DoEvents();
+            Assert.Equal((HWND)source.Handle, PInvoke.GetForegroundWindow());
+            Assert.Equal(1, deactivated);
+            Assert.Equal(1, closed);
             Assert.False(menu.Visible);
+            Assert.Equal(0, CanvasZOrder.ActivePriorityPopupCount);
         });
 
     [Fact]

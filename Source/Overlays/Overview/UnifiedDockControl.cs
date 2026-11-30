@@ -763,6 +763,7 @@ internal sealed class UnifiedDockControl : UserControl
         menu.PlacementTarget = target;
         menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Top;
         menu.Closed += (_, _) => { if (_openMenu == menu) _openMenu = null; };
+        CanvasZOrder.RegisterPriorityMenu(menu);
         menu.IsOpen = true;
     }
 }

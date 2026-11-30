@@ -6,9 +6,11 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Xunit;
+using Forms = System.Windows.Forms;
 
 namespace CanvasDesktop.Tests;
 
@@ -223,6 +225,60 @@ public class InventoryBackpackViewTests
             var updatedTile = Descendants(panel).OfType<Border>().First(b => b.ContextMenu != null);
             var title = Descendants(updatedTile).OfType<TextBlock>().First(t => t.Text == "First Item Renamed");
             Assert.NotNull(title);
+        });
+
+    [Fact]
+    [Trait("Category", "NativeRendering")]
+    public void ReopeningBackpackMenuDuringCloseKeepsOneTrackedPopup()
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            var area = Forms.Screen.PrimaryScreen!.WorkingArea;
+            var work = new ScreenRect(area.X, area.Y, area.Width, area.Height);
+            using var backpack = new BackpackWindow(work);
+            backpack.Panel.UpdateItems([Item("First Item", false)]);
+            backpack.Present(open: true, canvasVisible: true, work);
+            var tile = Assert.Single(Descendants(backpack.Panel).OfType<Border>(), border => border.ContextMenu != null);
+            var menu = Assert.IsType<ContextMenu>(tile.ContextMenu);
+            menu.PlacementTarget = tile;
+            CanvasZOrder.RegisterPriorityMenu(menu); // The tile already registered this menu.
+
+            int opened = 0, closed = 0;
+            menu.Opened += (_, _) => opened++;
+            menu.Closed += (_, _) => closed++;
+            menu.IsOpen = true;
+            Forms.Application.DoEvents();
+            var popup = Assert.IsType<HwndSource>(PresentationSource.FromVisual(menu));
+            Assert.Equal(1, opened);
+            Assert.Equal(1, CanvasZOrder.ActivePriorityPopupCount);
+
+            menu.IsOpen = false;
+            Assert.Equal(0, closed);
+            menu.IsOpen = true;
+            Forms.Application.DoEvents();
+            Assert.Same(popup, PresentationSource.FromVisual(menu));
+            Assert.Equal(2, opened);
+            Assert.Equal(0, closed);
+            Assert.Equal(1, CanvasZOrder.ActivePriorityPopupCount);
+
+            int positions = 0;
+            IntPtr CountPosition(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+            {
+                if (msg == CanvasZOrder.WM_WINDOWPOSCHANGING) positions++;
+                return IntPtr.Zero;
+            }
+            // Dispatch only the registered Opened handlers so WPF's own popup layout is excluded from the count.
+            popup.AddHook(CountPosition);
+            menu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent, menu));
+            popup.RemoveHook(CountPosition);
+            Assert.Equal(1, positions);
+
+            menu.IsOpen = false;
+            Assert.True(SpinWait.SpinUntil(() =>
+            {
+                Forms.Application.DoEvents();
+                return closed == 1 && popup.IsDisposed;
+            }, TimeSpan.FromSeconds(2)), "The reopened popup must finish closing and release its native window.");
+            Assert.Equal(0, CanvasZOrder.ActivePriorityPopupCount);
         });
 
     [Fact]

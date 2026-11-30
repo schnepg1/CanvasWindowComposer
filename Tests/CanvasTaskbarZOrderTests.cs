@@ -265,6 +265,44 @@ public class CanvasTaskbarZOrderTests
             }
         });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Category", "NativeRendering")]
+    public void DockMenuStaysAboveCanvasAfterOverviewRefresh(bool showTaskbar)
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            var canvas = new Canvas();
+            var api = new FakeWindowApi();
+            var input = new FakeInputRouter();
+            var config = new FakeAppConfig { EnableStartupIntro = false, ShowTaskbarInCanvas = showTaskbar };
+            using var wm = new WindowManager(canvas, api, config, input, new FakeClock());
+            using var overview = new OverviewManager(canvas, wm, api, input, config, dwm: new FakeDwmThumbnailApi());
+            overview.AttachAnnotations(new FakeVirtualDesktops(), Path.Combine(Path.GetTempPath(), $"canvas-zorder-{Guid.NewGuid()}", "annotations.json"));
+            overview.TransitionTo(OverviewMode.Zooming);
+
+            var dock = Assert.IsType<UnifiedDockWindow>(overview.UnifiedDock);
+            var menu = Assert.IsType<System.Windows.Controls.ContextMenu>(dock.Panel.OpenMoreMenu());
+            Application.DoEvents();
+            var popup = Assert.IsType<HwndSource>(System.Windows.PresentationSource.FromVisual(menu));
+            var dockHandle = new WindowInteropHelper(dock).Handle;
+            Assert.Equal(1, CanvasZOrder.ActivePriorityPopupCount);
+
+            overview.RefreshConfig();
+            Application.DoEvents();
+
+            Assert.True(menu.IsOpen);
+            Assert.True(CanvasZOrder.IsWindowAbove(popup.Handle, overview.MonitorHandles[0]), "The dock menu must stay above the canvas.");
+            Assert.True(CanvasZOrder.IsWindowAbove(popup.Handle, dockHandle), "The dock menu must stay above the dock.");
+
+            dock.Panel.CloseDropDowns();
+            Assert.True(SpinWait.SpinUntil(() =>
+            {
+                Application.DoEvents();
+                return CanvasZOrder.ActivePriorityPopupCount == 0;
+            }, TimeSpan.FromSeconds(2)), "The priority popup must be removed after the WPF menu finishes closing.");
+        });
+
     private static void InvokeRaiseCanvasPanels(OverviewManager overview)
         => typeof(OverviewManager)
             .GetMethod("RaiseCanvasPanels", BindingFlags.Instance | BindingFlags.NonPublic)!
