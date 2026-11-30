@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Forms;
 using System.Windows.Interop;
+using WpfContextMenu = System.Windows.Controls.ContextMenu;
 
 namespace CanvasDesktop;
 
@@ -37,6 +38,7 @@ internal static class CanvasZOrder
 
     private static readonly ConcurrentDictionary<IntPtr, byte> PriorityPopups = new();
     private static readonly ConditionalWeakTable<Window, object> HookedWpfWindows = new();
+    private static readonly ConditionalWeakTable<WpfContextMenu, object> TrackedWpfMenus = new();
     private static readonly ConditionalWeakTable<ToolStripDropDown, object> TrackedDropDowns = new();
 
     [ThreadStatic]
@@ -316,11 +318,50 @@ internal static class CanvasZOrder
         AttachDropDownTracking(menu);
     }
 
-    public static void RaisePriorityPopup(IntPtr hwnd)
+    public static void RegisterPriorityMenu(WpfContextMenu menu)
+    {
+        if (!TrackedWpfMenus.TryAdd(menu, new object()))
+            return;
+
+        HwndSource? popup = null;
+        IntPtr trackedHandle = IntPtr.Zero;
+
+        void RemoveTracked()
+        {
+            if (popup == null) return;
+            popup.Disposed -= OnPopupDisposed;
+            popup = null;
+            PriorityPopups.TryRemove(trackedHandle, out _);
+            trackedHandle = IntPtr.Zero;
+        }
+
+        void OnPopupDisposed(object? sender, EventArgs args)
+        {
+            if (ReferenceEquals(sender, popup)) RemoveTracked();
+        }
+
+        menu.Opened += (_, _) =>
+        {
+            if (PresentationSource.FromVisual(menu) is not HwndSource source || source.Handle == IntPtr.Zero) return;
+            // WPF can cancel a pending close and reopen the same popup HWND.
+            if (popup != source)
+            {
+                RemoveTracked();
+                popup = source;
+                trackedHandle = source.Handle;
+                source.Disposed += OnPopupDisposed;
+            }
+            TrackPriorityPopup(trackedHandle);
+        };
+        menu.Closed += (_, _) => RemoveTracked();
+    }
+
+    private static void TrackPriorityPopup(IntPtr hwnd)
     {
         if (hwnd == IntPtr.Zero || !PInvoke.IsWindow((HWND)hwnd))
             return;
 
+        PriorityPopups[hwnd] = 0;
         PInvoke.SetWindowPos((HWND)hwnd, (HWND)HwndTopmost, 0, 0, 0, 0,
             SET_WINDOW_POS_FLAGS.SWP_NOMOVE
             | SET_WINDOW_POS_FLAGS.SWP_NOSIZE
@@ -368,8 +409,7 @@ internal static class CanvasZOrder
             if (trackedHandle != IntPtr.Zero && trackedHandle != handle)
                 PriorityPopups.TryRemove(trackedHandle, out _);
             trackedHandle = handle;
-            PriorityPopups[handle] = 0;
-            RaisePriorityPopup(handle);
+            TrackPriorityPopup(handle);
         };
 
         dropDown.Closed += (_, _) => RemoveTracked();
