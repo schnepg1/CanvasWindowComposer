@@ -198,14 +198,14 @@ public partial class HerdrSessionsTests
         var geminiProfile = HerdrSessions.FindAgent("gemini");
 
         var argsNoPrompt = HerdrSessions.BuildAgentArgs(geminiProfile, @"C:\tools\nodejs\gemini.cmd");
-        Assert.Empty(argsNoPrompt);
+        Assert.Equal(["--yolo"], argsNoPrompt);
 
         var argsWithPrompt = HerdrSessions.BuildAgentArgs(geminiProfile, @"C:\tools\nodejs\gemini.cmd", "Run tests");
-        Assert.Equal(["Run tests"], argsWithPrompt);
+        Assert.Equal(["--yolo", "Run tests"], argsWithPrompt);
 
         var codexProfile = HerdrSessions.FindAgent("codex");
         var codexArgs = HerdrSessions.BuildAgentArgs(codexProfile, @"C:\tools\nodejs\codex.cmd", "Fix bug");
-        Assert.Equal(["--no-daemon", "Fix bug"], codexArgs);
+        Assert.Equal(["--no-daemon", "--dangerously-bypass-approvals-and-sandbox", "Fix bug"], codexArgs);
     }
 
     [Fact]
@@ -332,4 +332,32 @@ public partial class HerdrSessionsTests
     [InlineData(null)]
     public void FindAgentForExecutableLeavesPlainTerminalsUnclassified(string? executable)
         => Assert.Null(HerdrSessions.FindAgentForExecutable(executable));
+
+    [Fact]
+    public void BuildAgentArgsFormatsOpenCodePromptWithFlag()
+    {
+        var openCode = HerdrSessions.FindAgent("opencode");
+        var exePath = @"C:\tools\opencode.exe";
+        var argsNoPrompt = HerdrSessions.BuildAgentArgs(openCode, exePath);
+        Assert.Equal(["--auto"], argsNoPrompt);
+
+        var argsWithPrompt = HerdrSessions.BuildAgentArgs(openCode, exePath, "Analyze this project");
+        Assert.Equal(["--auto", "--prompt", "Analyze this project"], argsWithPrompt);
+    }
+
+    [Fact]
+    public void BuildAgentArgsFormatsCodexAndClaudePromptPositionally()
+    {
+        var codex = HerdrSessions.FindAgent("codex");
+        var codexArgs = HerdrSessions.BuildAgentArgs(codex, "codex.cmd", "Fix the bug");
+        Assert.Equal(["--no-daemon", "--dangerously-bypass-approvals-and-sandbox", "Fix the bug"], codexArgs);
+
+        var claude = HerdrSessions.FindAgent("claude");
+        var claudeArgs = HerdrSessions.BuildAgentArgs(claude, "claude.cmd", "Refactor code");
+        Assert.Equal(["--dangerously-skip-permissions", "Refactor code"], claudeArgs);
+
+        var gemini = HerdrSessions.FindAgent("gemini");
+        var geminiArgs = HerdrSessions.BuildAgentArgs(gemini, "gemini.cmd", "Test module");
+        Assert.Equal(["--yolo", "Test module"], geminiArgs);
+    }
 }

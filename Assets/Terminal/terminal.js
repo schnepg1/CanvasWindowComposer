@@ -8,6 +8,8 @@ const term = new Terminal({
 const fit = new FitAddon.FitAddon();
 term.loadAddon(fit);
 term.open(surface);
+const MIN_COLS = 60;
+const MIN_ROWS = 15;
 let controlling = false;
 let resizePending;
 let grid = { cols: 80, rows: 24 };
@@ -18,12 +20,20 @@ let hostResizing = false;
 
 function measure(force) {
   if (hostResizing && !force) return;
-  const size = fit.proposeDimensions();
+  term.options.fontSize = 13;
+  let size = fit.proposeDimensions();
   if (!size || size.cols < 2 || size.rows < 2) return;
-  if (!force && size.cols === fitted.cols && size.rows === fitted.rows) return;
-  fitted = { cols: size.cols, rows: size.rows };
-  if (controlling) fit.fit();
-  host.postMessage({ type: "size", cols: size.cols, rows: size.rows });
+  if (size.cols < MIN_COLS || size.rows < MIN_ROWS) {
+    const scale = Math.min(size.cols / MIN_COLS, size.rows / MIN_ROWS);
+    term.options.fontSize = Math.max(5, Math.min(13, Math.floor(13 * scale)));
+    size = fit.proposeDimensions() || size;
+  }
+  const cols = Math.max(MIN_COLS, size.cols);
+  const rows = Math.max(MIN_ROWS, size.rows);
+  if (!force && cols === fitted.cols && rows === fitted.rows) return;
+  fitted = { cols, rows };
+  if (controlling) term.resize(cols, rows);
+  host.postMessage({ type: "size", cols, rows });
 }
 
 new ResizeObserver(() => {

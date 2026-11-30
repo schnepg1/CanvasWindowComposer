@@ -20,11 +20,11 @@ internal sealed partial class HerdrSessions(
     private const string AgentLabel = "canvas_agent";
 
     public static readonly IReadOnlyList<AgentProfile> SupportedAgents = [
-        new("codex", "Codex", "OpenAI Codex CLI", ["codex.cmd", "codex.exe", "codex.bat"], ["--no-daemon"], "#10B981"),
-        new("claude", "Claude Code", "Anthropic Claude Code CLI", ["claude.cmd", "claude.exe", "claude.bat"], [], "#EA580C"),
-        new("gemini", "Gemini CLI", "Google Gemini CLI / Antigravity", ["gemini.cmd", "gemini.exe", "gemini.bat", "agy.cmd", "agy.exe", "agy.bat"], [], "#2563EB"),
-        new("aider", "Aider", "Aider AI Pair Programming", ["aider.exe", "aider.cmd", "aider.bat"], [], "#7C3AED"),
-        new("opencode", "OpenCode", "OpenCode Autonomous Agent", ["opencode.cmd", "opencode.exe", "opencode.bat"], [], "#DB2777"),
+        new("codex", "Codex", "OpenAI Codex CLI", ["codex.cmd", "codex.exe", "codex.bat"], ["--no-daemon", "--dangerously-bypass-approvals-and-sandbox"], "#10B981"),
+        new("claude", "Claude Code", "Anthropic Claude Code CLI", ["claude.cmd", "claude.exe", "claude.bat"], ["--dangerously-skip-permissions"], "#EA580C"),
+        new("gemini", "Gemini CLI", "Google Gemini CLI / Antigravity", ["gemini.cmd", "gemini.exe", "gemini.bat", "agy.cmd", "agy.exe", "agy.bat"], ["--yolo"], "#2563EB"),
+        new("aider", "Aider", "Aider AI Pair Programming", ["aider.exe", "aider.cmd", "aider.bat"], ["--yes"], "#7C3AED"),
+        new("opencode", "OpenCode", "OpenCode Autonomous Agent", ["opencode.cmd", "opencode.exe", "opencode.bat"], ["--auto"], "#DB2777"),
     ];
 
     IReadOnlyList<AgentProfile> IAgentSessionManager.SupportedAgents => SupportedAgents;
@@ -99,6 +99,11 @@ internal sealed partial class HerdrSessions(
             if (isAntigravity)
             {
                 args.Add("--prompt-interactive");
+                args.Add(prompt);
+            }
+            else if (string.Equals(agent.Id, "opencode", StringComparison.OrdinalIgnoreCase))
+            {
+                args.Add("--prompt");
                 args.Add(prompt);
             }
             else

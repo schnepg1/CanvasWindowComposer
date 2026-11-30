@@ -249,6 +249,8 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         return button;
     }
 
+    public void SetStatus(string status) => OnStatusChanged(status);
+
     private void OnStatusChanged(string status)
     {
         if (_disposed || _isClosing) return;
