@@ -14,7 +14,8 @@ internal sealed partial class HerdrSessions(
     Func<HerdrLineRpc>? openRpc = null,
     Func<AgentProfile, string?>? resolveExecutable = null,
     TimeSpan? readinessTimeout = null,
-    TimeSpan? sendTimeout = null) : IAgentSessionManager
+    TimeSpan? sendTimeout = null,
+    TimeSpan? startupGrace = null) : IAgentSessionManager
 {
     private const string AgentLabel = "canvas_agent";
 
@@ -60,6 +61,8 @@ internal sealed partial class HerdrSessions(
         public Guid? CardId { get; init; }
         /// <summary>Executable or agent identifier as reported by <c>hc ls</c>.</summary>
         public string? AgentExecutable { get; init; }
+        /// <summary>Whether Herdr has received a status report from the program.</summary>
+        public bool Reported { get; init; }
 
         public bool IsLive => State == "live";
         public bool IsUncertain { get; init; }
@@ -131,7 +134,7 @@ internal sealed partial class HerdrSessions(
     {
         if (!Path.IsPathFullyQualified(folder) || !Directory.Exists(folder))
             throw new HerdrException("Choose an existing local working folder.");
-        if (prompt is { Length: > 0 } && !FitsSend(prompt, "t" + new string('0', 20), waitForIdle: true))
+        if (prompt is { Length: > 0 } && !FitsSend(prompt, "t" + new string('0', 20), requireIdle: true))
             throw new AgentPayloadTooLargeException();
         var executable = (resolveExecutable ?? (profile => FindCandidateOnPath(profile.CandidateExecutables)))(agent)
             ?? throw new HerdrException("The selected agent executable was not found on PATH.");
@@ -171,6 +174,8 @@ internal sealed partial class HerdrSessions(
         try
         {
             using var ready = LinkedTimeout(cancellation, readinessTimeout ?? TimeSpan.FromSeconds(60));
+            var startup = Stopwatch.StartNew();
+            var grace = startupGrace ?? TimeSpan.FromSeconds(2.5);
             while (true)
             {
                 var observed = await List(rpc, hello.CoreId, ready.Token, card).ConfigureAwait(false);
@@ -180,6 +185,8 @@ internal sealed partial class HerdrSessions(
                     return (current.Address == key.Address && !current.IsLive ? current : terminal) with { InitialDelivery = NotReady };
                 terminal = current;
                 if (current.AgentState == "idle") break;
+                // Programs without OSC status reporting need time to start accepting input.
+                if (!current.Reported && current.AgentState == null && startup.Elapsed >= grace) break;
                 await Task.Delay(TimeSpan.FromMilliseconds(500), ready.Token).ConfigureAwait(false);
             }
         }
@@ -189,7 +196,8 @@ internal sealed partial class HerdrSessions(
         }
         return terminal with
         {
-            InitialDelivery = await Send(rpc, key.Address, prompt, true, cancellation).ConfigureAwait(false)
+            InitialDelivery = await Send(rpc, key.Address, prompt, requireIdle: terminal.AgentState == "idle", cancellation)
+                .ConfigureAwait(false)
         };
     }
 
@@ -216,7 +224,7 @@ internal sealed partial class HerdrSessions(
     {
         if (expected.CardId != card || !LocalAddress().IsMatch(expected.Address))
             return Unavailable;
-        if (!FitsSend(text, expected.Address, waitForIdle: false))
+        if (!FitsSend(text, expected.Address, requireIdle: false))
             return new(AgentDeliveryStatus.TooLarge, "The prompt exceeds the Herdr transport limit.");
         using var deadline = LinkedTimeout(cancellation, sendTimeout ?? TimeSpan.FromSeconds(75));
         try
@@ -370,26 +378,26 @@ internal sealed partial class HerdrSessions(
             && value.ValueKind == JsonValueKind.Number && value.TryGetUInt64(out number);
     }
 
-    private static object SendParameters(string address, string text, bool waitForIdle) =>
-        waitForIdle
+    private static object SendParameters(string address, string text, bool requireIdle) =>
+        requireIdle
             ? new { terminal = address, text, wait = false, force = false, @if = "idle" }
             : new { terminal = address, text, wait = false, force = false };
 
-    internal static bool FitsSend(string text, string address, bool waitForIdle) =>
+    internal static bool FitsSend(string text, string address, bool requireIdle) =>
         text.Length < HerdrTerminalConnection.MaximumPayload
         && HerdrTerminalConnection.Request(int.MaxValue, "terminal.send",
-            SendParameters(address, text, waitForIdle)).Length < HerdrTerminalConnection.MaximumPayload;
+            SendParameters(address, text, requireIdle)).Length < HerdrTerminalConnection.MaximumPayload;
 
-    private async Task<AgentDeliveryResult> Send(HerdrLineRpc rpc, string address, string text, bool waitForIdle,
+    private async Task<AgentDeliveryResult> Send(HerdrLineRpc rpc, string address, string text, bool requireIdle,
         CancellationToken cancellation)
     {
-        if (!FitsSend(text, address, waitForIdle))
+        if (!FitsSend(text, address, requireIdle))
             return new(AgentDeliveryStatus.TooLarge, "The prompt exceeds the Herdr transport limit.");
         if (cancellation.IsCancellationRequested) return new(AgentDeliveryStatus.Cancelled);
         using var deadline = LinkedTimeout(cancellation, sendTimeout ?? TimeSpan.FromSeconds(75));
         try
         {
-            var reply = await rpc.Call("terminal.send", SendParameters(address, text, waitForIdle), deadline.Token)
+            var reply = await rpc.Call("terminal.send", SendParameters(address, text, requireIdle), deadline.Token)
                 .ConfigureAwait(false);
             return ReadUnsigned(reply, "turn", out _) ? AgentDeliveryResult.Accepted : Unconfirmed;
         }
@@ -458,7 +466,10 @@ internal sealed partial class HerdrSessions(
             throw new InvalidOperationException("Herdr did not return a local terminal ID.");
         var status = record.TryGetProperty("status", out var value) && value.ValueKind == JsonValueKind.Object
             ? ReadString(value, "state") : ReadString(record, "status");
-        return new(address, ReadString(record, "state") ?? "", status, ReadString(record, "cwd"));
+        return new(address, ReadString(record, "state") ?? "", status, ReadString(record, "cwd"))
+        {
+            Reported = IsTrue(record, "reported")
+        };
     }
 
     private static string? ReadString(JsonElement item, string key)
