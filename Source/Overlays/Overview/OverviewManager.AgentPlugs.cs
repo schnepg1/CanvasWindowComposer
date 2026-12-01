@@ -292,10 +292,12 @@ internal sealed partial class OverviewManager
         if (ProjectAgentPlugPointer(pointer) is not { } projected) return default;
         var destination = projected.Pointer;
         var (chrome, body) = _agentCardController.HitPlugTarget(destination, _gestureClock.TickCount64, SampleAgentPlugs);
-        if (chrome is { } hit)
-            return hit.CardId == source.CardId && hit.Socket == source.Kind ? new(AgentPlugDropKind.Return, destination.World) : default;
-        if (body is { } id)
-            return id == source.CardId ? new(AgentPlugDropKind.Return, destination.World) : default;
+        if ((chrome?.CardId ?? body) is { } targetCardId)
+        {
+            if (targetCardId != source.CardId) return default;
+            if (source.TrayGrab == null)
+                return chrome == null || chrome.Value.Socket == source.Kind ? new(AgentPlugDropKind.Return, destination.World) : default;
+        }
         var origin = source.TrayOriginAt(destination.World);
         var safeOrigin = AgentPlugNodeLayout.ClearOwner(origin, source.TrayGrab?.Origin ?? origin,
             source.Bounds, source.Kind, destination.View);

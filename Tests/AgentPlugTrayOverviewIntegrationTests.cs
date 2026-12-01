@@ -50,25 +50,29 @@ public sealed class AgentPlugTrayOverviewIntegrationTests
             double gripX = opened.Grip.Left + opened.Grip.Width / 2;
             double gripY = opened.Grip.Top + opened.Grip.Height / 2;
             var grip = At(gripX, gripY);
-            var nearOwner = At(card.Card.Left - 2, gripY + 45);
+            var insideOwner = At(card.Card.Left + 25, gripY + 45);
             host.Down(grip);
             Assert.True(host.Pass.Capture);
-            host.Move(nearOwner);
+            host.Move(insideOwner);
             var preview = Pose();
             Assert.True(preview.ShowNode);
             Assert.Equal(revision, doc.Revision);
             var unconstrained = new AgentPlugNodeLayout(AgentCableRenderer.Project(view, preview.Path.Curve.End), view.Zoom);
             Assert.True(unconstrained.Node.IntersectsWith(card.Card));
-            Assert.False(AgentPlugNodeLayout.For(preview, view).PaintBounds.IntersectsWith(card.Card));
+            var safePreview = AgentPlugNodeLayout.For(preview, view);
+            Assert.False(safePreview.PaintBounds.IntersectsWith(card.Card));
 
-            host.Up(nearOwner);
+            host.Up(insideOwner);
             Assert.False(host.Pass.Capture);
             Assert.Equal(revision + 1, doc.Revision);
             var moved = Slot();
+            Assert.True(moved.Deployed);
             Assert.NotEqual(original.RelativeOffset, moved.RelativeOffset);
             Assert.Equal(note.Id, moved.DockedTextCardId);
             Assert.True(doc.IsDocked(note.Id));
-            Assert.False(AgentPlugNodeLayout.For(Pose(), view).PaintBounds.IntersectsWith(card.Card));
+            var placed = AgentPlugNodeLayout.For(Pose(), view);
+            Assert.Equal(safePreview.Anchor.X, placed.Anchor.X, 6);
+            Assert.Equal(safePreview.Anchor.Y, placed.Anchor.Y, 6);
             Assert.True(doc.Undo(host.Desktop));
             Assert.Equal(original, Slot());
 
