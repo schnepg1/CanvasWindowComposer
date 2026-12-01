@@ -298,7 +298,7 @@ public sealed class AgentContextOverviewIntegrationTests
 
             var view = View(host.Overview, host.Pass);
             var pose = Frame(host.Pass).AgentCables.Single(p => p.Key.CardId == owner.Id);
-            var anchor = new AgentPlugNodeLayout(AgentCableRenderer.VisibleEnd(pose, view)).Anchor;
+            var anchor = AgentPlugNodeLayout.For(pose, view).Anchor;
             var points = view.LocalToWorld(view.DipToLocal(new CanvasPoint(anchor.X - 5, anchor.Y - 5)));
             double scale = view.DpiX / view.Zoom;
             var occluder = AgentPlugStateTests.Card(host.Desktop, points.X, points.Y, 260 * scale, 155 * scale);
@@ -343,7 +343,7 @@ public sealed class AgentContextOverviewIntegrationTests
     {
         var view = View(host.Overview, host.Pass);
         var pose = Frame(host.Pass).AgentCables.Single(p => p.Key.CardId == owner);
-        var node = new AgentPlugNodeLayout(AgentCableRenderer.VisibleEnd(pose, view));
+        var node = AgentPlugNodeLayout.For(pose, view);
         return AtDip(host, header == AgentContextHeader.Search ? node.Search : node.Pinboard);
     }
 

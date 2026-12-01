@@ -13,6 +13,75 @@ public sealed class AgentPlugTrayOverviewIntegrationTests
 {
     [Fact]
     [Trait("Category", "NativeRendering")]
+    public void SocketClickUnfoldsAndOccupiedGripMovesWithoutCoveringTheOwner()
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            using var host = new AgentPlugTrayTestHost(reduceMotion: true);
+            var doc = host.Document;
+            var view = View(host.Overview, host.Pass);
+            var origin = view.LocalToWorld(view.DipToLocal(new CanvasPoint(340, 125)));
+            double scale = view.DpiX / view.Zoom;
+            var owner = AgentPlugStateTests.Card(host.Desktop, origin.X, origin.Y, 260 * scale, 160 * scale)
+                with { AgentPlugs = new(true) };
+            var note = Note(host.Desktop);
+            Assert.True(doc.ApplyBatch(0, host.Desktop, [owner, note]));
+            var card = AgentCardLayout.FromDip(view.WorldToDip(owner.Bounds));
+            const AgentPlugKind kind = AgentPlugKind.Rules;
+            var socket = card.SocketCenter(AgentCardLayout.PlugSockets[(int)kind], 1);
+            MouseEventArgs At(double x, double y) => AgentPlugTrayTestHost.At(view.DipToLocal(new CanvasPoint(x, y)));
+            AgentCablePose Pose() => Assert.Single(Frame(host.Pass).AgentCables);
+            AgentPlugSlotState Slot() => Assert.Single(doc.Items.Single(item => item.Id == owner.Id).AgentPlugs!.Slots!.Value);
+
+            long revision = doc.Revision;
+            host.Click(At(socket.X, socket.Y));
+            Assert.Equal(revision + 1, doc.Revision);
+            var opened = AgentPlugNodeLayout.For(Pose(), view);
+            Assert.True(opened.PaintBounds.Right < card.Card.Left);
+            Assert.Equal(opened.Node.Right, opened.Connection.X);
+            Assert.Equal(opened.Connection, AgentCableRenderer.ProjectDistance(Pose(), view, Pose().VisibleLength));
+
+            var controller = AgentPlugStateTests.Controller(doc, host.Desktop);
+            Assert.True(controller.TryDockTextCard(new(owner.Id, kind), note));
+            var original = Slot();
+            revision = doc.Revision;
+            host.Click(At(socket.X, socket.Y));
+            Assert.Equal(revision, doc.Revision);
+
+            double gripX = opened.Grip.Left + opened.Grip.Width / 2;
+            double gripY = opened.Grip.Top + opened.Grip.Height / 2;
+            var grip = At(gripX, gripY);
+            var nearOwner = At(card.Card.Left - 2, gripY + 45);
+            host.Down(grip);
+            Assert.True(host.Pass.Capture);
+            host.Move(nearOwner);
+            var preview = Pose();
+            Assert.True(preview.ShowNode);
+            Assert.Equal(revision, doc.Revision);
+            var unconstrained = new AgentPlugNodeLayout(AgentCableRenderer.Project(view, preview.Path.Curve.End), view.Zoom);
+            Assert.True(unconstrained.Node.IntersectsWith(card.Card));
+            Assert.False(AgentPlugNodeLayout.For(preview, view).PaintBounds.IntersectsWith(card.Card));
+
+            host.Up(nearOwner);
+            Assert.False(host.Pass.Capture);
+            Assert.Equal(revision + 1, doc.Revision);
+            var moved = Slot();
+            Assert.NotEqual(original.RelativeOffset, moved.RelativeOffset);
+            Assert.Equal(note.Id, moved.DockedTextCardId);
+            Assert.True(doc.IsDocked(note.Id));
+            Assert.False(AgentPlugNodeLayout.For(Pose(), view).PaintBounds.IntersectsWith(card.Card));
+            Assert.True(doc.Undo(host.Desktop));
+            Assert.Equal(original, Slot());
+
+            host.Down(At(socket.X, socket.Y));
+            var body = At(card.Card.Left + 70, card.Card.Top + 85);
+            host.Move(body);
+            host.Up(body);
+            Assert.False(Slot().Deployed);
+            Assert.Equal(note.Id, Slot().DockedTextCardId);
+        });
+
+    [Fact]
+    [Trait("Category", "NativeRendering")]
     public void AnimatedTrayEntersRangeOfStationaryDragAndReleasesTheTimerAfterDrop()
         => WorkspaceViewTests.OnSta(() =>
         {
@@ -35,9 +104,9 @@ public sealed class AgentPlugTrayOverviewIntegrationTests
             Tick(host.Overview);
             var moving = Assert.Single(Frame(host.Pass).AgentCables);
             Assert.True(moving.Animated);
-            var atRest = new AgentPlugNodeLayout(AgentCableRenderer.Project(view, anchor)).Tray;
+            var atRest = AgentPlugNodeLayout.For(moving with { Trim = 1 }, view).Tray;
             var point = new System.Windows.Point(atRest.Right + 18, atRest.Top + 15);
-            var early = new AgentPlugNodeLayout(AgentCableRenderer.VisibleEnd(moving, view)).Tray;
+            var early = AgentPlugNodeLayout.For(moving, view).Tray;
             Assert.True(point.X - early.Right > AgentTrayDropZone.Proximity);
             var press = AgentPlugTrayTestHost.At(view.DipToLocal(new CanvasPoint(115, 366)));
             var release = AgentPlugTrayTestHost.At(view.DipToLocal(new CanvasPoint(point.X, point.Y)));
@@ -106,7 +175,7 @@ public sealed class AgentPlugTrayOverviewIntegrationTests
                 var key = new AgentCableKey(owner.Id, AgentPlugKind.Rules);
                 var controller = AgentPlugStateTests.Controller(doc, host.Desktop);
                 AgentCablePose Pose() => Assert.Single(Frame(second).AgentCables);
-                var tray = new AgentPlugNodeLayout(AgentCableRenderer.VisibleEnd(Pose(), endView)).Tray;
+                var tray = AgentPlugNodeLayout.For(Pose(), endView).Tray;
                 var dip = new CanvasPoint(tray.Left + 34, tray.Top + 12);
                 var releaseOnSecond = endView.DipToLocal(dip);
                 var release = AgentPlugTrayTestHost.At(new(releaseOnSecond.X + second.OriginX - pass.OriginX, releaseOnSecond.Y));
@@ -199,7 +268,7 @@ public sealed class AgentPlugTrayOverviewIntegrationTests
                 host.Clock.Advance(400);
                 Tick(host.Overview);
 
-                var eject = new AgentPlugNodeLayout(AgentCableRenderer.VisibleEnd(Pose(), endView)).Eject;
+                var eject = AgentPlugNodeLayout.For(Pose(), endView).Eject;
                 var ejectClick = AgentPlugTrayTestHost.At(endView.DipToLocal(new CanvasPoint(eject.Left + 10, eject.Top + 10)));
                 // Invoke the same pointer entry point on the deterministic destination pass.
                 pass.OnMouseButtonDown!(second, ejectClick);
@@ -231,12 +300,12 @@ internal sealed class AgentPlugTrayTestHost : IDisposable
     public OverviewOverlay Pass { get; }
     public AnnotationDocument Document => Overview.Annotations!;
 
-    public AgentPlugTrayTestHost()
+    public AgentPlugTrayTestHost(bool reduceMotion = false)
     {
         var canvas = new Canvas();
         var api = new FakeWindowApi();
         var input = new FakeInputRouter();
-        var config = new FakeAppConfig { EnableStartupIntro = false, DesktopPanMomentum = false };
+        var config = new FakeAppConfig { EnableStartupIntro = false, DesktopPanMomentum = false, ReduceStartupMotion = reduceMotion };
         _windows = new(canvas, api, config, input, Clock);
         Overview = new(canvas, _windows, api, input, config, gestureClock: Clock,
             dwm: new FakeDwmThumbnailApi(), prefersReducedStartupMotion: () => false, isSpaceHeld: () => false);

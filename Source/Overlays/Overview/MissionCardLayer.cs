@@ -62,7 +62,7 @@ internal sealed class MissionCardLayer(
                 note != null && context.Frame.EditingDockedNote == note.Id,
                 context.Frame.AgentTrayHighlight == pose.Key,
                 context.Frame.AgentContextHover is { } hover && hover.Key == pose.Key ? hover.Header : null,
-                runtime?.Cards.GetValueOrDefault(pose.Key.CardId)?.Brain, node.Scale, skillsSlot, resolvedSkills);
+                runtime?.Cards.GetValueOrDefault(pose.Key.CardId)?.Brain, node.Scale, skillsSlot, resolvedSkills, node.Connection);
         }
 
         (Rect Anchor, string Label)? tooltip = null;

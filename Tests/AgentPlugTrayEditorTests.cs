@@ -79,7 +79,7 @@ public sealed class AgentPlugTrayEditorTests
                 new(target.X - agent.A.X, target.Y - agent.A.Y), note.Id)]) };
             doc.ApplyBatch(0, host.Desktop, [owner, note]);
 
-            var tray = new AgentPlugNodeLayout(AgentCableRenderer.VisibleEnd(Assert.Single(Frame(host.Pass).AgentCables), view)).Tray;
+            var tray = AgentPlugNodeLayout.For(Assert.Single(Frame(host.Pass).AgentCables), view).Tray;
             // Bodies cover the old center and edge samples, leaving the upper-left text exposed.
             var lower = CardAt(tray.Left - 10, tray.Top + 10, tray.Width + 20, 80);
             var middle = CardAt(tray.Left + 75, tray.Top - 35, 55, 45);
@@ -134,7 +134,7 @@ public sealed class AgentPlugTrayEditorTests
             doc.ApplyBatch(0, host.Desktop, [owner, note, arrow]);
             var key = new AgentCableKey(owner.Id, AgentPlugKind.Role);
             CanvasAnnotation CurrentOwner() => doc.Items.Single(item => item.Id == owner.Id);
-            var layout = new AgentPlugNodeLayout(AgentCableRenderer.VisibleEnd(Assert.Single(Frame(host.Pass).AgentCables), view));
+            var layout = AgentPlugNodeLayout.For(Assert.Single(Frame(host.Pass).AgentCables), view);
             var click = AgentPlugTrayTestHost.At(view.DipToLocal(new CanvasPoint(layout.Tray.Left + 40, layout.Tray.Top + 12)));
             AnnotationTextEditor Open()
             {

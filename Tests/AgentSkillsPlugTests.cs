@@ -161,7 +161,7 @@ public sealed class AgentSkillsPlugTests
                 Tick(host.Overview);
 
                 var pose = Assert.Single(Frame(host.Pass).AgentCables);
-                var tray = new AgentPlugNodeLayout(AgentCableRenderer.VisibleEnd(pose, view)).Tray;
+                var tray = AgentPlugNodeLayout.For(pose, view).Tray;
 
                 // 1. Clicking Skills tray opens AgentSkillsPickerWindow and registers layer + modal guard
                 var trayClick = AgentPlugTrayTestHost.At(view.DipToLocal(new CanvasPoint(tray.Left + 24, tray.Top + 14)));
@@ -268,7 +268,7 @@ public sealed class AgentSkillsPlugTests
                 Tick(host.Overview);
 
                 var pose = Assert.Single(Frame(host.Pass).AgentCables);
-                var tray = new AgentPlugNodeLayout(AgentCableRenderer.VisibleEnd(pose, view)).Tray;
+                var tray = AgentPlugNodeLayout.For(pose, view).Tray;
                 var dropLocal = view.DipToLocal(new CanvasPoint(tray.Left + 30, tray.Top + 14));
                 var dropWorld = view.LocalToWorld(dropLocal);
                 var pointer = new CanvasPointer(0, dropLocal, CanvasPointerButton.Left, CanvasModifiers.None, view);

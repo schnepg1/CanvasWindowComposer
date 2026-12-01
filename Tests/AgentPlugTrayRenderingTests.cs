@@ -21,9 +21,13 @@ public sealed class AgentPlugTrayRenderingTests
                 new AgentCableRetraction(pose, 0, new(-650, -80)).Sample(120)! })
             {
                 Assert.True(AgentPlugNodeLayout.TryProject(sample, context.View, new(context.Size), out var layout));
-                Assert.Equal(AgentCableRenderer.VisibleEnd(sample, context.View), layout.Anchor);
+                Assert.Equal(AgentCableRenderer.VisibleEnd(sample, context.View), layout.Connection);
                 Assert.Equal(new Rect(layout.Tray.Right - 24, layout.Tray.Top + 4, 20, 22), layout.Eject);
-                var art = Draw(dc => AgentPlugNodeRenderer.Draw(dc, context, sample.Key.Kind, layout.Anchor, sample.Trim, note));
+                var art = Draw(dc => AgentPlugNodeRenderer.Draw(dc, context, sample.Key.Kind, layout.Anchor, sample.Trim,
+                    note, scale: layout.Scale, connection: layout.Connection));
+                Assert.Contains(Descendants(art).OfType<GeometryDrawing>(), drawing =>
+                    drawing.Geometry is EllipseGeometry { RadiusX: 4 } marker
+                    && marker.Center == (Point)((layout.Connection - layout.Anchor) / layout.Scale));
                 Assert.Contains(Descendants(art).OfType<DrawingGroup>(), group => group.Opacity == sample.Trim);
                 Assert.Contains(Descendants(art).OfType<DrawingGroup>(), group => group.ClipGeometry?.Bounds.Size == layout.Excerpt.Size);
                 Assert.Contains(Descendants(art).OfType<GeometryDrawing>(), drawing =>

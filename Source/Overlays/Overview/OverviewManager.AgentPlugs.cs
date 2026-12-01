@@ -203,8 +203,8 @@ internal sealed partial class OverviewManager
             // The maximum control point displacement includes sag and the bounded spring error.
             hull.Inflate((96 + 56) * 4 / 3.0 * view.Zoom / view.DpiX + 17,
                 (96 + 56) * 4 / 3.0 * view.Zoom / view.DpiY + 17);
-            hull.Width += AgentPlugNodeRenderer.Width * view.Zoom;
-            hull.Height += AgentPlugNodeRenderer.Height * view.Zoom;
+            var safeAnchor = AgentPlugNodeLayout.ClearOwner(anchor, anchor, bounds, slot.Kind, view);
+            hull.Union(new AgentPlugNodeLayout(AgentCableRenderer.Project(view, safeAnchor), view.Zoom).PaintBounds);
             if (hull.IntersectsWith(AgentPlugViewport(view))) return true;
         }
         return false;
@@ -236,16 +236,58 @@ internal sealed partial class OverviewManager
 
     private AgentPlugDragSource? ProbeAgentPlugDrag(CanvasPointer pointer)
     {
-        if (_tools.Active || HitAgentPlugChrome(pointer, _gestureClock.TickCount64) is not { Socket: { } kind } hit)
-            return null;
-        if (_plugTransitions.TryGetValue(hit.CardId, out var transition) && transition.IsSocketAnimating(kind, _gestureClock.TickCount64))
-            return null;
-        return _agentCardController.GetPlugDragSource(hit.CardId, kind);
+        if (_tools.Active) return null;
+        long now = _gestureClock.TickCount64;
+        if (HitAgentPlugChrome(pointer, now) is { Socket: { } kind } hit)
+        {
+            if (_plugTransitions.TryGetValue(hit.CardId, out var transition) && transition.IsSocketAnimating(kind, now))
+                return null;
+            return _agentCardController.GetPlugDragSource(hit.CardId, kind);
+        }
+        return HitAgentPlugHandle(pointer);
+    }
+
+    private AgentPlugDragSource? HitAgentPlugHandle(CanvasPointer pointer)
+    {
+        if (_cablePoses.Count == 0 || !TrayEnvironmentReady || !CanUseAgentPlugChrome || pointer.Modifiers != CanvasModifiers.None
+            || ProjectAgentPlugPointer(pointer) is not { } projected) return null;
+        var (pass, destination) = projected;
+        var point = TrayPointerDip(destination);
+        var viewport = TrayViewport(pass, destination.View);
+        if (!viewport.Contains(point)) return null;
+        for (int i = _cablePoses.Count - 1; i >= 0; i--)
+        {
+            var pose = _cablePoses[i];
+            if (!AgentPlugNodeLayout.TryProject(pose, destination.View, viewport, out var layout)
+                || !layout.Node.Contains(point)) continue;
+            if (!layout.Grip.Contains(point) || pose.Trim < 1 || _cableRetractions.ContainsKey(pose.Key)
+                || _agentCardController.GetPlugDragSource(pose.Key.CardId, pose.Key.Kind) is not { Slot.Deployed: true } source)
+                return null;
+            if (_agentCardController.HitPlugTarget(destination, _gestureClock.TickCount64, SampleAgentPlugs,
+                VisualAgentCardBounds) != default) return null;
+            var origin = AgentPlugNodeLayout.ToWorld(destination.View, layout.Anchor);
+            var offset = new CanvasPoint(destination.World.X - origin.X, destination.World.Y - origin.Y);
+            return source with { TrayGrab = new(origin, offset) };
+        }
+        return null;
+    }
+
+    private bool IsCurrentAgentPlugDragSource(AgentPlugDragSource source) =>
+        _agentCardController.GetPlugDragSource(source.CardId, source.Kind) == (source with { TrayGrab = null });
+
+    private void ClickAgentPlug(AgentPlugDragSource source, CanvasPointer pointer)
+    {
+        if (source.Slot is { Deployed: true } || !IsCurrentAgentPlugDragSource(source)
+            || ProjectAgentPlugPointer(pointer) is not { } projected
+            || HitAgentPlugChrome(projected.Pointer, _gestureClock.TickCount64) != new AgentPlugChromeHit(source.CardId, source.Kind))
+            return;
+        var origin = AgentPlugNodeLayout.AdjacentOrigin(source.Bounds, source.Kind, projected.Pointer.View);
+        CommitAgentPlugDrop(new(source, origin), new(AgentPlugDropKind.Canvas, origin));
     }
 
     private AgentPlugDrop ClassifyAgentPlugDrop(AgentPlugDragSource source, CanvasPointer pointer)
     {
-        if (!CanUseAgentPlugChrome || _agentCardController.GetPlugDragSource(source.CardId, source.Kind) != source)
+        if (!CanUseAgentPlugChrome || !IsCurrentAgentPlugDragSource(source))
             return default;
         if (ProjectAgentPlugPointer(pointer) is not { } projected) return default;
         var destination = projected.Pointer;
@@ -254,7 +296,10 @@ internal sealed partial class OverviewManager
             return hit.CardId == source.CardId && hit.Socket == source.Kind ? new(AgentPlugDropKind.Return, destination.World) : default;
         if (body is { } id)
             return id == source.CardId ? new(AgentPlugDropKind.Return, destination.World) : default;
-        return new(AgentPlugDropKind.Canvas, destination.World);
+        var origin = source.TrayOriginAt(destination.World);
+        var safeOrigin = AgentPlugNodeLayout.ClearOwner(origin, source.TrayGrab?.Origin ?? origin,
+            source.Bounds, source.Kind, destination.View);
+        return new(AgentPlugDropKind.Canvas, safeOrigin);
     }
 
     private (OverviewOverlay Pass, CanvasPointer Pointer)? ProjectAgentPlugPointer(CanvasPointer pointer)
@@ -277,25 +322,26 @@ internal sealed partial class OverviewManager
 
     private void CommitAgentPlugDrop(AgentPlugDragPreview drag, AgentPlugDrop drop)
     {
-        var key = new AgentCableKey(drag.Source.CardId, drag.Source.Kind);
+        var source = drag.Source with { TrayGrab = null };
+        var key = new AgentCableKey(source.CardId, source.Kind);
         if (drop.Kind == AgentPlugDropKind.Canvas)
         {
             _deployingCable = key;
-            try { _agentCardController.TrySetPlugDeployment(drag.Source, drop.World); }
+            try { _agentCardController.TrySetPlugDeployment(source, drop.World); }
             finally { _deployingCable = null; }
             return;
         }
 
-        if (drag.Source.Slot is not { Deployed: true }) return;
+        if (source.Slot is not { Deployed: true }) return;
         long now = _gestureClock.TickCount64;
         if (CanAnimateAgentCables && AgentCardController.IsValidPlugAnchor(drop.World))
         {
             var track = GetCableTrack(key);
-            var preview = track.Sample(key, drag.Source.Bounds, drop.World, 1, showNode: false, animate: true, now);
+            var preview = track.Sample(key, source.Bounds, drop.World, 1, showNode: false, animate: true, now);
             // Changed publishes synchronously. The first frame after the return already needs this pose.
             if (preview.VisibleLength > 0) _cableRetractions[key] = new(preview, now);
         }
-        if (!_agentCardController.TrySetPlugDeployment(drag.Source, null)) _cableRetractions.Remove(key);
+        if (!_agentCardController.TrySetPlugDeployment(source, null)) _cableRetractions.Remove(key);
     }
 
     private bool OwnsAgentPlugDrag => _tools.OwnsTool(_agentPlugTool);
@@ -310,7 +356,7 @@ internal sealed partial class OverviewManager
     private void ValidateAgentPlugDrag()
     {
         if (_agentPlugTool.Source is { } source && (!CanKeepAgentPlugDrag
-            || _agentCardController.GetPlugDragSource(source.CardId, source.Kind) != source))
+            || !IsCurrentAgentPlugDragSource(source)))
             CancelAgentPlugDrag();
     }
 
@@ -376,8 +422,10 @@ internal sealed partial class OverviewManager
                 var target = dragging ? drag!.Value.World : DeploymentAnchor(bounds, slot!);
                 if (target is not { } end || !AgentCardController.IsValidPlugAnchor(end)) continue;
                 bool trimming = _plugTransitions.TryGetValue(card.Id, out var transition) && transition.IsSocketAnimating(key.Kind, now);
-                var pose = GetCableTrack(key).Sample(key, bounds, end, progress, !dragging, animate, now, trimming,
+                var grab = dragging ? drag!.Value.Source.TrayGrab : null;
+                var pose = GetCableTrack(key).Sample(key, bounds, end, progress, !dragging || grab != null, animate, now, trimming,
                     deploying: _deployingCable == key);
+                if (grab is { } trayGrab) pose = pose with { PlacementReference = trayGrab.Origin };
                 if (!CableVisible(pose, views)) continue;
                 activeTracks.Add(key);
                 next.Add(pose);

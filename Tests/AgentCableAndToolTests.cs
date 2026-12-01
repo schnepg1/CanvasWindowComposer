@@ -43,6 +43,41 @@ public sealed class AgentCableAndToolTests
     }
 
     [Fact]
+    public void SocketClickAndTrayHandleDragHaveDistinctLifecycles()
+    {
+        var source = new AgentPlugDragSource(Guid.NewGuid(), Guid.NewGuid(), AgentPlugKind.Rules, default, null);
+        var press = new CanvasPointer(0, new(150, 100), CanvasPointerButton.Left, CanvasModifiers.None,
+            new(0, 0, 1, new(0, 0, 800, 600)));
+        int clicks = 0;
+        AgentPlugDragPreview? committed = null;
+        var tool = new AgentPlugCanvasTool(_ => source, (_, pointer) => new(AgentPlugDropKind.Canvas, pointer.World),
+            (preview, _) => committed = preview, (_, _) => clicks++);
+
+        Assert.True(tool.PointerDown(press));
+        tool.PointerUp(press with { Position = new(152, 100) });
+        Assert.Equal(1, clicks);
+        Assert.Null(committed);
+
+        source = source with { TrayGrab = new(new(110, 75), new(40, 25)) };
+        Assert.True(tool.PointerDown(press));
+        tool.PointerUp(press);
+        Assert.Null(committed);
+        Assert.Equal(1, clicks);
+        Assert.True(tool.PointerDown(press));
+        var release = press with { Position = new(200, 135) };
+        tool.PointerMove(release);
+        Assert.Equal(new CanvasPoint(160, 110), tool.Preview!.Value.World);
+        tool.Cancel();
+        tool.PointerUp(release);
+        Assert.Null(committed);
+        Assert.True(tool.PointerDown(press));
+        tool.PointerUp(release);
+        Assert.Equal(new CanvasPoint(160, 110), committed!.Value.World);
+        Assert.Equal(1, clicks);
+        Assert.False(tool.HasPendingInteraction);
+    }
+
+    [Fact]
     public void SpawnRelocateReturnAndHistoryUseOneSlotAndPreserveItsFields()
     {
         var desktop = Guid.NewGuid();

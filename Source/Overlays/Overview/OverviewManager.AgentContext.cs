@@ -44,7 +44,7 @@ internal sealed partial class OverviewManager
     }
 
     private AgentPlugNodeLayout ContextNodeLayout(AgentCableKey key, CanvasViewTransform view) =>
-        AgentPlugNodeLayout.For(AgentCableRenderer.VisibleEnd(_cablePoses.First(pose => pose.Key == key), view), view);
+        AgentPlugNodeLayout.For(_cablePoses.First(pose => pose.Key == key), view);
 
     private static CanvasPoint ContextDefaultCenter(AgentPlugNodeLayout layout, CanvasViewTransform view, CanvasRect owner)
     {

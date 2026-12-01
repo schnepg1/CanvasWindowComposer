@@ -366,7 +366,7 @@ internal sealed partial class OverviewManager
         if (zone.Key.Kind == AgentPlugKind.Skills)
         {
             var skillsPose = _cablePoses.First(pose => pose.Key == zone.Key);
-            var skillsLayout = AgentPlugNodeLayout.For(AgentCableRenderer.VisibleEnd(skillsPose, target.Pointer.View), target.Pointer.View);
+            var skillsLayout = AgentPlugNodeLayout.For(skillsPose, target.Pointer.View);
             if (!skillsLayout.Tray.Contains(TrayPointerDip(target.Pointer)))
                 return false;
 
@@ -380,7 +380,7 @@ internal sealed partial class OverviewManager
             return false;
         var note = _annotationDocument.Items.First(item => item.Id == id);
         var pose = _cablePoses.First(pose => pose.Key == zone.Key);
-        var layout = AgentPlugNodeLayout.For(AgentCableRenderer.VisibleEnd(pose, target.Pointer.View), target.Pointer.View);
+        var layout = AgentPlugNodeLayout.For(pose, target.Pointer.View);
         _lastTrayClick = (target.Pass, new((int)target.Pointer.Position.X, (int)target.Pointer.Position.Y));
         if (layout.Eject.Contains(TrayPointerDip(target.Pointer)))
         {
@@ -449,7 +449,7 @@ internal sealed partial class OverviewManager
         var zone = zones[index];
         if (!zone.Active || zone.NoteId != session.Note.Id || zone.Tray.IsEmpty) return null;
         var pose = _cablePoses.First(pose => pose.Key == session.Key);
-        var layout = AgentPlugNodeLayout.For(AgentCableRenderer.VisibleEnd(pose, view), view);
+        var layout = AgentPlugNodeLayout.For(pose, view);
         if (click is { } local)
         {
             var pointer = new CanvasPointer(_passes.IndexOf(session.Pass), local, CanvasPointerButton.Left, CanvasModifiers.None, view);

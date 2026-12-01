@@ -84,7 +84,7 @@ public sealed class AgentPlugDropZoneTests
             var dragged = Note(host.Desktop) with { A = start, B = end };
             var doc = host.Document;
             doc.ApplyBatch(0, host.Desktop, [owner, prompt, note, dragged]);
-            var layout = new AgentPlugNodeLayout(AgentCableRenderer.VisibleEnd(Assert.Single(Frame(host.Pass).AgentCables), view));
+            var layout = AgentPlugNodeLayout.For(Assert.Single(Frame(host.Pass).AgentCables), view);
             var press = AgentPlugTrayTestHost.At(view.DipToLocal(new CanvasPoint(72, 402)));
             var dropDip = new Point(layout.Tray.Right + 20, layout.Tray.Top + 15);
             var release = AgentPlugTrayTestHost.At(view.DipToLocal(new CanvasPoint(dropDip.X, dropDip.Y)));

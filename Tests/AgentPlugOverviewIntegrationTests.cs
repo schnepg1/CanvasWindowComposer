@@ -178,7 +178,8 @@ public sealed class AgentPlugOverviewIntegrationTests
                 pass.OnMouseButtonDown!(pass, EventAt(role.X, role.Y, MouseButtons.Left, 1));
                 Assert.True(pass.Capture); // A settled socket owns the press even when it ends as a click.
                 pass.OnMouseButtonUp!(pass, EventAt(role.X, role.Y, MouseButtons.Left, 1));
-                Assert.Equal(rev + 1, document.Revision);
+                Assert.Equal(rev + 2, document.Revision);
+                Assert.True(Assert.Single(Assert.Single(document.Items).AgentPlugs!.Slots!.Value).Deployed);
                 pass.OnMouseButtonDown!(pass, avatarEvent);
                 Assert.Equal("claude", Assert.Single(document.Items).AgentRole);
 

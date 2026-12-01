@@ -84,7 +84,8 @@ internal sealed partial class OverviewManager
             RefreshToolPreview();
             return;
         }
-        if (e.Button == MouseButtons.Left && HitAgentPlugChrome(pointer, _gestureClock.TickCount64) is { IsGear: false }) return;
+        if (e.Button == MouseButtons.Left && (HitAgentPlugChrome(pointer, _gestureClock.TickCount64) is { IsGear: false }
+            || (e.Clicks > 1 && HitAgentPlugHandle(pointer) != null))) return;
         if (TryInspectMission(pointer, e.Clicks, allowPlugToggle)) return;
         // Leave both presses to the double-click handler so they cannot start a zone drag or pan.
         if (pointer.Button == CanvasPointerButton.Left && pointer.Modifiers == CanvasModifiers.None
@@ -160,6 +161,15 @@ internal sealed partial class OverviewManager
             ClearAgentPlugHover();
             ResetPeekHover();
             pass.Cursor = _agentContextHover?.Header == AgentContextHeader.Search ? Cursors.Hand : Cursors.Default;
+            return;
+        }
+        if (!_tools.Active && HitAgentPlugHandle(pointer) != null)
+        {
+            UpdateBeaconHover(pass, null);
+            ClearAgentPlugHover();
+            ClearContextResendHover();
+            ResetPeekHover();
+            pass.Cursor = Cursors.SizeAll;
             return;
         }
         bool resendHit = ObserveContextResendHover(pointer);
@@ -466,8 +476,9 @@ internal sealed partial class OverviewManager
         if (IsRepeatedTrayClick(pass, e)) return;
         if (DesktopHandoffPending) return;
         if (PlacingWebResource) return;
-        bool plugHit = e.Button == MouseButtons.Left
-            && HitAgentPlugChrome(Pointer(pass, e), _gestureClock.TickCount64) != null;
+        var plugPointer = Pointer(pass, e);
+        bool plugHit = e.Button == MouseButtons.Left && (HitAgentPlugChrome(plugPointer, _gestureClock.TickCount64) != null
+            || HitAgentPlugHandle(plugPointer) != null);
         CancelSmoothZoom();
         _visualFrames.RequestAndFlush();
         if (CloseActiveMenus()) return;

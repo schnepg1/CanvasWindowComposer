@@ -10,7 +10,6 @@ namespace CanvasDesktop;
 internal static class AgentPlugNodeRenderer
 {
     private static readonly KnowledgeBrainDescription DefaultBrain = new NullKnowledgeBrainProvider().Describe(null);
-    public const double Width = AgentPlugNodeLayout.Width, Height = AgentPlugNodeLayout.Height;
     private static readonly Brush Fill = Freeze(new SolidColorBrush(Color.FromRgb(25, 28, 39)));
     private static readonly Brush Text = Freeze(new SolidColorBrush(Color.FromRgb(225, 231, 243)));
     private static readonly Brush Disabled = Freeze(new SolidColorBrush(Color.FromRgb(147, 152, 167)));
@@ -33,12 +32,10 @@ internal static class AgentPlugNodeRenderer
     private static readonly Geometry Chevron = Icon("M 0,0 L 4,4 L 8,0");
 
     private static readonly Geometry EjectIcon = Icon("M 1,8 L 5,3 L 9,8 Z M 1,11 H 9");
-    public static Rect Bounds(Point anchor) => new AgentPlugNodeLayout(anchor).PaintBounds;
-
     public static void Draw(DrawingContext dc, OverviewAnnotationContext context, AgentPlugKind kind, Point anchor,
         double opacity, CanvasAnnotation? note = null, bool editing = false, bool highlight = false,
         AgentContextHeader? contextHover = null, KnowledgeBrainDescription? brain = null, double scale = 1,
-        AgentPlugSlotState? skillsSlot = null, ResolvedCardSkills? resolvedSkills = null)
+        AgentPlugSlotState? skillsSlot = null, ResolvedCardSkills? resolvedSkills = null, Point? connection = null)
     {
         if (opacity <= 0 || scale <= 0) return;
         var accent = Accents[(int)kind];
@@ -47,7 +44,9 @@ internal static class AgentPlugNodeRenderer
         dc.PushTransform(new ScaleTransform(scale, scale));
         var layout = new AgentPlugNodeLayout(default);
         dc.DrawRoundedRectangle(Fill, accent, layout.Node, 8, 8);
-        dc.DrawEllipse(accent.Brush, null, new Point(), 4, 4);
+        var contact = (Point)(((connection ?? anchor) - anchor) / scale);
+        dc.DrawEllipse(accent.Brush, null, contact, 4, 4);
+        DrawGrip(dc, layout.Grip);
         double iconX = 14, iconY = 12;
         if (kind == AgentPlugKind.Context)
         {
@@ -78,7 +77,7 @@ internal static class AgentPlugNodeRenderer
         {
             bool ignoreProject = resolvedSkills?.IgnoreProjectSkills == true || skillsSlot?.IgnoreProjectSkills == true;
             bool ignoreTeam = resolvedSkills?.IgnoreTeamSkills == true || skillsSlot?.IgnoreTeamSkills == true;
-            DrawOptOutBadges(dc, context, ignoreProject, ignoreTeam);
+            DrawOptOutBadges(dc, context, ignoreProject, ignoreTeam, rightX: 203);
             DrawSkillsTray(dc, context, accent, tile, skillsSlot, resolvedSkills, highlight);
         }
         else
@@ -90,6 +89,16 @@ internal static class AgentPlugNodeRenderer
         dc.Pop();
         dc.Pop();
         dc.Pop();
+    }
+
+    private static void DrawGrip(DrawingContext dc, Rect grip)
+    {
+        double x = grip.Left + grip.Width / 2, y = grip.Top + grip.Height / 2;
+        for (int row = -1; row <= 1; row++)
+        {
+            dc.DrawEllipse(Disabled, null, new(x - 2, y + row * 4), 1.15, 1.15);
+            dc.DrawEllipse(Disabled, null, new(x + 2, y + row * 4), 1.15, 1.15);
+        }
     }
 
     private static void DrawSkillsTray(DrawingContext dc, OverviewAnnotationContext context,

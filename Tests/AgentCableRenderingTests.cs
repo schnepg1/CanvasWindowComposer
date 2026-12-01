@@ -20,12 +20,78 @@ public sealed class AgentCableRenderingTests
             Assert.Equal(layout.SocketCenter(socket, 1), AgentCableRenderer.ProjectDistance(pose, context.View, 0));
             var end = AgentCableRenderer.VisibleEnd(pose, context.View);
             Assert.Equal(end, AgentCableRenderer.ProjectDistance(pose, context.View, pose.VisibleLength));
-            Assert.Equal(AgentCableRenderer.Project(context.View, pose.Path.AtDistance(pose.VisibleLength)), end);
+            Assert.Equal(AgentPlugNodeLayout.For(pose, context.View).Connection, end);
 
             var shortPose = Pose(AgentPlugKind.Role, bounds, new(-505, -56), trim: 0.15);
             var shortEnd = AgentCableRenderer.VisibleEnd(shortPose, context.View);
             Assert.Equal(shortEnd, AgentCableRenderer.ProjectDistance(shortPose, context.View, shortPose.VisibleLength));
         });
+
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(1.5)]
+    public void AdjacentTraysClearTheOwnerAndAttachOnTheFacingEdge(double dpi)
+    {
+        var view = new CanvasViewTransform(0, 0, 0.8, new(-800, -200, 1500, 1000), dpi, dpi);
+        var card = new CanvasRect(-350, 50, 450, 230);
+        var owner = AgentCardLayout.FromDip(view.WorldToDip(card)).Card;
+        var layouts = AgentCardLayout.PlugSockets.ToDictionary(socket => socket.Kind, socket =>
+        {
+            var origin = AgentPlugNodeLayout.AdjacentOrigin(card, socket.Kind, view);
+            var pose = Pose(socket.Kind, card, origin);
+            var layout = AgentPlugNodeLayout.For(pose, view);
+            Assert.False(layout.PaintBounds.IntersectsWith(owner));
+            Assert.Equal(layout.Connection, AgentCableRenderer.ProjectDistance(pose, view, pose.VisibleLength));
+            Assert.False(layout.Node.Contains(AgentCableRenderer.ProjectDistance(pose, view, pose.VisibleLength * 0.999)));
+            Assert.False(layout.Grip.IntersectsWith(layout.Search));
+            Assert.False(layout.Grip.IntersectsWith(layout.Tray));
+            return layout;
+        });
+
+        Assert.True(layouts[AgentPlugKind.Role].PaintBounds.Bottom < owner.Top);
+        Assert.True(layouts[AgentPlugKind.Context].PaintBounds.Left > owner.Right);
+        Assert.True(layouts[AgentPlugKind.Rules].PaintBounds.Right < owner.Left);
+        var brain = layouts[AgentPlugKind.KnowledgeBrain];
+        var skills = layouts[AgentPlugKind.Skills];
+        Assert.True(brain.PaintBounds.Top > owner.Bottom);
+        Assert.True(skills.PaintBounds.Top > owner.Bottom);
+        Assert.True(skills.PaintBounds.Left > brain.PaintBounds.Right);
+
+        var role = layouts[AgentPlugKind.Role];
+        var context = layouts[AgentPlugKind.Context];
+        var rules = layouts[AgentPlugKind.Rules];
+        Assert.Equal(role.Node.Bottom, role.Connection.Y);
+        Assert.Equal(context.Node.Left, context.Connection.X);
+        Assert.Equal(rules.Node.Right, rules.Connection.X);
+        Assert.Equal(brain.Node.Top, brain.Connection.Y);
+        Assert.Equal(skills.Node.TopLeft, skills.Connection);
+    }
+
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(1.5)]
+    public void LegacyOverlapAndPartiallyShownTraysClearTheOwner(double dpi)
+    {
+        var view = new CanvasViewTransform(0, 0, 1, new(0, 0, 1200, 900), dpi, dpi);
+        var card = new CanvasRect(400, 300, 360, 250);
+        var owner = AgentCardLayout.FromDip(view.WorldToDip(card)).Card;
+        var desired = AgentPlugNodeLayout.ToWorld(view, new(owner.Left - AgentPlugNodeLayout.Width + 15, owner.Top + 35));
+        var pose = Pose(AgentPlugKind.Rules, card, desired);
+
+        foreach (var trim in new[] { 0.01, 0.4, 0.8, 1.0 })
+        {
+            var sample = pose with { Trim = trim };
+            var layout = AgentPlugNodeLayout.For(sample, view);
+            Assert.True(layout.PaintBounds.Right < owner.Left);
+            Assert.Equal(layout.Node.Right, layout.Connection.X);
+            Assert.Equal(layout.Connection, AgentCableRenderer.ProjectDistance(sample, view, sample.VisibleLength));
+        }
+
+        var diagonal = AgentPlugNodeLayout.ToWorld(view,
+            new(owner.Left - AgentPlugNodeLayout.Width - 40, owner.Top - AgentPlugNodeLayout.Height - 40));
+        var corner = AgentPlugNodeLayout.For(Pose(AgentPlugKind.Rules, card, diagonal), view);
+        Assert.Equal(corner.Node.BottomRight, corner.Connection);
+    }
 
     [Fact]
     public void CablePaintsFourRoundedLayersAndPulseMovesTowardTheEnd()
