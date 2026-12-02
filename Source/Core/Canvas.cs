@@ -29,6 +29,13 @@ internal struct CanvasState
 /// </summary>
 internal sealed class Canvas
 {
+    // Camera limits shared by the canvas, the overview and workspace geometry.
+    public const double ZoomMin = 0.002;
+    public const double ZoomMax = 1.0;
+    public const double AbsoluteZoomMax = 10.0;
+    public const double ZoomStep = 0.1;
+    public const double ZoomEpsilon = 0.0001;
+
     private double _camX, _camY;
     private double _zoom = 1.0;
     private long _foregroundCounter;

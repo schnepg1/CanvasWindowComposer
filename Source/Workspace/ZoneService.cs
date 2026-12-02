@@ -164,7 +164,7 @@ internal static class ZoneGeometry
     {
         const double padding = 48;
         double zoom = Math.Clamp(Math.Min(Math.Max(1, viewport.Width - padding * 2) / bounds.W,
-            Math.Max(1, viewport.Height - padding * 2) / bounds.H), OverviewCamera.ZoomMin, OverviewCamera.ZoomMax);
+            Math.Max(1, viewport.Height - padding * 2) / bounds.H), Canvas.ZoomMin, Canvas.ZoomMax);
         return (bounds.X + bounds.W / 2 - (viewport.X + viewport.Width / 2.0) / zoom,
             bounds.Y + bounds.H / 2 - (viewport.Y + viewport.Height / 2.0) / zoom, zoom);
     }

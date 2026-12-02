@@ -21,7 +21,7 @@ using TextBox = Wpf.Ui.Controls.TextBox;
 using TreeView = System.Windows.Controls.TreeView;
 using TreeViewItem = System.Windows.Controls.TreeViewItem;
 
-namespace CanvasDesktop.Workspace;
+namespace CanvasDesktop.Hosting;
 
 /// <summary>
 /// One Fluent surface for project areas: browse and search them like the old navigator,

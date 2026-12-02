@@ -3,9 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using static CanvasDesktop.Workspace.ZoneTheme;
+using static CanvasDesktop.Hosting.ZoneTheme;
 
-namespace CanvasDesktop.Workspace;
+namespace CanvasDesktop.Hosting;
 
 /// <summary>Assigns library skills to a Project or Mission zone and toggles project-skill inheritance.</summary>
 internal sealed class ZoneSkillsWindow : Window

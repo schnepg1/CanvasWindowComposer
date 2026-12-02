@@ -1,7 +1,7 @@
 using System;
 using System.Windows.Forms.Integration;
 
-namespace CanvasDesktop.Workspace;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>Owns the WPF project surface while the WinForms message loop owns application lifetime.</summary>
 internal sealed class ZoneUi : IDisposable
