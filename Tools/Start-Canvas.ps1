@@ -199,7 +199,7 @@ try {
     $stage = Join-Path $root ('publish-launch-' + [Guid]::NewGuid().ToString('N'))
     try {
         # Always publish from current sources; MSBuild still performs incremental compilation.
-        Invoke-DotNet -Arguments @('publish', 'CanvasDesktop.csproj', '-c', 'Release', '--self-contained', 'false', '-o', $stage)
+        Invoke-DotNet -Arguments @('publish', 'Source/CanvasDesktop.csproj', '-c', 'Release', '--self-contained', 'false', '-o', $stage)
         if (!(Test-Path -LiteralPath (Join-Path $stage 'CanvasDesktop.exe'))) { throw 'Publishing did not produce CanvasDesktop.exe.' }
         if (Test-Path -LiteralPath $destination) {
             for ($retry = 1; $retry -le 5; $retry++) {

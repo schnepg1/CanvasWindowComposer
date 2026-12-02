@@ -8,6 +8,6 @@
     <AssemblyName>CanvasDesktop.PerformanceHarness</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../CanvasDesktop.csproj" />
+    <ProjectReference Include="../../Source/CanvasDesktop.csproj" />
   </ItemGroup>
 </Project>

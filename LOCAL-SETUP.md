@@ -88,11 +88,11 @@ runs in the system tray; it does not open a normal main window.
 
 ## Continue development
 
-Edit the C# files in `Source`, or open `CanvasDesktop.csproj` in Visual Studio
+Edit the C# files in `Source`, or open `Source/CanvasDesktop.csproj` in Visual Studio
 with the .NET desktop development workload. From PowerShell in this directory:
 
 ```powershell
-dotnet build CanvasDesktop.csproj
+dotnet build Source/CanvasDesktop.csproj
 dotnet test Tests/CanvasDesktop.Tests.csproj -c Release
 ```
 

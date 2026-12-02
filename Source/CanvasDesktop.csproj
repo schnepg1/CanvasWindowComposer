@@ -10,8 +10,8 @@
     <RootNamespace>CanvasDesktop</RootNamespace>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <ApplicationManifest>app.manifest</ApplicationManifest>
-    <ApplicationIcon Condition="'$(OS)' == 'Windows_NT'">icon.ico</ApplicationIcon>
+    <ApplicationManifest>..\app.manifest</ApplicationManifest>
+    <ApplicationIcon Condition="'$(OS)' == 'Windows_NT'">..\icon.ico</ApplicationIcon>
     <Description>Turns your Windows desktop into an infinite, pannable, zoomable canvas. Middle-click drag to pan all windows, Alt+scroll to zoom.</Description>
     <Title>Canvas Window Composer</Title>
     <Copyright>Copyright (c) 2026 Devnova</Copyright>
@@ -27,25 +27,22 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Remove="Tests\**" />
-    <Compile Remove="Tools\**" />
-    <Compile Remove="Modules\**" />
-    <Content Include="icon.ico" />
-    <Content Include="Assets\Backgrounds\*.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="Assets\Terminal\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <EmbeddedResource Include="Source\Ai\Cli\BundledSkills\canvas-agent-cli\SKILL.md" LogicalName="CanvasDesktop.BundledSkills.canvas-agent-cli.SKILL.md" />
+    <Content Include="..\icon.ico" Link="icon.ico" />
+    <Content Include="..\Assets\Backgrounds\*.png" Link="Assets\Backgrounds\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\Assets\Terminal\*" Link="Assets\Terminal\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="Ai\Cli\BundledSkills\canvas-agent-cli\SKILL.md" LogicalName="CanvasDesktop.BundledSkills.canvas-agent-cli.SKILL.md" />
   </ItemGroup>
 
   <ItemGroup>
-    <None Update="Docs\Icons\icon_128.png">
+    <None Update="..\Docs\Icons\icon_128.png">
       <Pack>True</Pack>
       <PackagePath>\</PackagePath>
     </None>
-    <None Update="LICENSE">
+    <None Update="..\LICENSE">
       <Pack>True</Pack>
       <PackagePath>\</PackagePath>
     </None>
-    <None Update="README.md">
+    <None Update="..\README.md">
       <Pack>True</Pack>
       <PackagePath>\</PackagePath>
     </None>
@@ -54,9 +51,9 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
     <PackageReference Include="WPF-UI" Version="4.3.0" />
-    <ProjectReference Include="Modules\CanvasView\CanvasDesktop.CanvasView.csproj" />
-    <ProjectReference Include="Modules\Ai\CanvasDesktop.Ai.csproj" />
-    <ProjectReference Include="Modules\Dictation\CanvasDesktop.Dictation.csproj" />
+    <ProjectReference Include="..\Modules\CanvasView\CanvasDesktop.CanvasView.csproj" />
+    <ProjectReference Include="..\Modules\Ai\CanvasDesktop.Ai.csproj" />
+    <ProjectReference Include="..\Modules\Dictation\CanvasDesktop.Dictation.csproj" />
     <PackageReference Include="Vortice.D3DCompiler" Version="3.8.3" />
     <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
     <PackageReference Include="Velopack" Version="1.2.161" />
@@ -67,7 +64,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <AdditionalFiles Include="NativeMethods.txt" />
+    <AdditionalFiles Include="..\NativeMethods.txt" />
   </ItemGroup>
 
   <ItemGroup>
@@ -83,9 +80,9 @@
     </Content>
   </ItemGroup>
   <Target Name="BuildNativeInteractionInput" BeforeTargets="PrepareForBuild"
-          Inputs="Native/WindowInteraction/CMakeLists.txt;Native/WindowInteraction/MouseFilter.cpp;Native/WindowInteraction/InputHost.cpp;Native/WindowInteraction/InputProbe.cpp;Tools/Build-InteractionInput.ps1"
+          Inputs="../Native/WindowInteraction/CMakeLists.txt;Native/WindowInteraction/MouseFilter.cpp;Native/WindowInteraction/InputHost.cpp;Native/WindowInteraction/InputProbe.cpp;../Tools/Build-InteractionInput.ps1"
           Outputs="obj/native/$(Configuration)/x64/bin/CanvasInputHost.exe;obj/native/$(Configuration)/x64/bin/CanvasMouseFilter.dll;obj/native/$(Configuration)/x86/bin/CanvasInputHost.exe;obj/native/$(Configuration)/x86/bin/CanvasMouseFilter.dll">
-    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)/Tools/Build-InteractionInput.ps1&quot; -OutputDirectory &quot;$(MSBuildProjectDirectory)/obj/native/$(Configuration)&quot; -Configuration &quot;$(Configuration)&quot;" />
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)/../Tools/Build-InteractionInput.ps1&quot; -OutputDirectory &quot;$(MSBuildProjectDirectory)/obj/native/$(Configuration)&quot; -Configuration &quot;$(Configuration)&quot;" />
   </Target>
 
 </Project>

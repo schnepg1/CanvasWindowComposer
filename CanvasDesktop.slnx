@@ -1,5 +1,5 @@
 <Solution>
-  <Project Path="CanvasDesktop.csproj" />
+  <Project Path="Source/CanvasDesktop.csproj" />
   <Project Path="Modules/CanvasView/CanvasDesktop.CanvasView.csproj" />
   <Project Path="Modules/Ai/CanvasDesktop.Ai.csproj" />
   <Project Path="Modules/Dictation/CanvasDesktop.Dictation.csproj" />

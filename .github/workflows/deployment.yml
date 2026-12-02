@@ -8,7 +8,7 @@ on:
       - 'Install/**'
       - 'Source/Application/**'
       - 'Source/Workspace/WorkspaceStartup.cs'
-      - 'CanvasDesktop.csproj'
+      - 'Source/CanvasDesktop.csproj'
       - '**/packages.lock.json'
       - '.config/**'
       - '.github/workflows/deployment.yml'
