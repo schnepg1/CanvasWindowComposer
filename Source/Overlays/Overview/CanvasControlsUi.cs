@@ -139,7 +139,7 @@ internal sealed class CanvasControlsPopup : Form
             ("Shift + wheel", "Pan horizontally over the canvas."),
             ("Ctrl + wheel", "Pan vertically over the canvas, including over a live app."),
             ("Alt + wheel", "Zoom around the pointer, including over a live app."),
-            ("+ / -", "Zoom around the screen center. Range: 2% to 100%.")
+            ("+ / -", "Zoom around the screen center. Range: 0.2% to 100%.")
         ]);
 
         AddSection("Backgrounds", [

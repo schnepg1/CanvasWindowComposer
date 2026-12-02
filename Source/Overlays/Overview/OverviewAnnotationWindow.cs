@@ -38,6 +38,8 @@ internal sealed class OverviewAnnotationWindow : Window
     }
     private IOverviewAnnotationLayer? _backgroundLayer;
     public void SetBackgroundLayer(IOverviewAnnotationLayer? layer) { _backgroundLayer=layer;_drawing.SetBackgroundLayer(layer); }
+    private IOverviewAnnotationLayer? _ikigaiLayer;
+    public void SetIkigaiLayer(IOverviewAnnotationLayer? layer) { _ikigaiLayer = layer; _drawing.SetIkigaiLayer(layer); }
     private IReadOnlyList<IOverviewAnnotationLayer> _layers = Array.Empty<IOverviewAnnotationLayer>();
     public void SetDrawingLayers(IReadOnlyList<IOverviewAnnotationLayer> layers)
     {
@@ -53,6 +55,7 @@ internal sealed class OverviewAnnotationWindow : Window
         _drawing = new OverviewAnnotationSurface(_useSharedAnimationClock);
         _drawing.SetDrawingLayers(_layers);
         _drawing.SetBackgroundLayer(_backgroundLayer);
+        _drawing.SetIkigaiLayer(_ikigaiLayer);
         Content = _drawing;
     }
 

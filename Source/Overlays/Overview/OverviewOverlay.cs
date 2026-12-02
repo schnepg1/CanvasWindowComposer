@@ -27,6 +27,8 @@ internal sealed class OverviewOverlay : Form
     internal OverviewAnnotationSurface? AnnotationSurface => _annotations?.Surface;
     private IOverviewAnnotationLayer? _backgroundLayer;
     public void SetBackgroundLayer(IOverviewAnnotationLayer? layer) { _backgroundLayer=layer;_annotations?.SetBackgroundLayer(layer); }
+    private IOverviewAnnotationLayer? _ikigaiLayer;
+    public void SetIkigaiLayer(IOverviewAnnotationLayer? layer) { _ikigaiLayer = layer; _annotations?.SetIkigaiLayer(layer); }
     private bool _showTaskbar;
     private readonly OverviewTaskbarRegion _taskbarRegion = new();
     private Rectangle[] _taskbarPreviews = Array.Empty<Rectangle>();
@@ -122,6 +124,7 @@ internal sealed class OverviewOverlay : Form
             _annotations = new OverviewAnnotationWindow(Handle, useSharedAnimationClock: _useSharedAnnotationClock);
             _annotations.SetDrawingLayers(_drawingLayers);
             _annotations.SetBackgroundLayer(_backgroundLayer);
+            _annotations.SetIkigaiLayer(_ikigaiLayer);
             _annotations.SetTaskbarVisible(Screen.WorkingArea, _showTaskbar, _taskbarPreviews);
         }
         _annotations.StageUpdate(frame);

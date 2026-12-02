@@ -129,38 +129,105 @@ internal sealed class ZoneAnnotationLayer : IOverviewAnnotationLayer
 
     public void DrawBeaconTooltip(DrawingContext dc, OverviewAnnotationContext context)
     {
+        if (context.Frame.DraggedBeacon is { } dragged)
+        {
+            foreach (var zone in context.Frame.Zones)
+            {
+                if (zone.Id != dragged.ZoneId) continue;
+                if (ZoneLabelLayout.GetPresentation(dragged.Bounds, context.View) is { IsMicroBeacon: true } beacon)
+                    DrawBeaconTooltip(dc, context, zone, dragged.Bounds, beacon.BeaconDipRect);
+                return;
+            }
+        }
         if (context.Frame.HoveredBeaconZoneId is not { } hoveredId) return;
         foreach (var zone in context.Frame.Zones)
         {
             if (zone.Id != hoveredId) continue;
             if (ZoneLabelLayout.GetPresentation(zone.Bounds, context.View) is { IsMicroBeacon: true } beacon)
-                DrawBeaconTooltip(dc, context, zone, beacon.BeaconDipRect);
+                DrawBeaconTooltip(dc, context, zone, zone.Bounds, beacon.BeaconDipRect);
             return;
         }
     }
 
-    private static void DrawBeaconTooltip(DrawingContext dc, OverviewAnnotationContext context, ZoneView zone, ZoneLabelRect beacon)
+    private static void DrawBeaconTooltip(DrawingContext dc, OverviewAnnotationContext context, ZoneView zone, WorldRect evalBounds, ZoneLabelRect beacon)
     {
-        const double inset = 4, gap = 6, padding = 10, height = 26;
-        double maxWidth = Math.Min(320, context.Size.Width - 2 * inset);
+        const double inset = 4, gap = 6, padding = 10;
+        var ikigai = context.Frame.ShowIkigai && context.Frame.Zoom < IkigaiLayout.ActivationZoom
+            ? IkigaiLayout.EvaluateZone(evalBounds)
+            : null;
+        double maxWidth = Math.Min(ikigai != null ? 360 : 320, context.Size.Width - 2 * inset);
         var count = context.Text($"\u00b7 {zone.MemberCount}", 13, Brushes.White);
         double nameWidth = maxWidth - count.Width - gap - 2 * padding;
-        if (nameWidth < 1 || context.Size.Height < height + 2 * inset) return;
+        if (nameWidth < 1) return;
 
         var name = context.Text(DisplayName(zone), 13, Brushes.White);
         name.MaxTextWidth = nameWidth;
         name.MaxLineCount = 1;
         name.Trimming = TextTrimming.CharacterEllipsis;
-        double width = Math.Min(name.Width, nameWidth) + gap + count.Width + 2 * padding;
-        double x = Math.Clamp(Math.Round(beacon.X + (beacon.Width - width) / 2), inset, context.Size.Width - width - inset);
-        double y = beacon.Y - gap - height;
-        if (y < inset) y = beacon.Y + beacon.Height + gap;
-        y = Math.Clamp(Math.Round(y), inset, context.Size.Height - height - inset);
+        double headerWidth = Math.Min(name.Width, nameWidth) + gap + count.Width + 2 * padding;
 
-        dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(23, 29, 41)), new Pen(Brushes.SlateGray, 1),
-            new Rect(x, y, width, height), height / 2, height / 2);
-        dc.DrawText(name, new Point(x + padding, y + (height - name.Height) / 2));
-        dc.DrawText(count, new Point(x + width - padding - count.Width, y + (height - count.Height) / 2));
+        if (ikigai == null)
+        {
+            const double height = 26;
+            if (context.Size.Height < height + 2 * inset) return;
+            double x = Math.Clamp(Math.Round(beacon.X + (beacon.Width - headerWidth) / 2), inset, context.Size.Width - headerWidth - inset);
+            double y = beacon.Y - gap - height;
+            if (y < inset) y = beacon.Y + beacon.Height + gap;
+            y = Math.Clamp(Math.Round(y), inset, context.Size.Height - height - inset);
+
+            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(23, 29, 41)), new Pen(Brushes.SlateGray, 1),
+                new Rect(x, y, headerWidth, height), height / 2, height / 2);
+            dc.DrawText(name, new Point(x + padding, y + (height - name.Height) / 2));
+            dc.DrawText(count, new Point(x + headerWidth - padding - count.Width, y + (height - count.Height) / 2));
+            return;
+        }
+
+        const double dotRadius = 3.5, dotGap = 6, padY = 6, lineGap = 3, descGap = 2;
+        double contentMaxWidth = maxWidth - 2 * padding;
+        var accentBrush = new SolidColorBrush(ikigai.Accent);
+        var titleText = context.Text(ikigai.Title, 11.5, accentBrush);
+        titleText.MaxTextWidth = Math.Max(1, contentMaxWidth - dotRadius * 2 - dotGap);
+        titleText.MaxLineCount = 1;
+        titleText.Trimming = TextTrimming.CharacterEllipsis;
+        double titleRowWidth = dotRadius * 2 + dotGap + titleText.Width + 2 * padding;
+
+        FormattedText? descText = null;
+        double descRowWidth = 0;
+        if (!string.IsNullOrEmpty(ikigai.Description))
+        {
+            descText = context.Text(ikigai.Description, 10.5, new SolidColorBrush(Color.FromRgb(203, 213, 225)));
+            descText.MaxTextWidth = Math.Max(1, contentMaxWidth);
+            descText.MaxLineCount = 2;
+            descText.Trimming = TextTrimming.CharacterEllipsis;
+            descRowWidth = descText.Width + 2 * padding;
+        }
+
+        double pillWidth = Math.Min(maxWidth, Math.Max(headerWidth, Math.Max(titleRowWidth, descRowWidth)));
+        double pillHeight = padY + name.Height + lineGap + titleText.Height
+            + (descText != null ? descGap + descText.Height : 0) + padY;
+        if (context.Size.Height < pillHeight + 2 * inset) return;
+
+        double px = Math.Clamp(Math.Round(beacon.X + (beacon.Width - pillWidth) / 2), inset, context.Size.Width - pillWidth - inset);
+        double py = beacon.Y - gap - pillHeight;
+        if (py < inset) py = beacon.Y + beacon.Height + gap;
+        py = Math.Clamp(Math.Round(py), inset, context.Size.Height - pillHeight - inset);
+
+        var borderPen = new Pen(new SolidColorBrush(Color.FromArgb(180, ikigai.Accent.R, ikigai.Accent.G, ikigai.Accent.B)), 1);
+        dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(23, 29, 41)), borderPen,
+            new Rect(px, py, pillWidth, pillHeight), 10, 10);
+
+        double curY = py + padY;
+        dc.DrawText(name, new Point(px + padding, curY));
+        dc.DrawText(count, new Point(px + pillWidth - padding - count.Width, curY));
+        curY += name.Height + lineGap;
+
+        dc.DrawEllipse(accentBrush, null, new Point(px + padding + dotRadius, curY + titleText.Height * 0.5), dotRadius, dotRadius);
+        dc.DrawText(titleText, new Point(px + padding + dotRadius * 2 + dotGap, curY));
+        if (descText != null)
+        {
+            curY += titleText.Height + descGap;
+            dc.DrawText(descText, new Point(px + padding, curY));
+        }
     }
 
     private static string DisplayName(ZoneView zone)

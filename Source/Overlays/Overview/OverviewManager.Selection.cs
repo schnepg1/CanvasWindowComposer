@@ -125,9 +125,13 @@ internal sealed partial class OverviewManager
     private CanvasItemId? HitSelectionItem(CanvasPointer p)
     {
         if (_zones != null)
+        {
             foreach (var z in _zones.Items.Reverse())
                 if (ZoneLabelLayout.Get(z.Bounds,p.View) is {} label && label.Contains(p.Position.X,p.Position.Y))
                     return new(CanvasItemKind.Project,z.Id);
+            if (ZoneLabelLayout.HitMicroBeacon(_zones.Items, p.View, p.Position) is { } beacon)
+                return new(CanvasItemKind.Project, beacon.Id);
+        }
         if (_annotationTool?.Hit(p) is {} annotation) return new(CanvasItemKind.Annotation,annotation.Id);
         if (HitMissionCard(p) is {} card) return new(CanvasItemKind.Annotation, card.Id);
         var pass = _passes.ElementAtOrDefault(p.SurfaceId);

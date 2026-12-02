@@ -16,13 +16,16 @@ internal sealed partial class OverviewManager
     private ConnectionCanvasTool? _connectionTool;
     private ICanvasTool? _annotationRouter;
     private CanvasAnnotationLayer? _annotationLayer;
+    private IkigaiOverviewLayer? _ikigaiLayer;
     private DissolutionEffectLayer? _dissolutionLayer;
     private ITeamTelemetryProvider? _telemetryProvider;
     private TeamPodService? _teamPods;
     internal ITeamTelemetryProvider? TelemetryProvider => _telemetryProvider;
     private bool _isAiTeamsActive;
     internal bool IsAiTeamsActive => _isAiTeamsActive;
-    private Func<Guid> _annotationDesktop=()=>Guid.Empty;
+    private Guid _mainDesktopId;
+    private Func<Guid> _annotationDesktop=()=>Guid.Empty;
+    private bool IsMainDesktop => _mainDesktopId == Guid.Empty || _annotationDesktop() == _mainDesktopId;
     private IVirtualDesktops? _annotationDesktops;
     private DesktopStateCache? _annotationDesktopState;
     private UnifiedDockWindow? _unifiedDock;
@@ -49,6 +52,7 @@ internal sealed partial class OverviewManager
     {
         if(_annotationDocument!=null) throw new InvalidOperationException("Annotations are already attached.");
         _annotationDesktop=()=>stateCache?.CurrentDesktopId ?? desktops.CurrentDesktopId;
+        if (_mainDesktopId == Guid.Empty) _mainDesktopId = _annotationDesktop();
         _annotationDesktopState=stateCache;
         _annotationDesktops=stateCache == null ? desktops : null;
         _annotationStore=new(path??Path.Combine(AppConfig.ConfigDir,"annotations.json"));
@@ -100,7 +104,12 @@ internal sealed partial class OverviewManager
             GetAgentTerminal, role => HerdrSessions.FindAgent(role), SampleAgentPlugs, HasAnimatedAgentPlugs,
             card => ResolveCardSkills(card.Layout));
         _drawingLayers=[_annotationLayer, _missionCards, _dissolutionLayer!, _composerLayer, _selectionLayer!, _interactionLayer!];
-        foreach(var pass in _passes) pass.SetDrawingLayers(_drawingLayers);
+        _ikigaiLayer ??= new IkigaiOverviewLayer(() => CurrentMode == OverviewMode.Zooming && !IsStartupIntroActive && IsMainDesktop);
+        foreach(var pass in _passes)
+        {
+            pass.SetDrawingLayers(_drawingLayers);
+            pass.SetIkigaiLayer(_ikigaiLayer);
+        }
         _tools.SetTool(_annotationRouter);
         _annotationDocument.Changed+=OnAnnotationsChanged;
         _annotationTool.EditTextRequested+=QueueAnnotationTextEdit;
