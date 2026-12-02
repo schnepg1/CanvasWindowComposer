@@ -441,13 +441,21 @@ internal sealed class TrayApp : ApplicationContext
         if (_lifecycle.IsStopping) return;
         UpdateTrayText();
         bool failing = _workspace.AutosaveFailing;
-        if (failing && !_autosaveWarningShown && _trayIcon != null)
+        if (failing && !_autosaveWarningShown)
         {
-            // One balloon per failure episode, not one per failed attempt.
+            // One popup per failure episode, not one per failed attempt.
             _autosaveWarningShown = true;
-            _trayIcon.ShowBalloonTip(10000, "Canvas autosave is failing",
-                (_workspace.Status ?? "The workspace could not be saved.")
-                + Environment.NewLine + "Log: " + LogPath, ToolTipIcon.Warning);
+            string message = (_workspace.Status ?? "The workspace could not be saved.")
+                + Environment.NewLine + Environment.NewLine + "Log: " + LogPath;
+            void ShowPopup()
+            {
+                if (_lifecycle.IsStopping) return;
+                MessageBox.Show(message, "Canvas autosave is failing", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            if (_dispatcher.IsHandleCreated && !_dispatcher.IsDisposed)
+                _dispatcher.BeginInvoke((Action)ShowPopup);
+            else
+                ShowPopup();
         }
         else if (!failing) _autosaveWarningShown = false;
     }
