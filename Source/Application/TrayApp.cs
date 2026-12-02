@@ -33,6 +33,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly ApplicationLifecycle _lifecycle = new(failure => Log($"Shutdown step '{failure.Step}' failed: {failure.Error}"));
     private readonly Control _dispatcher;
     private bool _enabled = true;
+    private bool _autosaveWarningShown;
     private bool _exitRequested;
     private AppUpdateController? _updates;
     private UpdateWindow? _updateWindow;
@@ -75,6 +76,7 @@ internal sealed class TrayApp : ApplicationContext
                 ShutdownPhase.StopServices, "Desktop cache subscriptions");
             _overview.DesktopHandoffRecovered += _desktops.ApplyPendingSwitch;
             _workspace = WorkspaceComposition.Create(_canvas, _wm, winApi, _vds, _desktops, screens: _screens, clock: _clock);
+            _workspace.SaveStateChanged += OnWorkspaceSaveStateChanged;
             _lifecycle.Register(ShutdownPhase.SaveWorkspace, "Save workspace and remove placeholders",
                 () => _workspace.Stop(save: _lifecycle.StartupCompleted));
             _workspace.LaunchFailed += message => MessageBox.Show(message, "Saved workspace",
@@ -231,7 +233,7 @@ internal sealed class TrayApp : ApplicationContext
             });
             _trayIcon = new NotifyIcon();
             _trayIcon.Icon = icon;
-            _trayIcon.Text = "Canvas Desktop - Middle-click drag to pan";
+            UpdateTrayText();
             _trayIcon.ContextMenuStrip = menu;
             _trayIcon.Visible = true;
 
@@ -313,9 +315,7 @@ internal sealed class TrayApp : ApplicationContext
         if (sender is ToolStripMenuItem item)
             item.Checked = _enabled;
 
-        _trayIcon.Text = _enabled
-            ? "Canvas Desktop - Middle-click drag to pan"
-            : "Canvas Desktop - Disabled";
+        UpdateTrayText();
     }
 
     private void OnRefresh(object? sender, EventArgs e)
@@ -428,6 +428,37 @@ internal sealed class TrayApp : ApplicationContext
         if (_lifecycle.IsStopping || !_dispatcher.IsHandleCreated || _dispatcher.IsDisposed) return;
         try { _dispatcher.Invoke(() => OnExit(this, EventArgs.Empty)); }
         catch (InvalidOperationException) when (_lifecycle.IsStopping || _dispatcher.IsDisposed) { }
+    }
+
+    private void OnWorkspaceSaveStateChanged()
+    {
+        if (_lifecycle.IsStopping) return;
+        UpdateTrayText();
+        bool failing = _workspace.AutosaveFailing;
+        if (failing && !_autosaveWarningShown)
+        {
+            // One popup per failure episode, not one per failed attempt.
+            _autosaveWarningShown = true;
+            string message = (_workspace.Status ?? "The workspace could not be saved.")
+                + Environment.NewLine + Environment.NewLine + "Log: " + LogPath;
+            void ShowPopup()
+            {
+                if (_lifecycle.IsStopping) return;
+                MessageBox.Show(message, "Canvas autosave is failing", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            if (_dispatcher.IsHandleCreated && !_dispatcher.IsDisposed)
+                _dispatcher.BeginInvoke((Action)ShowPopup);
+            else
+                ShowPopup();
+        }
+        else if (!failing) _autosaveWarningShown = false;
+    }
+
+    private void UpdateTrayText()
+    {
+        string text = _enabled ? "Canvas Desktop - Middle-click drag to pan" : "Canvas Desktop - Disabled";
+        if (_workspace.AutosaveFailing) text += " (autosave failing)";
+        _trayIcon.Text = text;
     }
 
     private static Icon CreateIcon()

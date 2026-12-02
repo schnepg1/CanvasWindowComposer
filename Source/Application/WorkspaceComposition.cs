@@ -12,7 +12,7 @@ internal static class WorkspaceComposition
         => new(canvas, wm, api, desktops, cache,
             new WorkspaceStore(path ?? Path.Combine(AppConfig.ConfigDir, "workspace.json")),
             new WinFormsPlaceholderFactory(), new WorkspaceWindowActions(screens ?? WinFormsScreens.Instance),
-            new WorkspaceLauncher(), new WorkspaceIdentity(), clock ?? SystemClock.Instance);
+            new WorkspaceLauncher(), new WorkspaceIdentity(), clock ?? SystemClock.Instance, message => TrayApp.TryLog(message));
 }
 
 internal sealed class WinFormsPlaceholderFactory : IWorkspacePlaceholderFactory

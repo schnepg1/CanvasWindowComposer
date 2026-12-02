@@ -25,6 +25,9 @@ internal sealed partial class WorkspaceService : IWorkspaceCommands, IDisposable
     private Dictionary<IntPtr, string> _folders = new();
     private Guid _desktop;
     private long _nextCapture;
+    private long _deferredSince;
+    private string _deferredReason = "";
+    private readonly Action<string>? _log;
     private bool _periodicMaintenanceDeferred;
     private bool _switching, _disposed, _started;
     private bool _capturingStartup;
@@ -36,21 +39,25 @@ internal sealed partial class WorkspaceService : IWorkspaceCommands, IDisposable
     public WorkspaceItemView? GetItemView(Guid id) => Find(id) is { } item ? View(item) : null;
     public string? Status => _persistence.LastError ?? _status ?? _persistence.LoadWarning
         ?? (_ambiguous.Count > 0 ? "Some saved places need linking. Use 'Link window…' to choose the correct open window." : null);
+    public bool AutosaveFailing => !_persistence.CanSave || _persistence.Failing;
     public event Action? Changed;
+    public event Action? SaveStateChanged;
     public event Action<string>? LaunchFailed;
 
     public WorkspaceService(Canvas canvas, WindowManager wm, IWindowApi api,
         IVirtualDesktops desktops, DesktopStateCache cache, IWorkspaceStore store,
         IWorkspacePlaceholderFactory placeholders, IWorkspaceWindowActions windowActions,
-        IWorkspaceLauncher launcher, IWorkspaceIdentity identity, IClock clock)
+        IWorkspaceLauncher launcher, IWorkspaceIdentity identity, IClock clock, Action<string>? log = null)
     {
         _canvas = canvas; _wm = wm; _api = api; _desktops = desktops; _cache = cache;
         _desktop = desktops.CurrentDesktopId;
         _launcher = launcher; _identity = identity; _clock = clock;
         _placeholderFactory = placeholders; _windowActions = windowActions;
-        _persistence = new WorkspacePersistence(store);
+        _log = log;
+        _persistence = new WorkspacePersistence(store, log);
+        _persistence.SaveStateChanged += () => SaveStateChanged?.Invoke();
         _windowInspector = new(api, identity, Document);
-        Zones = new ZoneService(Document, () => _desktop, Save);
+        Zones = new ZoneService(Document, () => _desktop, () => Save("zones"));
         _wm.IsAutomaticMinimizationExcluded = IsAutomaticMinimizationExcluded;
         _wm.WindowRemoving += OnRemoving;
         _wm.WindowStateChanged += OnWindowStateChanged;
@@ -74,7 +81,7 @@ internal sealed partial class WorkspaceService : IWorkspaceCommands, IDisposable
         try { Capture(); } finally { _capturingStartup = false; }
         EnsureCards();
         OpenStartupItems();
-        Save();
+        Save("startup");
     }
 
     public void Tick(bool cameraMoving = false)
@@ -84,10 +91,17 @@ internal sealed partial class WorkspaceService : IWorkspaceCommands, IDisposable
         if (cameraMoving || !_wm.TryBeginPeriodicWorkspacePlacementWork())
         {
             if (!_periodicMaintenanceDeferred)
+            {
                 PerformanceDiagnostics.Shared.Record(NativeOperationResult.Success("WorkspaceMaintenanceDeferred"));
+                _deferredSince = now;
+                _deferredReason = cameraMoving ? "cameraMoving" : "placementLaneBusy";
+            }
             _periodicMaintenanceDeferred = true;
             return;
         }
+        // Phase 0 diagnostic: one line per deferral episode, with the gap it caused.
+        if (_periodicMaintenanceDeferred)
+            _log?.Invoke($"workspace maintenance resumed after {now - _deferredSince}ms deferred reason={_deferredReason}");
         _periodicMaintenanceDeferred = false;
         long started = Stopwatch.GetTimestamp();
         bool completed = false;
@@ -127,7 +141,7 @@ internal sealed partial class WorkspaceService : IWorkspaceCommands, IDisposable
             if (item.DesktopId == _desktop && !IsLaunchingApp(item.ExecutablePath))
             { _queued.Remove(id); Open(item); }
         }
-        Save();
+        Save("periodic");
         Changed?.Invoke();
     }
 
@@ -176,7 +190,7 @@ internal sealed partial class WorkspaceService : IWorkspaceCommands, IDisposable
             }
         }
         Document.Cameras[_desktop] = new WorkspaceCamera { X = _canvas.CamX, Y = _canvas.CamY, Zoom = _canvas.Zoom };
-        Save();
+        Save("switch");
         _switching = true;
         // Remove our own HWNDs from the in-memory cache before it snapshots.
         // Real windows on other desktops keep their bindings.
@@ -221,13 +235,13 @@ internal sealed partial class WorkspaceService : IWorkspaceCommands, IDisposable
             _nextCapture = 0;
             return false;
         }
-        Capture(); EnsureCards(); return Save();
+        Capture(); EnsureCards(); return Save("manual");
     }
 
-    private bool Save()
+    private bool Save(string reason = "change")
     {
         SynchronizeCopyTargets();
-        return _persistence.Save();
+        return _persistence.Save(reason);
     }
 
     public void Dispose() => Stop(save: true);
@@ -242,7 +256,7 @@ internal sealed partial class WorkspaceService : IWorkspaceCommands, IDisposable
             try
             {
                 Capture();
-                if (!Save()) throw new IOException(Status ?? "Workspace could not be saved.");
+                if (!Save("shutdown")) throw new IOException(Status ?? "Workspace could not be saved.");
             }
             catch (Exception ex) { failures.Add(ex); }
         }
