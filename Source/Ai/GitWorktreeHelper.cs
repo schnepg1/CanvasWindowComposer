@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Agent;
 
 public record GitWorktreeInfo(
     bool IsGitRepo,

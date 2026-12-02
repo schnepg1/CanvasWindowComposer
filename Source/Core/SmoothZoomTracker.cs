@@ -1,6 +1,6 @@
 using System;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Core;
 
 /// <summary>
 /// UI-owned, elapsed-time smooth zoom interpolation, independent of presentation rate.

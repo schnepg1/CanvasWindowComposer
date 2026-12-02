@@ -16,7 +16,7 @@ using ComboBox = System.Windows.Controls.ComboBox;
 using TextBlock = System.Windows.Controls.TextBlock;
 using TextBox = Wpf.Ui.Controls.TextBox;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>
 /// State snapshot for agent terminal observation and action controls in Mission Control.

@@ -1,7 +1,7 @@
 using System;
 using System.Linq;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 /// <summary>Owns persisted mission frames and their task-scoped role layout.</summary>
 internal sealed class TeamPodService(WorkspaceService workspace, AnnotationDocument annotations)

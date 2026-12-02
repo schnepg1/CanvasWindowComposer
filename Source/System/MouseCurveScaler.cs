@@ -1,7 +1,7 @@
 using System;
 using Microsoft.Win32;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Platform;
 
 /// <summary>
 /// Applies the Windows mouse acceleration curve and speed setting to raw

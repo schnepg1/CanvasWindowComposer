@@ -3,7 +3,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>Screen-space title treatment; never shrinks or rotates with the workspace camera.</summary>
 internal static class StartupIntroTitle

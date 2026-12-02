@@ -3,9 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using static CanvasDesktop.ZoneTheme;
+using static CanvasDesktop.Workspace.ZoneTheme;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 /// <summary>Explicit membership editing by stable IDs; filtering never changes hidden selections.</summary>
 internal sealed class ZoneMembersWindow : Window

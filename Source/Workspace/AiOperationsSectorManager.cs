@@ -5,7 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using CanvasDesktop.CanvasView;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 internal sealed class AiOperationsSectorManager
 {

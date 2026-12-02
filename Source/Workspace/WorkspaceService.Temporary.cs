@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 internal sealed record TemporaryAreaView(WorldRect Bounds, int Count, Guid Id, string Name, string Color);
 

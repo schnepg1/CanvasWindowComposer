@@ -7,7 +7,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using FormsTimer = System.Windows.Forms.Timer;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>Screen-edge host. Only the visible drawer has an HWND hit area; the canvas stays clickable beside it.</summary>
 internal sealed class TemporaryDrawerWindow : CanvasPanelWindow, IDisposable

@@ -4,7 +4,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Agent;
 
 internal sealed record CliCommandRequest(string Command, JsonElement Args);
 

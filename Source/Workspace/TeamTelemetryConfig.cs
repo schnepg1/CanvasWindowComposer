@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using System.Text.RegularExpressions;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 public sealed record TeamTelemetryConfig(
     string? MutexName = null,

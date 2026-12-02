@@ -22,7 +22,7 @@ using TextBlock = System.Windows.Controls.TextBlock;
 using TextBox = System.Windows.Controls.TextBox;
 using UiCanvas = System.Windows.Controls.Canvas;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>The backpack's screen-space controls modernized with WPF-UI. Window ownership and canvas placement stay outside this view.</summary>
 internal sealed class BackpackPanel : UserControl

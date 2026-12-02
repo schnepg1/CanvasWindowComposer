@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 internal readonly record struct ZoneLabelRect(double X, double Y, double Width, double Height)
 {

@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Core;
 
 /// <summary>Commit validated session-window geometry, including the restore position of non-normal windows.</summary>
 internal static class CanvasWindowPlacement

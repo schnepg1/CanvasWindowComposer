@@ -8,7 +8,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Agent;
 
 internal sealed partial class HerdrSessions(
     Func<HerdrLineRpc>? openRpc = null,

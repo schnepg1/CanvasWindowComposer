@@ -5,7 +5,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Text.Json;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Platform;
 
 /// <summary>Immutable compressed samples, bounded by age, bytes and count across app restarts.</summary>
 internal sealed class WindowDiagnosticHistoryStore

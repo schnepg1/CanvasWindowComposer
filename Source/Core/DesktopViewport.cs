@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Core;
 
 /// <summary>Screen-space recovery policy, independent of the canvas camera and Win32.</summary>
 internal static class DesktopViewport

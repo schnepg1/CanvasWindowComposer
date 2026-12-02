@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Platform;
 
 /// <summary>
 /// Unified injectable source for everything the orchestrator listens to:

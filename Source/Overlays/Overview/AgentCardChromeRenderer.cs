@@ -3,9 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Media;
-using static CanvasDesktop.AgentCardDrawing;
+using static CanvasDesktop.Overlays.AgentCardDrawing;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 internal sealed class AgentCardChromeRenderer(
     Func<MissionAgentCard, AgentStatusReport?> status,

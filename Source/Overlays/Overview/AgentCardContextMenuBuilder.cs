@@ -5,7 +5,7 @@ using System.Linq;
 using System.Windows.Forms;
 using CanvasDesktop.CanvasView;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>
 /// Builds the in-place context menu for living agent cards on the canvas.

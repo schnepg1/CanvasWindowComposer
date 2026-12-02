@@ -4,7 +4,7 @@ using System.Linq;
 using System.Text.Json;
 using CanvasDesktop.CanvasView;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Agent;
 
 internal sealed record AgentPromptNote(Guid Id, string Text);
 

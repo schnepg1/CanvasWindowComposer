@@ -4,7 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 internal static partial class WorkspaceInteractionDialogs
 {

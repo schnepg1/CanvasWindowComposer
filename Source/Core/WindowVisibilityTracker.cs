@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Core;
 
 internal enum RuntimeWindowVisibility { Visible, NearViewport, OffScreen, AutomaticallyMinimized, UserMinimized }
 

@@ -4,7 +4,7 @@ using System.IO;
 using System.Linq;
 using CanvasDesktop.CanvasView;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Agent;
 
 /// <summary>How a live Herdr terminal relates to an agent card on the canvas.</summary>
 internal enum AgentSessionLinkState

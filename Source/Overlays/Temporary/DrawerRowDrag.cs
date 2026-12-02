@@ -2,7 +2,7 @@ using System;
 using System.Windows;
 using System.Windows.Input;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 internal readonly record struct DrawerDragPosition(Guid Id, Point Screen, bool Outside);
 

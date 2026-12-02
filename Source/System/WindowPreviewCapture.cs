@@ -3,7 +3,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Platform;
 
 internal interface IWindowPreviewCapture
 {

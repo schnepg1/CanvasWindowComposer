@@ -3,9 +3,9 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
 using CanvasDesktop.CanvasView;
-using static CanvasDesktop.AgentPlugRenderer;
+using static CanvasDesktop.Overlays.AgentPlugRenderer;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 internal enum AgentContextHeader { Pinboard, Search }
 internal readonly record struct AgentContextCircle(CanvasPoint Center, double Radius, bool Highlighted = false);

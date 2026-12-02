@@ -1,9 +1,9 @@
 using System;
 using System.Windows;
 using System.Windows.Media;
-using static CanvasDesktop.AgentCardDrawing;
+using static CanvasDesktop.Overlays.AgentCardDrawing;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 internal sealed class AgentSatellitePillRenderer(Func<MissionAgentCard, AgentStatusReport?> status)
 {

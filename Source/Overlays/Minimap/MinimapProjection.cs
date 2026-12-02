@@ -1,7 +1,7 @@
 ﻿using System;
 using System.Drawing;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>The shared world-to-minimap transform used for drawing and input.</summary>
 internal readonly record struct MinimapProjection(double MinX, double MinY, double Scale, double OffsetX, double OffsetY)

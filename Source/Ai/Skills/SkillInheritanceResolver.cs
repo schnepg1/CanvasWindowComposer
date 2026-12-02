@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using CanvasDesktop.CanvasView;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Agent;
 
 [Flags]
 internal enum SkillProvenance

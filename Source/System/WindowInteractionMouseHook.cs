@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Platform;
 
 internal readonly record struct InteractionMouseEvent(Point Screen, MouseButtons Button, bool Down, bool Up,
     bool Wheel = false, int Delta = 0, bool Horizontal = false, int Clicks = 1, Keys Modifiers = Keys.None);

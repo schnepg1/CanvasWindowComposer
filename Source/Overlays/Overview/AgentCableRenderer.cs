@@ -3,9 +3,9 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Media;
 using CanvasDesktop.CanvasView;
-using static CanvasDesktop.AgentPlugRenderer;
+using static CanvasDesktop.Overlays.AgentPlugRenderer;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 internal readonly record struct AgentCableKey(Guid CardId, AgentPlugKind Kind);
 

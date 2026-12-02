@@ -1,7 +1,7 @@
 using System;
 using System.Windows.Forms;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 /// <summary>One menu for native previews, detailed cards and distant title rectangles.</summary>
 internal sealed class WorkspaceContextMenu : ContextMenuStrip

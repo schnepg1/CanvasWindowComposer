@@ -4,7 +4,7 @@ using System.Windows;
 using System.Windows.Media;
 using CanvasDesktop.CanvasView;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>Paints the particle "dissolution" of removed canvas items above the cards.</summary>
 internal sealed class DissolutionEffectLayer(Func<bool> reduceMotion) : IOverviewAnnotationLayer

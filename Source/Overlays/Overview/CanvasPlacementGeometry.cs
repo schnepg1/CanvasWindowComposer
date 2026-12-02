@@ -1,7 +1,7 @@
 using System.Linq;
 using System.Windows;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 internal static class CanvasPlacementGeometry
 {

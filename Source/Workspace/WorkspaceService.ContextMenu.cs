@@ -1,6 +1,6 @@
 using System;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 internal sealed partial class WorkspaceService
 {

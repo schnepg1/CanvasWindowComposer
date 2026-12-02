@@ -6,7 +6,7 @@ using System.Security.Principal;
 using System.Xml.Linq;
 using Microsoft.Win32;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 internal static class WorkspaceStartup
 {

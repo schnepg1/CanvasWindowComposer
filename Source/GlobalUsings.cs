@@ -1,6 +1,13 @@
 global using Windows.Win32;
 global using CanvasDesktop.CanvasView;
 global using CanvasDesktop.Ai;
+global using CanvasDesktop.Core;
+global using CanvasDesktop.Workspace;
+global using CanvasDesktop.Overlays;
+global using CanvasDesktop.Backgrounds;
+global using CanvasDesktop.Platform;
+global using CanvasDesktop.Hosting;
+global using CanvasDesktop.Agent;
 global using Windows.Win32.Foundation;
 global using Windows.Win32.UI.WindowsAndMessaging;
 global using Windows.Win32.UI.Accessibility;

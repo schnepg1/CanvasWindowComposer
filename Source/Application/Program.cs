@@ -4,7 +4,7 @@ using System.Reflection;
 using System.Threading;
 using System.Windows.Forms;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Hosting;
 
 internal static class Program
 {

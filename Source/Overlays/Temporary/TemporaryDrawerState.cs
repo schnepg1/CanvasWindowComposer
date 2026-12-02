@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>UI-independent arrival ordering and peek lifetime. Times are monotonic milliseconds.</summary>
 internal sealed class TemporaryDrawerState

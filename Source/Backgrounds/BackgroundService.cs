@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Backgrounds;
 
 /// <summary>Desktop-scoped commands and bounded session history; no image or native window ownership.</summary>
 internal sealed class BackgroundService

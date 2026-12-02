@@ -12,7 +12,7 @@ using System.Windows.Forms;
 
 
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 
 

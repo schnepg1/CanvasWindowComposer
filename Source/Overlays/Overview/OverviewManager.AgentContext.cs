@@ -8,7 +8,7 @@ using System.Windows.Forms;
 using CanvasDesktop.CanvasView;
 using Point = System.Windows.Point;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 internal sealed partial class OverviewManager
 {

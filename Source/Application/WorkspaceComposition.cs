@@ -1,7 +1,7 @@
 using System;
 using System.IO;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Hosting;
 
 /// <summary>The production wiring; tests can replace every OS/UI boundary.</summary>
 internal static class WorkspaceComposition

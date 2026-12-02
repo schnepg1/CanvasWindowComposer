@@ -2,7 +2,7 @@ using System;
 using System.Windows;
 using FormsTimer = System.Windows.Forms.Timer;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 internal interface ICanvasPlacementFeedbackView : IDisposable
 {

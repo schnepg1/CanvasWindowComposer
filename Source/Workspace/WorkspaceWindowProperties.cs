@@ -1,7 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 /// <summary>Reads the window's shell identity; Chrome processes can contain several profiles.</summary>
 internal static class WorkspaceWindowProperties

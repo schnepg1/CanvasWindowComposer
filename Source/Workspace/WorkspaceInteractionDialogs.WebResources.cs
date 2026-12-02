@@ -6,7 +6,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 internal static partial class WorkspaceInteractionDialogs
 {

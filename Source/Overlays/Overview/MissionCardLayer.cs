@@ -5,7 +5,7 @@ using System.Windows;
 using System.Windows.Media;
 using CanvasDesktop.CanvasView;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 internal sealed record MissionAgentCard(CanvasAnnotation Layout)
 {

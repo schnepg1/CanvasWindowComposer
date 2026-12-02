@@ -5,7 +5,7 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>Two small passive overlays, so neither mouse capture nor foreground focus changes during a drag.</summary>
 internal sealed class CanvasPlacementFeedbackView(IScreens screens, bool clickToPlace = false) : ICanvasPlacementFeedbackView

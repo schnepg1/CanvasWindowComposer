@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>Visible-only image work, drained between input frames in focal order.</summary>
 internal sealed class OverviewCardImageQueue

@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Platform;
 
 /// <summary>Immutable geometry between topology/work-area notifications; safe across threads.</summary>
 internal sealed class CachedScreens(IScreens source) : IScreens

@@ -9,7 +9,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Agent;
 
 /// <summary>Connection UI; canvas editing and provider transport stay outside this control.</summary>
 internal sealed class AiConnectionPanel : UserControl, IDisposable

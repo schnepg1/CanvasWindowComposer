@@ -5,7 +5,7 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Backgrounds;
 
 /// <summary>A passive child of the shell's wallpaper layer. Never changes the user's Windows wallpaper.</summary>
 internal sealed class DesktopBackgroundWindow : Window

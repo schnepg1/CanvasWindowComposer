@@ -6,7 +6,7 @@ using System.Linq;
 
 
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 
 

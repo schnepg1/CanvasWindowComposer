@@ -1,4 +1,4 @@
-namespace CanvasDesktop;
+namespace CanvasDesktop.Hosting;
 
 internal static class OverviewZoomDefaults
 {

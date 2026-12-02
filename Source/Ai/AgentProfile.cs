@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Agent;
 
 /// <summary>
 /// Declarative specification for an AI agent platform supported by Canvas and Herdr.

@@ -4,7 +4,7 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Platform;
 
 /// <summary>A bounded recording started explicitly from the tray, before restarting anything.</summary>
 internal sealed class WindowDiagnosticsRecorder : IDisposable

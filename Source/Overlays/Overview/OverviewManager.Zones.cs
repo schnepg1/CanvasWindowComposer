@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Forms;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 // Project-area input and annotations; native overview lifecycle stays in the coordinator.
 internal sealed partial class OverviewManager

@@ -4,7 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Backgrounds;
 
 /// <summary>Atomic sidecar persistence. A failed load never authorizes overwriting the original.</summary>
 internal sealed class BackgroundPersistence

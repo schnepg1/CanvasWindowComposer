@@ -4,7 +4,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>Tutorial artwork never enters the personal annotation document or its undo history.</summary>
 internal sealed class TutorialPersistence

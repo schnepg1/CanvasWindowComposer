@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Windows.Forms;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>Consumes skip keys through key-up, including repeats and delayed raw mouse signals.</summary>
 internal sealed class StartupIntroInputFilter : IMessageFilter

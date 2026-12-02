@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Media;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>Passive world-space notes. Uses the same artwork as user text/arrows at readable DPI scale.</summary>
 internal sealed class TutorialAnnotationLayer(Func<TutorialPersistence.DesktopNotes?> notes, Func<bool> visible) : IOverviewAnnotationLayer

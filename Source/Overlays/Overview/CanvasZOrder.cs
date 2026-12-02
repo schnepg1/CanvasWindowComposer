@@ -8,7 +8,7 @@ using System.Windows.Forms;
 using System.Windows.Interop;
 using WpfContextMenu = System.Windows.Controls.ContextMenu;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 internal readonly record struct TopmostWindowCandidate(
     IntPtr Handle,

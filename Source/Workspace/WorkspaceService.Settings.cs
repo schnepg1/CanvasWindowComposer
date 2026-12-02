@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 // Persisted per-place settings, including Chrome profile selection.
 internal sealed partial class WorkspaceService

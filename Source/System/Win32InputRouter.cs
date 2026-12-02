@@ -4,7 +4,7 @@ using System.Threading;
 using Windows.Win32.Foundation;
 using Windows.Win32.UI.WindowsAndMessaging;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Platform;
 
 /// <summary>
 /// Production <see cref="IInputRouter"/> wiring the raw-mouse polling thread,

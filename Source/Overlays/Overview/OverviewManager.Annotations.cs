@@ -6,7 +6,7 @@ using System.Linq;
 using System.Windows.Forms;
 using CanvasDesktop.Dictation;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 internal sealed partial class OverviewManager
 {

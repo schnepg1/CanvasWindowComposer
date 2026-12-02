@@ -8,7 +8,7 @@ using System.Threading.Tasks;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Backgrounds;
 
 internal sealed record BackgroundAsset(string Id, string Name, string Path, bool External);
 

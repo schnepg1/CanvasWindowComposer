@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 using Velopack;
 using Velopack.Sources;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Hosting;
 
 internal sealed record AppUpdate(string Version, object Payload);
 

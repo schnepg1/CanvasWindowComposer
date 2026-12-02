@@ -3,7 +3,7 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>Interactive screen-space UI, owned by the canvas while it is visible.</summary>
 internal class CanvasPanelWindow : Window

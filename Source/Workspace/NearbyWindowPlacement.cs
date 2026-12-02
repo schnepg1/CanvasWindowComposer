@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 internal sealed record ArrivalViewport(CanvasCamera Camera, IReadOnlyList<ScreenRect> Screens,
     IReadOnlyList<ScreenRect>? Reserved = null);

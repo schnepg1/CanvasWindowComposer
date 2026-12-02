@@ -7,7 +7,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Media;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 internal sealed record AgentRuntimePass(
     IReadOnlyList<(Guid Card, Rect Bounds)> CardBodies,

@@ -20,7 +20,7 @@ using WpfCanvas = System.Windows.Controls.Canvas;
 using WpfPath = System.Windows.Shapes.Path;
 using WpfRectangle = System.Windows.Shapes.Rectangle;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>A transparent editor over the actual canvas card, with a separate contextual toolbar.</summary>
 internal sealed class AnnotationTextEditor : Window, IDisposable

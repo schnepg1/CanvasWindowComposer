@@ -4,7 +4,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace CanvasDesktop
+namespace CanvasDesktop.Platform
 {
     // Also compiled by Tools/Capture-WindowDiagnostics.ps1 while an older Canvas is running.
     // Read-only native evidence: no window activation, input injection or shell restart.

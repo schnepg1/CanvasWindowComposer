@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 /// <summary>UI-independent zone commands. Views are detached and scoped to the active desktop.</summary>
 internal sealed class ZoneService : IZoneCommands, IZoneNavigationSource

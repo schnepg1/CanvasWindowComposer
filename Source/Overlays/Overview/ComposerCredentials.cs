@@ -3,7 +3,7 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>OS credential storage; secrets never enter workspace JSON, logs, or source-controlled config.</summary>
 internal sealed class ComposerCredentials : IComposerCredentials

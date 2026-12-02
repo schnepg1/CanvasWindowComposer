@@ -2,7 +2,7 @@ using System;
 using System.Windows;
 using CanvasDesktop.CanvasView;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 internal readonly record struct AgentPlugNodeLayout(Point Anchor, double Scale = 1, Point? CableContact = null)
 {

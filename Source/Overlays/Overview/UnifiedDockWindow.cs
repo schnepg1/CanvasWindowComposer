@@ -5,7 +5,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using FormsKeys = System.Windows.Forms.Keys;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>
 /// A topmost, per-monitor DPI aware screen-space window hosting the Unified Fluid WPF Dock.

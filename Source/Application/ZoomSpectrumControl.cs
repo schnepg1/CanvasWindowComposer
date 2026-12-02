@@ -8,7 +8,7 @@ using System.Windows.Media;
 using System.Windows.Shapes;
 using WpfCanvas = System.Windows.Controls.Canvas;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Hosting;
 
 /// <summary>
 /// An interactive multi-segment spectrum slider displaying representation stages across canvas zoom levels.

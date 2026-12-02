@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Platform;
 
 internal sealed record DiagnosticWindowEvent(long Sequence, DateTime CapturedUtc, uint NativeTimestamp,
     uint Event, long Window, string ClassName);

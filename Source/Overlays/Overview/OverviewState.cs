@@ -1,4 +1,4 @@
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>The three overview display modes.</summary>
 internal enum OverviewMode

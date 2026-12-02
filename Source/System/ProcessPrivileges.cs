@@ -1,6 +1,6 @@
 using System.Security.Principal;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Platform;
 
 internal static class ProcessPrivileges
 {

@@ -4,7 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Automation;
 using CanvasDesktop.Dictation;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Hosting;
 
 /// <summary>Detached edits; opening or cancelling settings never changes resource policy.</summary>
 internal sealed class SettingsWindow : Window

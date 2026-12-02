@@ -6,7 +6,7 @@ using System.IO;
 using System.Windows.Forms;
 using System.Windows.Media.Imaging;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 /// <summary>Card artwork, independent of workspace actions and native placement.</summary>
 internal sealed class PlaceholderArtwork : Control

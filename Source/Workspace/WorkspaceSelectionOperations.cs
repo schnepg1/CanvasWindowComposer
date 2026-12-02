@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 internal sealed record WorkspaceSelectionPlacement(Guid Desktop, IReadOnlyList<ZoneItemPlacement> Items,
     IReadOnlyList<ZoneItemPlacement> Areas)

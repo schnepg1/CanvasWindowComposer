@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using Microsoft.Win32;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Platform;
 
 // Record only; a power transition never restarts Explorer or changes window/input state.
 internal sealed class DiagnosticPowerHistory : IDisposable

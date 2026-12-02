@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Core;
 
 /// <summary>UI-owned, elapsed-time pan momentum in screen pixels, independent of presentation rate.</summary>
 internal sealed class InertiaTracker

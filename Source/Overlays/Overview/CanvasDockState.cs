@@ -1,6 +1,6 @@
 using System;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>
 /// Immutable snapshot the <see cref="OverviewManager"/> pushes into the canvas dock on every refresh.

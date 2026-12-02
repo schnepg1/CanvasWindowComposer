@@ -9,7 +9,7 @@ using System.Windows.Interop;
 using System.Windows.Threading;
 using CanvasDesktop.CanvasView;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 internal sealed partial class OverviewManager
 {

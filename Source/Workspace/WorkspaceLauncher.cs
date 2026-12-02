@@ -1,7 +1,7 @@
 using System;
 using System.Diagnostics;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 internal interface IWorkspaceLauncher
 {

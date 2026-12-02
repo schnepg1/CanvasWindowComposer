@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>A model snapshot that can be browsed without calling into a window owner.</summary>
 internal sealed class DesktopHandoffRecoveryMap : Control

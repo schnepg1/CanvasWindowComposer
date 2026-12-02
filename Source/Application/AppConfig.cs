@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using CanvasDesktop.Dictation;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Hosting;
 
 /// <summary>
 /// User-toggleable feature flags. Implementations may be backed by a config

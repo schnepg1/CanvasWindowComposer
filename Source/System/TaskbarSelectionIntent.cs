@@ -1,6 +1,6 @@
 using System;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Platform;
 
 // Correlate an actual taskbar click with the shell's subsequent window event.
 // Both timestamps use the native 32-bit millisecond clock, including wraparound.

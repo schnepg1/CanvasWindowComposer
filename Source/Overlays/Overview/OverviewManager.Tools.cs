@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Forms;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 // The host alone translates WinForms input and owns native pointer capture.
 internal sealed partial class OverviewManager

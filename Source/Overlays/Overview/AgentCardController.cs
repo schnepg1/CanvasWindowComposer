@@ -6,7 +6,7 @@ using System.Windows;
 using System.Windows.Media;
 using CanvasDesktop.CanvasView;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 internal sealed class AgentCardController(
     Func<AnnotationDocument?> getDocument,

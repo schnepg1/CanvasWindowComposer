@@ -1,4 +1,4 @@
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 /// <summary>Transient launch feedback; ordinary cards retain their minimal layout.</summary>
 internal readonly record struct PlaceholderLaunchPresentation(string Text, bool Busy)

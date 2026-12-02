@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using CanvasDesktop;
+using Canvas = CanvasDesktop.Core.Canvas;
 
 namespace CanvasDesktop.Tests;
 

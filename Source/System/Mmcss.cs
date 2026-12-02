@@ -1,7 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Platform;
 
 /// <summary>
 /// Wraps <c>AvSetMmThreadCharacteristicsW</c> / <c>AvRevertMmThreadCharacteristics</c>

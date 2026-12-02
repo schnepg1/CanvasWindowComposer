@@ -1,4 +1,4 @@
-namespace CanvasDesktop;
+namespace CanvasDesktop.Agent;
 
 internal sealed class NullKnowledgeBrainProvider : IKnowledgeBrainProvider
 {

@@ -6,7 +6,7 @@ using System.Text;
 using System.Text.Json;
 using CanvasDesktop.CanvasView;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Agent;
 
 /// <summary>
 /// Persists reusable agent templates to <c>agent-templates.json</c> under <see cref="AppConfig.ConfigDir"/>.

@@ -7,7 +7,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using CanvasDesktop.CanvasView;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>
 /// A borderless, transparent WPF overlay window hosting the interactive in-canvas terminal

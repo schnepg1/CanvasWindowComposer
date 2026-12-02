@@ -6,7 +6,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using FormsTimer = System.Windows.Forms.Timer;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>
 /// Left screen-edge host for the agent sessions drawer. Only the visible rail occupies

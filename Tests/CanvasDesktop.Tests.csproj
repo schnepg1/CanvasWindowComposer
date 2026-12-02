@@ -23,6 +23,13 @@
     <Compile Remove="Dictation\**" />
     <Compile Include="..\Tools\PerformanceHarness\PresentationProfile.cs" Link="Harness\PresentationProfile.cs" />
     <Using Include="Xunit" />
+    <Using Include="CanvasDesktop.Core" />
+    <Using Include="CanvasDesktop.Workspace" />
+    <Using Include="CanvasDesktop.Overlays" />
+    <Using Include="CanvasDesktop.Backgrounds" />
+    <Using Include="CanvasDesktop.Platform" />
+    <Using Include="CanvasDesktop.Hosting" />
+    <Using Include="CanvasDesktop.Agent" />
     <!-- WPF's SDK removes the default IO/HTTP implicit imports. Preserve the existing test imports. -->
     <Using Include="System.IO" />
     <Using Include="System.Net.Http" />

@@ -1,7 +1,7 @@
 using System;
 using System.IO;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 /// <summary>Leaf-first path text for placeholder cards; the full path stays in a tooltip.</summary>
 internal readonly record struct PlaceholderPathDisplay(string Leaf, string Parent, string Kind, string Full)

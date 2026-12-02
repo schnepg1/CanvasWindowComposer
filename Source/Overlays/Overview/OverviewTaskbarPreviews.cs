@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 internal sealed record TaskbarPreviewEvent(DateTime CapturedUtc, string Source, long Window, uint Event);
 internal sealed record TaskbarPreviewSnapshot(bool Enabled, bool LifetimeHookAvailable, bool LocationHookAvailable,
