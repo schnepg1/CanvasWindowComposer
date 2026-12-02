@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Globalization;
 using System.Windows.Forms;
 
 namespace CanvasDesktop;
@@ -48,7 +49,9 @@ internal sealed class CanvasZoomControls : Form
         }
     }
 
-    public void UpdateZoom(double zoom) => _zoom.Text = $"{Math.Round(zoom * 100):0}%";
+    public void UpdateZoom(double zoom) => _zoom.Text = zoom < 0.01
+        ? string.Create(CultureInfo.InvariantCulture, $"{zoom * 100:0.0}%")
+        : string.Create(CultureInfo.InvariantCulture, $"{Math.Round(zoom * 100):0}%");
 
     internal void RaiseWithoutActivation(bool clampBelowTaskbar)
     {

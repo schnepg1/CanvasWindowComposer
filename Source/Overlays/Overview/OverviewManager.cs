@@ -549,6 +549,8 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
             pass.SetDrawingLayers(_drawingLayers);
 
             pass.SetBackgroundLayer(_backgroundLayer);
+
+            pass.SetIkigaiLayer(_ikigaiLayer);
             pass.MonitorDpiChanged += () =>
 
             {

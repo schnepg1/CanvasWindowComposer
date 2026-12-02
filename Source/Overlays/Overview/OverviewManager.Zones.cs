@@ -132,6 +132,7 @@ internal sealed partial class OverviewManager
         if (_zones != null) _zones.Changed -= RefreshZoneAnnotations;
         _zones = zones;
         _zoneDesktop = zones.DesktopId;
+        if (_mainDesktopId == Guid.Empty && zones.DesktopId != Guid.Empty) _mainDesktopId = zones.DesktopId;
         zones.Changed += RefreshZoneAnnotations;
     }
 
@@ -304,6 +305,26 @@ internal sealed partial class OverviewManager
         }
     }
 
+    private (Guid ZoneId, WorldRect Bounds)? CurrentDraggedBeacon(IReadOnlyList<ZoneView> zones)
+    {
+        if (_zoneTool.Gesture.Kind == ZoneGestureKind.Move && _zoneTool.Gesture.MovingId is { } movingId
+            && _zoneTool.Gesture.Preview is { } moved)
+            return (movingId, moved);
+
+        if (_selectionTool is { Offset: var offset } sel && offset != default)
+        {
+            foreach (var item in sel.Ghosts)
+            {
+                if (item.Key.Kind != CanvasItemKind.Project) continue;
+                var zone = zones.FirstOrDefault(z => z.Id == item.Key.Id);
+                if (zone == null) continue;
+                if (ZoneLayoutPlanner.TryTranslate(zone.Bounds, offset.X, offset.Y, out var translated, area: true))
+                    return (zone.Id, translated);
+            }
+        }
+        return null;
+    }
+
     private void RefreshToolPreview()
     {
         if (_disposed || CurrentMode == OverviewMode.Hidden) return;
@@ -370,7 +391,9 @@ internal sealed partial class OverviewManager
                         ? "The saved radius supplements the tray note. If they conflict, the tray note takes precedence." : null),
                     SimplifyWindowCardsDuringMotion = _appConfig.SimplifyWindowCardsDuringMotion,
                     MinimizationStatus = _appConfig.EnableAutomaticMinimization
-                    ? "Auto-minimize: on" : "Auto-minimize: off" };
+                    ? "Auto-minimize: on" : "Auto-minimize: off",
+                    ShowIkigai = IsMainDesktop && !IsStartupIntroActive,
+                    DraggedBeacon = zooming ? CurrentDraggedBeacon(zones) : null };
                 var b = p.Screen.Bounds;
                 p.StageAnnotations(frame with
                 {

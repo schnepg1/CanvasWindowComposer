@@ -108,4 +108,47 @@ public class ZoneCanvasToolTests
         var enabled = new ZoneCanvasTool(() => true, () => [], _ => []);
         Assert.False(enabled.PointerDown(Pointer(100, 200)));
     }
+
+    [Fact]
+    public void MicroBeaconClickBelowThresholdSelectsWithoutMove()
+    {
+        var view = new CanvasViewTransform(-100_000, -100_000, 0.005, new(0, 0, 1920, 1080));
+        var zone = new ZoneView(Guid.NewGuid(), "Micro", "#60A5FA", new WorldRect { X = -1000, Y = -1000, W = 2000, H = 2000 });
+        var tool = new ZoneCanvasTool(() => true, () => [zone], _ => []);
+        var controller = new CanvasToolController();
+        controller.SetTool(tool);
+        var edits = new List<ZoneGestureResult>();
+        tool.Completed += edits.Add;
+
+        // Zone center (0, 0) projects to (500, 500) at zoom=0.005 with camera=(-100k, -100k).
+        Assert.True(controller.TryBeginTool(new(0, new(500, 500), CanvasPointerButton.Left, CanvasModifiers.None, view)));
+        Assert.Equal(zone.Id, tool.SelectedZoneId);
+        controller.MoveTool(new(0, new(501.5, 501.5), CanvasPointerButton.Left, CanvasModifiers.None, view));
+        controller.CompleteTool(new(0, new(501.5, 501.5), CanvasPointerButton.Left, CanvasModifiers.None, view));
+        Assert.Empty(edits);
+    }
+
+    [Fact]
+    public void MicroBeaconDragAtOrAboveThresholdEmitsMoveWithTranslatedGhosts()
+    {
+        var view = new CanvasViewTransform(-100_000, -100_000, 0.005, new(0, 0, 1920, 1080));
+        var zone = new ZoneView(Guid.NewGuid(), "Micro", "#60A5FA", new WorldRect { X = -1000, Y = -1000, W = 2000, H = 2000 });
+        var member = new WorldRect { X = -500, Y = -500, W = 1000, H = 1000 };
+        var tool = new ZoneCanvasTool(() => true, () => [zone], _ => [member]);
+        var controller = new CanvasToolController();
+        controller.SetTool(tool);
+        var edits = new List<ZoneGestureResult>();
+        tool.Completed += edits.Add;
+
+        Assert.True(controller.TryBeginTool(new(0, new(500, 500), CanvasPointerButton.Left, CanvasModifiers.None, view)));
+        controller.MoveTool(new(0, new(510, 500), CanvasPointerButton.Left, CanvasModifiers.None, view));
+        var ghost = Assert.Single(tool.Gesture.Ghosts);
+        Assert.Equal(1500, ghost.X, 6);
+
+        controller.CompleteTool(new(0, new(510, 500), CanvasPointerButton.Left, CanvasModifiers.None, view));
+        var edit = Assert.Single(edits);
+        Assert.Equal(ZoneGestureKind.Move, edit.Kind);
+        Assert.Equal(2000, edit.Dx, 6);
+        Assert.Equal(0, edit.Dy, 6);
+    }
 }

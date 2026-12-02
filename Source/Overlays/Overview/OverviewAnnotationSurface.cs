@@ -40,6 +40,8 @@ internal sealed record OverviewAnnotationSnapshot(
     public AgentContextPanelLayout? AgentContextPanel { get; init; }
     public string? AgentContextMessage { get; init; }
     public AgentRuntimePass? AgentRuntime { get; init; }
+    public bool ShowIkigai { get; init; }
+    public (Guid ZoneId, WorldRect Bounds)? DraggedBeacon { get; init; }
 
     public static OverviewAnnotationSnapshot Create(IReadOnlyList<ZoneView> zones,
         double x, double y, double zoom, System.Drawing.Rectangle screen, WorldRect? preview, bool drawing,
@@ -108,6 +110,8 @@ internal sealed class OverviewAnnotationSurface : FrameworkElement
     }
     private IOverviewAnnotationLayer? _backgroundLayer;
     public void SetBackgroundLayer(IOverviewAnnotationLayer? layer) { _backgroundLayer=layer;InvalidateVisual(); }
+    private IOverviewAnnotationLayer? _ikigaiLayer;
+    public void SetIkigaiLayer(IOverviewAnnotationLayer? layer) { _ikigaiLayer = layer; InvalidateVisual(); }
 
     public void SetDrawingLayers(IReadOnlyList<IOverviewAnnotationLayer> layers)
     {
@@ -175,6 +179,7 @@ internal sealed class OverviewAnnotationSurface : FrameworkElement
         var context = new OverviewAnnotationContext(_frame, View(_frame, dpi), dpi, RenderSize) { Timestamp = _frame.Timestamp ?? Environment.TickCount64 };
         dc.PushClip(new RectangleGeometry(new Rect(RenderSize)));
         _backgroundLayer?.Draw(dc, context);
+        _ikigaiLayer?.Draw(dc, context);
         long cardsStarted = tracing ? Stopwatch.GetTimestamp() : 0;
         _placeholders.Draw(dc, context);
         if (tracing)

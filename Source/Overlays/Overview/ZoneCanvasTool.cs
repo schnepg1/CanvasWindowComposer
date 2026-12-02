@@ -94,7 +94,7 @@ internal sealed class ZoneCanvasTool : ICanvasTool
         for (int i = zones.Count - 1; i >= 0; i--)
             if (ZoneLabelLayout.Get(zones[i].Bounds, pointer.View) is { } label
                 && label.Contains(pointer.Position.X, pointer.Position.Y)) return zones[i];
-        return null;
+        return ZoneLabelLayout.HitMicroBeacon(zones, pointer.View, pointer.Position);
     }
 
     private (ZoneView Zone, ZoneResizeCorner Corner)? HitCorner(CanvasPointer pointer)

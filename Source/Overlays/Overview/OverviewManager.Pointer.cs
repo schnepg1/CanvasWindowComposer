@@ -87,9 +87,6 @@ internal sealed partial class OverviewManager
         if (e.Button == MouseButtons.Left && (HitAgentPlugChrome(pointer, _gestureClock.TickCount64) is { IsGear: false }
             || (e.Clicks > 1 && HitAgentPlugHandle(pointer) != null))) return;
         if (TryInspectMission(pointer, e.Clicks, allowPlugToggle)) return;
-        // Leave both presses to the double-click handler so they cannot start a zone drag or pan.
-        if (pointer.Button == CanvasPointerButton.Left && pointer.Modifiers == CanvasModifiers.None
-            && CanUseMicroBeacons && HitMicroBeacon(pointer) != null) return;
         if (_tools.TryBeginTool(pointer)) { ApplyPointerCapture(); RefreshToolPreview(); return; }
         if (e.Button == MouseButtons.Left)
         {
