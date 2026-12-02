@@ -26,11 +26,10 @@ internal sealed record AgentSessionCardLocation(
     Guid CardId,
     string Title,
     Guid DesktopId,
-    CanvasRect Bounds,
     bool InInventory,
     string? WorkingFolder,
     string AgentRole = "",
-    string? RoleText = null);
+    string RoleText = "");
 
 /// <summary>One agent card, or one live session whose card is gone, ready for display and a camera flight.</summary>
 internal sealed record AgentSessionEntry(
@@ -44,8 +43,7 @@ internal sealed record AgentSessionEntry(
     string? AgentState,
     AgentSessionLinkState Link,
     Guid? CardId,
-    CanvasRect? CardBounds,
-    string? RoleText = null)
+    string RoleText = "")
 {
     /// <summary>False for an agent card that has no live terminal session right now.</summary>
     public bool HasSession => Address.Length > 0;
@@ -81,9 +79,7 @@ internal sealed record AgentSessionDirectory(IReadOnlyList<AgentSessionProject> 
     public int TotalCount => Projects.Sum(p => p.Sessions.Count);
     public int SessionCount => Projects.Sum(p => p.Sessions.Count(s => s.HasSession));
     public int ProjectCount => Projects.Count;
-    public int LinkedCount => Projects.Sum(p => p.Sessions.Count(s => s.Link == AgentSessionLinkState.Linked));
     public int OrphanedCount => Projects.Sum(p => p.Sessions.Count(s => s.Link == AgentSessionLinkState.Orphaned));
-    public int ExternalCount => Projects.Sum(p => p.Sessions.Count(s => s.Link == AgentSessionLinkState.External));
 }
 
 /// <summary>
@@ -94,55 +90,52 @@ internal sealed record AgentSessionDirectory(IReadOnlyList<AgentSessionProject> 
 /// </summary>
 internal static class AgentSessionDirectoryBuilder
 {
+    /// <summary>Reads the card facts the drawer needs from the canvas, including its project area.</summary>
+    public static IReadOnlyList<AgentSessionCardLocation> Cards(
+        IEnumerable<CanvasAnnotation> items, IEnumerable<WorkspaceZone> zones, AnnotationDocument document)
+    {
+        var cards = new List<AgentSessionCardLocation>();
+        foreach (var item in items)
+        {
+            if (!MissionAgentCard.IsCard(item)) continue;
+            string? folder = string.IsNullOrWhiteSpace(item.AgentWorkingFolder)
+                ? AgentCardContext.ProjectAt(zones, item)?.ProjectFolderPath
+                : item.AgentWorkingFolder;
+            cards.Add(new(item.Id, new MissionAgentCard(item).Name, item.DesktopId, item.InInventory, folder,
+                item.AgentRole, AgentTemplateStore.ResolveDockedNoteText(
+                    item.Id, AgentPlugKind.Role, item.AgentPlugs?.Slots, document) ?? ""));
+        }
+        return cards;
+    }
+
     public static AgentSessionDirectory Build(
         IEnumerable<HerdrSessions.Terminal> terminals,
         Guid currentDesktop,
-        Func<Guid, AgentSessionCardLocation?> locateCard,
-        Func<IReadOnlyList<AgentSessionCardLocation>>? listCards = null)
+        IReadOnlyList<AgentSessionCardLocation> cards)
     {
-        var locations = new Dictionary<Guid, AgentSessionCardLocation?>();
-        AgentSessionCardLocation? Locate(Guid id)
-        {
-            if (!locations.TryGetValue(id, out var cached))
-                locations[id] = cached = locateCard(id);
-            return cached;
-        }
-
+        var cardsById = cards.DistinctBy(card => card.CardId).ToDictionary(card => card.CardId);
         var sessions = terminals
             .Where(t => t.IsLive)
             .GroupBy(t => t.Address, StringComparer.OrdinalIgnoreCase)
             .Select(g => g.First())
             .ToArray();
 
-        var cards = (listCards?.Invoke() ?? [])
-            .GroupBy(card => card.CardId)
-            .Select(g => g.First())
-            .ToArray();
-
-        if (cards.Length == 0)
-            return Group(sessions.Select(terminal => BuildSessionEntry(terminal, currentDesktop, Locate)));
-
-        var cardsById = cards.ToDictionary(card => card.CardId);
         var sessionByCard = new Dictionary<Guid, HerdrSessions.Terminal>();
-        var merged = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var unmatched = new List<HerdrSessions.Terminal>();
         foreach (var terminal in sessions)
         {
-            if (CardIdOf(terminal) is not { } cardId || !cardsById.ContainsKey(cardId)) continue;
-            if (sessionByCard.TryAdd(cardId, terminal)) merged.Add(terminal.Address);
+            // Two terminals claiming one card collapse into that card's single row.
+            if (CardIdOf(terminal) is { } cardId && cardsById.ContainsKey(cardId))
+                sessionByCard.TryAdd(cardId, terminal);
+            else
+                unmatched.Add(terminal);
         }
 
-        var entries = new List<AgentSessionEntry>(cards.Length + sessions.Length);
-        foreach (var card in cards)
-        {
-            sessionByCard.TryGetValue(card.CardId, out var terminal);
-            entries.Add(BuildCardEntry(card, terminal, currentDesktop));
-        }
-        foreach (var terminal in sessions)
-        {
-            if (merged.Contains(terminal.Address)) continue;
-            if (CardIdOf(terminal) is { } cardId && cardsById.ContainsKey(cardId)) continue;
-            entries.Add(BuildSessionEntry(terminal, currentDesktop, Locate));
-        }
+        var entries = new List<AgentSessionEntry>(cardsById.Count + unmatched.Count);
+        foreach (var card in cardsById.Values)
+            entries.Add(BuildCardEntry(card, sessionByCard.GetValueOrDefault(card.CardId), currentDesktop));
+        foreach (var terminal in unmatched)
+            entries.Add(BuildSessionEntry(terminal));
 
         return Group(entries);
     }
@@ -152,43 +145,31 @@ internal static class AgentSessionDirectoryBuilder
         HerdrSessions.Terminal? terminal,
         Guid currentDesktop)
     {
-        var link = card.InInventory ? AgentSessionLinkState.InBackpack
-            : card.DesktopId != currentDesktop ? AgentSessionLinkState.OtherDesktop
-            : AgentSessionLinkState.Linked;
         var profile = HerdrSessions.FindAgent(card.AgentRole);
         string folder = NormalizeFolder(terminal?.WorkingDirectory) ?? NormalizeFolder(card.WorkingFolder) ?? "";
         string title = string.IsNullOrWhiteSpace(card.Title) ? profile.DisplayName : card.Title;
-
-        return new AgentSessionEntry(
-            terminal?.Address ?? "", terminal?.Name ?? "", title, profile.DisplayName, profile.AccentColorHex, folder,
-            ProjectNameFor(folder), terminal?.AgentState, link, card.CardId, card.Bounds, card.RoleText);
-    }
-
-    private static AgentSessionEntry BuildSessionEntry(
-        HerdrSessions.Terminal terminal,
-        Guid currentDesktop,
-        Func<Guid, AgentSessionCardLocation?> locateCard)
-    {
-        var cardId = CardIdOf(terminal);
-        var location = cardId is { } id ? locateCard(id) : null;
-        var link = cardId is null ? AgentSessionLinkState.External
-            : location is null ? AgentSessionLinkState.Orphaned
-            : location.InInventory ? AgentSessionLinkState.InBackpack
-            : location.DesktopId != currentDesktop ? AgentSessionLinkState.OtherDesktop
+        var link = card.InInventory ? AgentSessionLinkState.InBackpack
+            : card.DesktopId != currentDesktop ? AgentSessionLinkState.OtherDesktop
             : AgentSessionLinkState.Linked;
 
+        return new(terminal?.Address ?? "", terminal?.Name ?? "", title, profile.DisplayName,
+            profile.AccentColorHex, folder, ProjectNameFor(folder), terminal?.AgentState, link, card.CardId,
+            card.RoleText);
+    }
+
+    private static AgentSessionEntry BuildSessionEntry(HerdrSessions.Terminal terminal)
+    {
+        var cardId = CardIdOf(terminal);
         var profile = HerdrSessions.FindAgentForExecutable(terminal.AgentExecutable);
         string agentLabel = profile?.DisplayName ?? AgentLabelFor(terminal.AgentExecutable);
-        string accent = profile?.AccentColorHex ?? "#94A3B8";
-        string folder = NormalizeFolder(terminal.WorkingDirectory) ?? NormalizeFolder(location?.WorkingFolder) ?? "";
-        string title = !string.IsNullOrWhiteSpace(location?.Title) ? location.Title
-            : IsCardName(terminal.Name) ? agentLabel
-            : !string.IsNullOrWhiteSpace(terminal.Name) ? terminal.Name!
+        string folder = NormalizeFolder(terminal.WorkingDirectory) ?? "";
+        string title = !string.IsNullOrWhiteSpace(terminal.Name) && ParseCardName(terminal.Name) is null
+            ? terminal.Name!
             : agentLabel;
 
-        return new AgentSessionEntry(
-            terminal.Address, terminal.Name ?? "", title, agentLabel, accent, folder,
-            ProjectNameFor(folder), terminal.AgentState, link, cardId, location?.Bounds, location?.RoleText);
+        return new(terminal.Address, terminal.Name ?? "", title, agentLabel,
+            profile?.AccentColorHex ?? "#94A3B8", folder, ProjectNameFor(folder), terminal.AgentState,
+            cardId is null ? AgentSessionLinkState.External : AgentSessionLinkState.Orphaned, cardId);
     }
 
     private static AgentSessionDirectory Group(IEnumerable<AgentSessionEntry> entries)
@@ -212,8 +193,6 @@ internal static class AgentSessionDirectoryBuilder
 
     internal static Guid? ParseCardName(string? name)
         => Guid.TryParseExact(name, "N", out var id) ? id : null;
-
-    private static bool IsCardName(string? name) => ParseCardName(name) is not null;
 
     internal static string ProjectNameFor(string? folder)
     {

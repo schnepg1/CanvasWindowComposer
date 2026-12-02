@@ -92,6 +92,8 @@ internal sealed partial class OverviewManager
         RefreshTemporaryDrawer();
         CleanOrphanedArrows();
         ReconcileConnectedArrows();
+        // Project areas and their folders regroup the agent drawer without a Herdr round trip.
+        UpdateAgentSessionCards();
         if (CurrentMode != OverviewMode.Hidden)
         {
             RefreshOverviewWindows();
@@ -278,6 +280,7 @@ internal sealed partial class OverviewManager
         RetryGestureRestoration(hasRestoreFallback);
         _annotationCards = cards;
         RefreshToolPreview();
+        UpdateAgentSessionCards();
     }
 
     private IReadOnlyList<PlaceholderAnnotation> _annotationCards = Array.Empty<PlaceholderAnnotation>();

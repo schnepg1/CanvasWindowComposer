@@ -1,8 +1,12 @@
 # Architecture Plan — Agent Model Routing & Team Assembly
 
-Status: draft for worktree implementation
+Status: **partially superseded** — Phase A is done; Phase B is replaced by
+`ARCHITECTURE_PLAN_card_model_profiles_and_chat_ui.md` (2026-11-30); Phases C/D
+remain valid. The model-evaluation harness is **cancelled** (2026-11-30): the
+app could not store a model profile, so a ranking had nowhere to live. Measure
+routing only after card-level profiles ship.
 Target branch: `window_linking_workflows` (verify before merge)
-Date: 2026-11-14
+Date: 2026-11-14 (status updated 2026-11-30)
 
 ## 1. Problem
 
@@ -143,7 +147,12 @@ sources; do not depend on their schemas.
 - A4. Reconcile with the cloud account skill `herdr-core-orchestration`
   (user must delete or rename it; two skills with the same purpose otherwise).
 
-### Phase B — profile on the card
+### Phase B — profile on the card (superseded 2026-11-30)
+
+> Superseded by `ARCHITECTURE_PLAN_card_model_profiles_and_chat_ui.md`.
+> The current app already has a CLI-level `AgentProfile`; the new plan keeps it
+> as the lane registry and adds a catalog-backed `ModelProfile` on the card,
+> plus the chat transport. Do not implement B1–B6 as written below.
 
 - B1. `CanvasAnnotation.AgentProfile` (string) + validation (charset/length),
   JSON ctor, persistence, migration default `""`.

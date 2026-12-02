@@ -11,25 +11,25 @@ using System.Windows.Media.Animation;
 namespace CanvasDesktop;
 
 /// <summary>
-/// Presentation-only side drawer for live Herdr sessions: a permanent rail, project
-/// groups and one camera-flight action per row. It owns no processes or canvas state.
+/// Presentation-only side drawer for agents: a permanent rail, project groups and one
+/// camera-flight action per row. Agent cards are listed whether or not a terminal session
+/// runs for them; the panel owns no processes or canvas state.
 /// </summary>
 internal sealed class AgentSessionsDrawerPanel : UserControl
 {
     internal const double RailWidth = 36, PanelWidth = 396, FullWidth = RailWidth + PanelWidth;
 
-    private readonly TextBlock _name = new(), _count = new(), _railCount = new(), _status = new(), _empty = new();
+    private readonly TextBlock _count = new(), _railCount = new(), _status = new(), _empty = new();
     private readonly TextBlock _chevron = new() { FontSize = 26, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly Button _rail;
     private readonly TextBox _filter;
-    private readonly Border _shell;
     private readonly StackPanel _rows = new();
     private readonly ScrollViewer _scroll;
     private readonly HashSet<string> _seen = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<(FrameworkElement View, AgentSessionEntry Entry)> _visible = [];
     private AgentSessionDirectory _directory = AgentSessionDirectory.Empty;
-    private string _signature = "";
-    private bool _built, _reduceMotion;
+    private string? _signature;
+    private bool _reduceMotion;
     private bool? _expanded;
     private int _focusIndex = -1;
 
@@ -102,7 +102,7 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
 
         SetExpanded(false);
 
-        _shell = new Border
+        var shell = new Border
         {
             Background = new LinearGradientBrush(Color.FromRgb(23, 38, 52), Color.FromRgb(12, 22, 34), 90),
             BorderBrush = Ink("#466577"),
@@ -110,11 +110,11 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
             CornerRadius = new CornerRadius(0, 14, 14, 0),
             Padding = new Thickness(18)
         };
-        Grid.SetColumn(_shell, 1);
-        root.Children.Add(_shell);
+        Grid.SetColumn(shell, 1);
+        root.Children.Add(shell);
 
         var layout = new Grid();
-        _shell.Child = layout;
+        shell.Child = layout;
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new RowDefinition());
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -123,16 +123,18 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
         layout.Children.Add(header);
         header.Children.Add(new TextBlock
         {
-            Text = "HERDR RUNTIME",
+            Text = "AGENT RUNTIME",
             FontSize = 10.5,
             FontWeight = FontWeights.Bold,
             Foreground = Ink("#80DBCD")
         });
-        _name.Text = "Agent sessions";
-        _name.FontSize = 20;
-        _name.FontWeight = FontWeights.SemiBold;
-        _name.Margin = new Thickness(0, 4, 0, 3);
-        header.Children.Add(_name);
+        header.Children.Add(new TextBlock
+        {
+            Text = "Agents",
+            FontSize = 20,
+            FontWeight = FontWeights.SemiBold,
+            Margin = new Thickness(0, 4, 0, 3)
+        });
         _count.FontSize = 11;
         _count.Foreground = Ink("#94ABBF");
         header.Children.Add(_count);
@@ -162,7 +164,7 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
         _filter.TextChanged += (_, _) =>
         {
             hint.Visibility = string.IsNullOrEmpty(_filter.Text) ? Visibility.Visible : Visibility.Collapsed;
-            if (_built) Rebuild(resetScroll: true);
+            Rebuild(resetScroll: true);
         };
         search.Children.Add(_filter);
         search.Children.Add(hint);
@@ -179,7 +181,6 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
             Padding = new Thickness(0, 0, 5, 0)
         };
         list.Children.Add(_scroll);
-        _empty.Text = "No agents found.\n\nAgent cards and their terminal sessions appear here, grouped by project.";
         _empty.TextWrapping = TextWrapping.Wrap;
         _empty.TextAlignment = TextAlignment.Center;
         _empty.Foreground = Ink("#94ABBF");
@@ -199,7 +200,7 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
         footer.Children.Add(_status);
         var refresh = new Button
         {
-            Content = "Refresh sessions",
+            Content = "Refresh agents",
             Margin = new Thickness(0, 10, 0, 0),
             Padding = new Thickness(10, 6, 10, 6),
             Background = Ink("#233D50"),
@@ -239,7 +240,7 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
             (directory.ProjectCount == 1 ? "1 project" : $"{directory.ProjectCount} projects");
         _railCount.Text = directory.TotalCount.ToString();
         var signature = Signature(directory);
-        if (_built && signature == _signature) return;
+        if (signature == _signature) return;
         _signature = signature;
         Rebuild();
     }
@@ -294,15 +295,16 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
         if (e.Key == Key.Enter && e.Source is not Button && ActivateFocusedRow()) e.Handled = true;
     }
 
-    private static string Signature(AgentSessionDirectory directory) => string.Join("\u001f",
-        directory.Projects.SelectMany(project => new[] { "P:" + project.Folder }
-            .Concat(project.Sessions.Select(session => string.Join('|', "S", session.Address, session.Title,
-                session.AgentLabel, session.Link, session.AgentState, session.ProjectFolder, session.RoleText,
-                session.CardId)))));
+    private static string RowKey(AgentSessionEntry entry)
+        => entry.Address.Length > 0 ? entry.Address : "card:" + entry.CardId;
+
+    private static string Signature(AgentSessionDirectory directory) => string.Join('\u001f',
+        directory.Projects.SelectMany(project => project.Sessions.Select(session => string.Join('|',
+            RowKey(session), session.Title, session.AgentLabel, session.Link, session.AgentState,
+            session.ProjectFolder, session.RoleText, session.CardId))));
 
     private void Rebuild(bool resetScroll = false)
     {
-        _built = true;
         double offset = resetScroll ? 0 : _scroll.VerticalOffset;
         _rows.Children.Clear();
         _visible.Clear();
@@ -314,6 +316,9 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
                 Sessions: project.Sessions.Where(entry => Matches(entry, tokens)).ToArray()))
             .Where(group => group.Sessions.Length > 0)
             .ToArray();
+        var live = _directory.Projects.SelectMany(project => project.Sessions)
+            .Select(RowKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        _seen.IntersectWith(live);
         _empty.Visibility = projects.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         _empty.Text = tokens.Length == 0
             ? "No agents found.\n\nAgent cards and their terminal sessions appear here, grouped by project."
@@ -325,7 +330,7 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
             _rows.Children.Add(BuildProjectHeader(project, sessions.Length));
             foreach (var entry in sessions)
             {
-                string key = entry.Address.Length > 0 ? entry.Address : "card:" + entry.CardId;
+                string key = RowKey(entry);
                 bool added = !_seen.Contains(key);
                 var row = BuildRow(entry, _visible.Count);
                 _rows.Children.Add(row);
@@ -342,9 +347,6 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
                 }
             }
         }
-        var live = _directory.Projects.SelectMany(p => p.Sessions
-            .Select(s => s.Address.Length > 0 ? s.Address : "card:" + s.CardId)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        _seen.IntersectWith(live);
         _seen.UnionWith(live);
         _scroll.ScrollToVerticalOffset(offset);
     }
@@ -359,7 +361,7 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
                 || entry.ProjectFolder.Contains(token, StringComparison.OrdinalIgnoreCase)
                 || entry.Address.Contains(token, StringComparison.OrdinalIgnoreCase)
                 || entry.LinkLabel.Contains(token, StringComparison.OrdinalIgnoreCase)
-                || entry.RoleText?.Contains(token, StringComparison.OrdinalIgnoreCase) == true)
+                || entry.RoleText.Contains(token, StringComparison.OrdinalIgnoreCase))
                 continue;
             return false;
         }
@@ -418,7 +420,7 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
             CornerRadius = new CornerRadius(7),
             Padding = new Thickness(10, 9, 10, 9),
             Margin = new Thickness(0, 0, 0, 6),
-            ToolTip = ProjectTooltip(entry),
+            ToolTip = RowTooltip(entry),
             Focusable = true
         };
         AutomationProperties.SetName(row, entry.Title);
@@ -582,20 +584,16 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
         return button;
     }
 
-    private static string ProjectTooltip(AgentSessionEntry entry)
+    private static string RowTooltip(AgentSessionEntry entry)
     {
         string folder = string.IsNullOrWhiteSpace(entry.ProjectFolder) ? "No project folder reported" : entry.ProjectFolder;
-        string role = string.IsNullOrWhiteSpace(entry.RoleText) ? ""
+        string role = entry.RoleText.Length == 0 ? ""
             : (entry.RoleText.Length <= 240 ? entry.RoleText : entry.RoleText[..240] + "\u2026") + "\n";
         string session = entry.HasSession ? $"Session {entry.SessionName} ({entry.Address})" : "No live session";
         return $"{folder}\n{role}{session}\n{entry.LinkHint}";
     }
 
-    private static string StateLabel(string? state) => state switch
-    {
-        null or "" => "no status",
-        _ => state
-    };
+    private static string StateLabel(string? state) => string.IsNullOrEmpty(state) ? "no status" : state;
 
     private static Color StateColor(string? state) => state?.ToLowerInvariant() switch
     {

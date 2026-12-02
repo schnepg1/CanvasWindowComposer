@@ -2,7 +2,6 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
-using CanvasDesktop.CanvasView;
 
 namespace CanvasDesktop.Tests;
 
@@ -12,7 +11,7 @@ public class AgentSessionsDrawerViewTests
     private static AgentSessionEntry Entry(Guid? cardId, string address, string title,
         AgentSessionLinkState link, string projectName = "Canvas")
         => new(address, address, title, "Codex", "#10B981", @"C:\work\" + projectName, projectName,
-            "idle", link, cardId, cardId is null ? null : new CanvasRect(100, 100, 280, 140));
+            "idle", link, cardId);
 
     [Fact]
     public void PanelRendersProjectsRowsAndOrphanState()
@@ -187,8 +186,7 @@ public class AgentSessionsDrawerViewTests
                 new AgentSessionProject(@"C:\work\Canvas", "Canvas",
                 [
                     new AgentSessionEntry("", "", "Planner", "Codex", "#10B981", @"C:\work\Canvas", "Canvas",
-                        null, AgentSessionLinkState.Linked, card, new CanvasRect(100, 100, 280, 140),
-                        "Owns the launch plan"),
+                        null, AgentSessionLinkState.Linked, card, "Owns the launch plan"),
                     Entry(Guid.NewGuid(), "t2", "Ghost card", AgentSessionLinkState.Orphaned)
                 ])
             ]);

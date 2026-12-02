@@ -117,13 +117,14 @@ internal sealed partial class OverviewManager
             PostAgentSessions(drawer, null, "Reading Herdr sessions\u2026", ReduceAgentSessionsMotion);
             var sessions = await HerdrSessions.ListSessions(request.Token);
             if (_disposed || request.IsCancellationRequested) return;
-            var directory = AgentSessionDirectoryBuilder.Build(
-                sessions, _annotationDesktop(), LocateAgentSessionCard, ListAgentCards);
             _listedAgentSessions = sessions;
-            string? status = directory.OrphanedCount == 0 ? null
-                : directory.OrphanedCount == 1
-                    ? "1 session lost its agent card and cannot fly there."
-                    : $"{directory.OrphanedCount} sessions lost their agent cards and cannot fly there.";
+            var directory = BuildDirectory(sessions);
+            string? status = directory.OrphanedCount switch
+            {
+                0 => null,
+                1 => "1 session lost its agent card and cannot fly there.",
+                var count => $"{count} sessions lost their agent cards and cannot fly there."
+            };
             PostAgentSessions(drawer, directory, status, ReduceAgentSessionsMotion);
         }
         catch (OperationCanceledException) { }
@@ -167,13 +168,13 @@ internal sealed partial class OverviewManager
 
     private void PromptRenameAgentCard(Guid cardId, IntPtr owner)
     {
-        if (_disposed || _agentNameDialog != null || LocateAgentSessionCard(cardId) is not { } card) return;
+        if (_disposed || _agentNameDialog != null || FindAgentCard(cardId) is not { } card) return;
 
         var dialog = WorkspaceInteractionDialogs.CreateNameDialog(owner, "Rename agent", "Agent name",
-            "Leave the name blank to restore the card’s default title.", card.Title,
+            "Leave the name blank to restore the card\u2019s default title.", card.Name,
             AnnotationDocument.MaximumAgentNameLength, name =>
             {
-                if (!_disposed && name.Trim() != card.Title) RenameAgentCard(cardId, name);
+                if (!_disposed && name.Trim() != card.Name) RenameAgentCard(cardId, name);
             });
         _agentNameDialog = dialog;
         const string layer = "AgentNameDialog";
@@ -192,55 +193,39 @@ internal sealed partial class OverviewManager
     internal bool RenameAgentCard(Guid cardId, string name)
         => !_disposed && _agentCardController.RenameAgentCard(cardId, name);
 
+    /// <summary>
+    /// Card edits (add, move, rename, delete, docked role text) regroup the open drawer from the
+    /// cached terminal list, so they never wait for the Herdr poll.
+    /// </summary>
     private void UpdateAgentSessionCards()
     {
         if (_agentSessionsDrawer is not { State.IsOpen: true } drawer) return;
-        var directory = AgentSessionDirectoryBuilder.Build(
-            _listedAgentSessions, _annotationDesktop(), LocateAgentSessionCard, ListAgentCards);
-        drawer.Panel.UpdateDirectory(directory, ReduceAgentSessionsMotion);
+        drawer.Panel.UpdateDirectory(BuildDirectory(_listedAgentSessions), ReduceAgentSessionsMotion);
     }
 
-    private AgentSessionCardLocation? LocateAgentSessionCard(Guid cardId)
-    {
-        var item = _annotationDocument?.Items.FirstOrDefault(candidate =>
-            candidate.Id == cardId && MissionAgentCard.IsCard(candidate));
-        if (item == null) return null;
-        var card = new MissionAgentCard(item);
-        return new(cardId, card.Name, item.DesktopId, item.Bounds, item.InInventory, item.AgentWorkingFolder);
-    }
+    private AgentSessionDirectory BuildDirectory(IReadOnlyList<HerdrSessions.Terminal> sessions)
+        => AgentSessionDirectoryBuilder.Build(sessions, _annotationDesktop(), ListAgentCards());
+
+    private MissionAgentCard? FindAgentCard(Guid cardId)
+        => _annotationDocument?.Items
+               .FirstOrDefault(item => item.Id == cardId && MissionAgentCard.IsCard(item)) is { } item
+            ? new MissionAgentCard(item)
+            : null;
 
     /// <summary>
     /// Agent cards are the definition of an agent, so every one is listed even while it has no live
     /// session. The project folder comes from the card's explicit setting or the zone it sits in.
     /// </summary>
     private IReadOnlyList<AgentSessionCardLocation> ListAgentCards()
-    {
-        if (_annotationDocument == null) return [];
-        var zones = _placeholderWorkspace?.Document.Zones ?? [];
-        var cards = new List<AgentSessionCardLocation>();
-        foreach (var item in _annotationDocument.Items)
-        {
-            if (!MissionAgentCard.IsCard(item)) continue;
-            var project = AgentCardContext.ProjectAt(zones, item);
-            string? folder = string.IsNullOrWhiteSpace(item.AgentWorkingFolder)
-                ? project?.ProjectFolderPath
-                : item.AgentWorkingFolder;
-            cards.Add(new(item.Id, new MissionAgentCard(item).Name, item.DesktopId, item.Bounds,
-                item.InInventory, folder, item.AgentRole,
-                AgentTemplateStore.ResolveDockedNoteText(
-                    item.Id, AgentPlugKind.Role, item.AgentPlugs?.Slots, _annotationDocument)));
-        }
-        return cards;
-    }
+        => _annotationDocument == null
+            ? []
+            : AgentSessionDirectoryBuilder.Cards(_annotationDocument.Items,
+                _placeholderWorkspace?.Document.Zones ?? [], _annotationDocument);
 
     /// <summary>Cards stay listed when the terminal backend fails; only the session facts are lost.</summary>
     private AgentSessionDirectory CardsWithoutSessions()
     {
-        try
-        {
-            return AgentSessionDirectoryBuilder.Build(
-                [], _annotationDesktop(), LocateAgentSessionCard, ListAgentCards);
-        }
+        try { return BuildDirectory([]); }
         catch (Exception ex)
         {
             TrayApp.Log("Agent cards refresh failed: " + ex);
