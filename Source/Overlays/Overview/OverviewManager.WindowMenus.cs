@@ -24,15 +24,13 @@ internal sealed partial class OverviewManager
         var window = _windows.Windows[hit].HWnd;
         if (Control.FromHandle(window) is PlaceholderForm card)
         {
-            PInvoke.SetForegroundWindow((HWND)pass.Handle);
             _activeCardMenu = card.ContextMenuStrip; // Borrowed; the card owns disposal.
             if (_activeCardMenu != null)
             {
                 AddWindowPeekCommand(_activeCardMenu, pass, window, borrowed: true);
                 AddMainPlaceholderFlight(_activeCardMenu, pass, window);
-                CanvasZOrder.RegisterPriorityMenu(_activeCardMenu);
+                ShowCanvasContextMenu(_activeCardMenu, pass, location);
             }
-            card.ShowContextMenu(pass, location);
         }
         else if (_placeholderWorkspace?.GetWindowContextItem(window) is { } id)
         {
@@ -102,7 +100,9 @@ internal sealed partial class OverviewManager
 
     private static void ShowCanvasContextMenu(ContextMenuStrip menu, OverviewOverlay pass, Point location)
     {
-        PInvoke.SetForegroundWindow((HWND)pass.Handle);
+        HWND owner = (HWND)pass.Handle;
+        if (PInvoke.GetForegroundWindow() != owner)
+            PInvoke.SetForegroundWindow(owner);
         CanvasZOrder.RegisterPriorityMenu(menu);
         menu.Show(pass, location);
     }

@@ -356,16 +356,20 @@ internal static class CanvasZOrder
         menu.Closed += (_, _) => RemoveTracked();
     }
 
-    private static void TrackPriorityPopup(IntPtr hwnd)
+    private static void TrackPriorityPopup(IntPtr hwnd, bool frameworkRaised = false)
     {
         if (hwnd == IntPtr.Zero || !PInvoke.IsWindow((HWND)hwnd))
             return;
 
         PriorityPopups[hwnd] = 0;
+        if (frameworkRaised && IsTopmostWindow(hwnd))
+            return;
+
         PInvoke.SetWindowPos((HWND)hwnd, (HWND)HwndTopmost, 0, 0, 0, 0,
             SET_WINDOW_POS_FLAGS.SWP_NOMOVE
             | SET_WINDOW_POS_FLAGS.SWP_NOSIZE
-            | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
+            | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
+            | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
     }
 
     internal static unsafe bool IsCloaked(HWND window)
@@ -409,7 +413,9 @@ internal static class CanvasZOrder
             if (trackedHandle != IntPtr.Zero && trackedHandle != handle)
                 PriorityPopups.TryRemove(trackedHandle, out _);
             trackedHandle = handle;
-            TrackPriorityPopup(handle);
+            // WinForms already raises the menu before Opened. Register its position
+            // as a ceiling without reshuffling the canvas that owns the menu.
+            TrackPriorityPopup(handle, frameworkRaised: true);
         };
 
         dropDown.Closed += (_, _) => RemoveTracked();
