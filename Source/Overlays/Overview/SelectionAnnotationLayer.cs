@@ -35,7 +35,8 @@ internal sealed class SelectionAnnotationLayer(CanvasSelection selection, Func<I
             if (isSelected) dc.DrawRectangle(null, pen, Project(bounds));
 
             // Only the focused item exposes ports; notes and shapes anchor like cards.
-            if (ConnectionCanvasTool.IsConnectable(item) && isSelected)
+            if (selected.Count == 1 && ConnectionCanvasTool.IsConnectable(item) && isSelected
+                && AnnotationGeometry.ShowHandles(bounds, context.View))
             {
                 foreach (var port in ports)
                 {

@@ -189,7 +189,7 @@ internal sealed class CanvasAnnotationLayer(AnnotationDocument document, Annotat
             {
                 dc.DrawRectangle(null,new Pen(Brushes.DeepSkyBlue,2),rect);
                 double half = AnnotationGeometry.HandleSize/2;
-                foreach (var handle in AnnotationGeometry.Handles(item))
+                foreach (var handle in AnnotationGeometry.ShowHandles(item, context.View) ? AnnotationGeometry.Handles(item) : [])
                 {
                     var p = context.View.LocalToDip(context.View.WorldToLocal(handle));
                     dc.DrawRoundedRectangle(Brushes.White,new Pen(Brushes.DodgerBlue,2),new Rect(p.X-half,p.Y-half,half*2,half*2),2,2);
