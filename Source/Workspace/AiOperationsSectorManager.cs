@@ -11,7 +11,7 @@ internal sealed class AiOperationsSectorManager
 {
     private readonly WorkspaceService _workspace;
     private readonly AnnotationDocument _annotations;
-    private readonly AnnotationPersistence? _annotationStore;
+    private readonly IAnnotationStore? _annotationStore;
     private readonly ITeamTelemetryProvider _telemetry;
 
     public CanvasPoint SectorOrigin { get; } = new(8000, 1000);
@@ -71,7 +71,7 @@ internal sealed class AiOperationsSectorManager
     public AiOperationsSectorManager(
         WorkspaceService workspace,
         AnnotationDocument annotations,
-        AnnotationPersistence? annotationStore,
+        IAnnotationStore? annotationStore,
         ITeamTelemetryProvider telemetry)
     {
         _workspace = workspace;

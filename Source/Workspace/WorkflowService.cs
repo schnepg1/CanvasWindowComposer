@@ -19,9 +19,9 @@ internal sealed class WorkflowService : IWorkflowService
 {
     private readonly WorkspaceService _workspace;
     private readonly AnnotationDocument _annotations;
-    private readonly AnnotationPersistence? _annotationStore;
+    private readonly IAnnotationStore? _annotationStore;
 
-    public WorkflowService(WorkspaceService workspace, AnnotationDocument annotations, AnnotationPersistence? annotationStore = null)
+    public WorkflowService(WorkspaceService workspace, AnnotationDocument annotations, IAnnotationStore? annotationStore = null)
     {
         _workspace = workspace;
         _annotations = annotations;

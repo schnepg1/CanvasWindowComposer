@@ -9,12 +9,10 @@ internal static class AgentCardContext
 {
     // Nested projects use the smallest enclosing area; mission frames are not projects.
     internal static WorkspaceZone? ProjectAt(IEnumerable<WorkspaceZone> zones, CanvasAnnotation card)
-        => ProjectAt(zones, card.DesktopId, card.A);
+        => ZoneGeometry.ProjectAt(zones, card);
 
     internal static WorkspaceZone? ProjectAt(IEnumerable<WorkspaceZone> zones, Guid desktopId, CanvasPoint point)
-        => zones.Where(zone => zone.DesktopId == desktopId && !zone.IsMission && !zone.IsTemporaryArea
-            && CanvasSelection.Contains(new(zone.Bounds.X, zone.Bounds.Y, zone.Bounds.W, zone.Bounds.H), point))
-            .OrderBy(zone => zone.Bounds.W * zone.Bounds.H).ThenBy(zone => zone.Id).FirstOrDefault();
+        => ZoneGeometry.ProjectAt(zones, desktopId, point);
 
     /// <summary>
     /// Resolves the working folder according to the 3-tier working environment hierarchy:

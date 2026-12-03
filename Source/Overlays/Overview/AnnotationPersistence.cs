@@ -6,7 +6,7 @@ using System.Text.Json;
 
 namespace CanvasDesktop.Overlays;
 
-internal sealed class AnnotationPersistence
+internal sealed class AnnotationPersistence : IAnnotationStore
 {
     internal sealed class FileDocument
     {

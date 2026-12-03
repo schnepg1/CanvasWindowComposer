@@ -38,6 +38,10 @@ first.
 operation needs a dialog, add an interface method or callback here and implement
 the window in `Source/Application/`.
 
+The dependency runs one way: overlays and the application may use workspace
+types, but workspace code may not use overlay types.
+`Tests/Workspace/SubsystemLayeringTests.cs` enforces that.
+
 The namespace is `CanvasDesktop.Workspace`. Do not add UI framework usings to new
 model, persistence or matching files — those files must stay testable without a
 desktop.

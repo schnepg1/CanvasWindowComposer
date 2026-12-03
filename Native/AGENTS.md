@@ -13,7 +13,7 @@ Read [../AGENTS.md](../AGENTS.md) first for Phase 0 triage and worktree rules.
 | `Native/WindowInteraction/InputProbe.cpp` | Test-only probe (`CanvasInputProbe.exe`). |
 | `NativeMethods.txt` | CsWin32 source generator input, read by the app project. |
 
-Binaries are produced into `obj/native/<Configuration>/{x64,x86}/bin/` and copied
+Binaries are produced into `Source/obj/native/<Configuration>/{x64,x86}/bin/` and copied
 to `native/{x64,x86}/` in the app output by the app project's
 `BuildNativeInteractionInput` target. That target only reruns when the sources,
 `CMakeLists.txt` or `Tools/Build-InteractionInput.ps1` change.
@@ -24,7 +24,7 @@ The app project builds the native pieces automatically. To build them alone:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File Tools/Build-InteractionInput.ps1 `
-  -OutputDirectory obj/native/Release -Configuration Release
+  -OutputDirectory Source/obj/native/Release -Configuration Release
 ```
 
 A CMake toolchain plus the Visual C++ build tools are required. In CI the build

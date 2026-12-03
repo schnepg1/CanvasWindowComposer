@@ -34,15 +34,15 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Update="..\Docs\Icons\icon_128.png">
+    <None Include="..\Docs\Icons\icon_128.png">
       <Pack>True</Pack>
       <PackagePath>\</PackagePath>
     </None>
-    <None Update="..\LICENSE">
+    <None Include="..\LICENSE">
       <Pack>True</Pack>
       <PackagePath>\</PackagePath>
     </None>
-    <None Update="..\README.md">
+    <None Include="..\README.md">
       <Pack>True</Pack>
       <PackagePath>\</PackagePath>
     </None>
