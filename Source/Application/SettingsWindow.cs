@@ -21,7 +21,7 @@ internal sealed class SettingsWindow : Window
     public SettingsWindow(AppConfig config, Action applied, bool zoomOnly = false)
     {
         ZoomOnly = zoomOnly;
-        Title = "Settings · Canvas"; Width = 580; Height = 820; MinWidth = 440; MinHeight = 420;
+        Title = "Settings · Canvas"; Width = 760; Height = 820; MinWidth = 600; MinHeight = 420;
         if (zoomOnly) { Title = "Zoom settings · Canvas"; Width = 460; Height = 760; MinWidth = 360; }
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         ZoneTheme.Apply(this);
@@ -31,10 +31,27 @@ internal sealed class SettingsWindow : Window
         footer.Children.Add(_status);
         var actions = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new Thickness(0, 12, 0, 0) };
         var body = new StackPanel();
+        var navigation = new StackPanel { Width = 155, Margin = new Thickness(0, 0, 18, 0) };
+        if (!zoomOnly)
+        {
+            DockPanel.SetDock(navigation, Dock.Left);
+            root.Children.Add(navigation);
+        }
         root.Children.Add(new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Padding = new Thickness(0, 0, 12, 0) });
-        void Heading(string text) => body.Children.Add(new TextBlock { Text = text, FontSize = 22,
-            FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 8, 0, 12) });
+        void Heading(string text)
+        {
+            var heading = new TextBlock { Text = text, FontSize = 22,
+                FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 8, 0, 12) };
+            body.Children.Add(heading);
+            if (!zoomOnly)
+            {
+                var button = ZoneTheme.Button(text, () => heading.BringIntoView());
+                button.HorizontalContentAlignment = HorizontalAlignment.Left;
+                button.Margin = new Thickness(0, 0, 0, 6);
+                navigation.Children.Add(button);
+            }
+        }
         void Hint(string text) => body.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap,
             FontSize = 12, Foreground = ZoneTheme.Brush("#A7B3C9"), Margin = new Thickness(0, 0, 0, 12) });
         CheckBox Option(string text, bool value)
@@ -170,6 +187,7 @@ internal sealed class SettingsWindow : Window
         body.Children.Add(_dictationBootTimeout);
         Hint($"Maximum time in seconds to wait for the transcription server to boot and report ready ({DictationBootOptions.MinimumTimeoutSeconds}..{DictationBootOptions.MaximumTimeoutSeconds}, default: {DictationBootOptions.DefaultTimeoutSeconds}).");
         if (zoomOnly) body.Children.Clear();
+        else Heading("Zoom");
         _zoomSettings = new ZoomSettingsControl(preferences);
         body.Children.Add(_zoomSettings);
         var save = ZoneTheme.Button("Save settings", () =>

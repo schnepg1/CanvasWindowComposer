@@ -160,6 +160,7 @@ public sealed class CanvasSelectionTool(CanvasSelection selection, Func<IReadOnl
         _snapshot=null; Marquee=null; Offset=default; MovePreview = null;
         if (move != null) MoveRequested?.Invoke(move);
     }
+    public CanvasCursor CursorAt(CanvasPointer p) => hit(p) != null ? CanvasCursor.Move : CanvasCursor.Default;
     public void Cancel()
     {
         if (_snapshot != null && _marquee && selection.Desktop == _desktop) selection.Replace(_previous);

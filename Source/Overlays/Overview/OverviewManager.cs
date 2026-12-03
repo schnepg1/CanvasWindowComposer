@@ -363,6 +363,7 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
         _agentPlugTool = new(ProbeAgentPlugDrag, ClassifyAgentPlugDrop, CommitAgentPlugDrop, ClickAgentPlug);
         _zoneTool = new ZoneCanvasTool(() => _zones != null,
             () => _zones?.Items ?? Array.Empty<ZoneView>(), ZoneMoveMembers);
+        _zoneTool.ShowResizeHandles = ShowProjectResizeHandles;
         _zoneTool.Completed += OnZoneToolCompleted;
         _zoneTool.SelectionChanged += RefreshToolPreview;
         _tools.SetTool(_zoneTool);

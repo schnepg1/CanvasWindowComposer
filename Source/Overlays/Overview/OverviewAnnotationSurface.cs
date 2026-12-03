@@ -22,6 +22,7 @@ internal sealed record OverviewAnnotationSnapshot(
     IReadOnlyList<PlaceholderAnnotation> Placeholders, bool ShowHints, StartupIntroFrame? Intro, bool ShowIntroTitle, string? ToolHint = null,
     bool ReduceMotion = false, long? Timestamp = null, bool MotionActive = false, Guid? SelectedZoneId = null)
 {
+    public bool ShowZoneResizeHandles { get; init; } = true;
     public IReadOnlyList<WorldRect> BackgroundOccluders { get; init; } = Array.Empty<WorldRect>();
     public string WindowStats { get; init; } = "Active: 0  ·  Minimized: 0 (auto: 0)";
     public string MinimizationStatus { get; init; } = "Auto-minimize: off";

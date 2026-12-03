@@ -267,8 +267,6 @@ internal sealed class PlaceholderForm : Form, IWorkspacePlaceholder
         base.WndProc(ref m);
     }
 
-    internal void ShowContextMenu(Control owner, Point location) => _menu.Show(owner, location);
-
     protected override void Dispose(bool disposing)
     {
         if (disposing)

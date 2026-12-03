@@ -1,5 +1,6 @@
 using CanvasDesktop;
 using CanvasDesktop.CanvasView;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Windows.Win32;
 using Windows.Win32.Foundation;
@@ -52,14 +53,55 @@ public class OverviewToolIntegrationTests
             rig.Api.AddWindow(card.Handle, 100, 100, 400, 300, pid: (uint)Environment.ProcessId, manageable: false);
             using var overview = new OverviewManager(rig.Canvas, rig.Wm, rig.Api, rig.Input, config);
             overview.AttachPlaceholderWorkspace(rig.Workspace);
+            overview.AttachAnnotations(rig.Desktops, System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"canvas-zorder-{Guid.NewGuid()}", "annotations.json"));
             overview.TransitionTo(OverviewMode.Zooming);
-            bool opened = false; card.ContextMenuStrip!.Opened += (_, _) => opened = true;
             var pass = (OverviewOverlay)Control.FromHandle(overview.MonitorHandles[0])!;
+            var native = new Win32WindowInteractionApi();
+            Assert.True(native.Activate(pass.Handle));
+            Application.DoEvents();
+            var annotationWindow = Assert.IsType<System.Windows.Interop.HwndSource>(
+                System.Windows.PresentationSource.FromVisual(pass.AnnotationSurface!));
+            Assert.True(CanvasZOrder.IsWindowAbove(annotationWindow.Handle, pass.Handle));
+
+            var menu = Assert.IsType<WorkspaceContextMenu>(card.ContextMenuStrip);
+            using var observer = new MenuRaiseObserver();
+            // This handler runs before Canvas registers its own Opened handler.
+            menu.Opened += (_, _) => observer.AssignHandle(menu.Handle);
             pass.OnMouseButtonDown!(pass, new(MouseButtons.Right, 1, 300, 250, 0));
-            Assert.True(opened);
-            Assert.Contains(card.ContextMenuStrip.Items.OfType<ToolStripMenuItem>(), i => i.Text == "Rename…");
-            card.ContextMenuStrip.Close();
+            Assert.True(menu.Visible);
+            Assert.Equal(0, observer.TopmostRequests);
+            Assert.Equal(1, CanvasZOrder.ActivePriorityPopupCount);
+            Assert.Equal((HWND)pass.Handle, PInvoke.GetForegroundWindow());
+            Assert.True(CanvasZOrder.IsWindowAbove(menu.Handle, annotationWindow.Handle));
+            Assert.True(CanvasZOrder.IsWindowAbove(annotationWindow.Handle, pass.Handle));
+
+            pass.OnMouseButtonUp!(pass, new(MouseButtons.Right, 1, 300, 250, 0));
+            overview.RefreshConfig();
+            Application.DoEvents();
+            Assert.True(menu.Visible);
+            Assert.True(CanvasZOrder.IsWindowAbove(menu.Handle, annotationWindow.Handle));
+            Assert.True(CanvasZOrder.IsWindowAbove(annotationWindow.Handle, pass.Handle));
+            Assert.Contains(menu.Items.OfType<ToolStripMenuItem>(), i => i.Text == "Rename…");
+            menu.Close();
+            Assert.Equal(0, CanvasZOrder.ActivePriorityPopupCount);
         });
+
+    private sealed class MenuRaiseObserver : NativeWindow, IDisposable
+    {
+        public int TopmostRequests { get; private set; }
+
+        protected override void WndProc(ref Message message)
+        {
+            // WINDOWPOS starts with hwnd followed by hwndInsertAfter.
+            if (message.Msg == CanvasZOrder.WM_WINDOWPOSCHANGING
+                && Marshal.ReadIntPtr(message.LParam, IntPtr.Size) == CanvasZOrder.HwndTopmost)
+                TopmostRequests++;
+
+            base.WndProc(ref message);
+        }
+
+        public void Dispose() => ReleaseHandle();
+    }
 
     [Theory]
     [InlineData(true)]

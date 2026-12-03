@@ -18,6 +18,7 @@ internal sealed class ZoneCanvasTool : ICanvasTool
 
     public Guid? SelectedZoneId { get; private set; }
     public event Action? SelectionChanged;
+    public Func<bool> ShowResizeHandles { get; set; } = () => true;
 
     public void SelectZone(Guid? zoneId)
     {
@@ -99,7 +100,7 @@ internal sealed class ZoneCanvasTool : ICanvasTool
 
     private (ZoneView Zone, ZoneResizeCorner Corner)? HitCorner(CanvasPointer pointer)
     {
-        if (SelectedZoneId is not { } selectedId) return null;
+        if (!ShowResizeHandles() || SelectedZoneId is not { } selectedId) return null;
         var zones = _zones();
         for (int i = zones.Count - 1; i >= 0; i--)
         {

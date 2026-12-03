@@ -22,7 +22,7 @@ internal readonly record struct TopmostWindowCandidate(
 /// Centralizes Z-order placement for Canvas topmost surfaces and floating panels so they remain
 /// in the <c>WS_EX_TOPMOST</c> band strictly below the Windows Taskbar / shell tray popups
 /// (when <c>ShowTaskbarInCanvas</c> is enabled) and strictly below Canvas's own active priority
-/// menus in all modes. Never mutates Explorer's own Z-order or steals foreground focus.
+/// popups in all modes. Never mutates Explorer's own Z-order or steals foreground focus.
 /// </summary>
 internal static class CanvasZOrder
 {
@@ -318,6 +318,15 @@ internal static class CanvasZOrder
         AttachDropDownTracking(menu);
     }
 
+    public static void RegisterPriorityWindow(Window window)
+    {
+        IntPtr hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd == IntPtr.Zero || !PriorityPopups.TryAdd(hwnd, 0))
+            return;
+
+        window.Closed += (_, _) => PriorityPopups.TryRemove(hwnd, out _);
+    }
+
     public static void RegisterPriorityMenu(WpfContextMenu menu)
     {
         if (!TrackedWpfMenus.TryAdd(menu, new object()))
@@ -356,16 +365,20 @@ internal static class CanvasZOrder
         menu.Closed += (_, _) => RemoveTracked();
     }
 
-    private static void TrackPriorityPopup(IntPtr hwnd)
+    private static void TrackPriorityPopup(IntPtr hwnd, bool frameworkRaised = false)
     {
         if (hwnd == IntPtr.Zero || !PInvoke.IsWindow((HWND)hwnd))
             return;
 
         PriorityPopups[hwnd] = 0;
+        if (frameworkRaised && IsTopmostWindow(hwnd))
+            return;
+
         PInvoke.SetWindowPos((HWND)hwnd, (HWND)HwndTopmost, 0, 0, 0, 0,
             SET_WINDOW_POS_FLAGS.SWP_NOMOVE
             | SET_WINDOW_POS_FLAGS.SWP_NOSIZE
-            | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
+            | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
+            | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
     }
 
     internal static unsafe bool IsCloaked(HWND window)
@@ -409,7 +422,9 @@ internal static class CanvasZOrder
             if (trackedHandle != IntPtr.Zero && trackedHandle != handle)
                 PriorityPopups.TryRemove(trackedHandle, out _);
             trackedHandle = handle;
-            TrackPriorityPopup(handle);
+            // WinForms already raises the menu before Opened. Register its position
+            // as a ceiling without reshuffling the canvas that owns the menu.
+            TrackPriorityPopup(handle, frameworkRaised: true);
         };
 
         dropDown.Closed += (_, _) => RemoveTracked();

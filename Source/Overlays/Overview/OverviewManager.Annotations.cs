@@ -897,7 +897,7 @@ internal sealed class OverviewAnnotationToolRouter(AnnotationCanvasTool annotati
             CanvasPointerOwner.ConnectionTool => CanvasCursor.Crosshair,
             CanvasPointerOwner.AnnotationTool => annotations.CursorAt(p),
             CanvasPointerOwner.ZoneTool => Zone(),
-            _ => annotations.CursorAt(p)
+            _ => selection.CursorAt(p)
         };
     }
 

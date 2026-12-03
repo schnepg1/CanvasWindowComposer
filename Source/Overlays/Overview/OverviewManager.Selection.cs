@@ -44,6 +44,16 @@ internal sealed partial class OverviewManager
         };
     }
 
+    // A project selection automatically includes its descendants. It remains a single
+    // project gesture unless the selection also contains unrelated items.
+    private bool ShowProjectResizeHandles()
+    {
+        var ids = Selection.Ids;
+        if (ids.Count <= 1) return true;
+        if (_zoneTool.SelectedZoneId is not { } project) return false;
+        return CanvasSelection.Expand([new(CanvasItemKind.Project, project)], SelectionItems()).SetEquals(ids);
+    }
+
     /// <summary>The focused project, which owns the resize handles of its area.</summary>
     internal Guid? FocusedZoneId => _zoneTool.SelectedZoneId;
 

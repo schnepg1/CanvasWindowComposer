@@ -655,8 +655,20 @@ public static class AnnotationGeometry
             return Math.Pow((p.X-x-w/2)/(w/2+8),2)+Math.Pow((p.Y-y-h/2)/(h/2+8),2)<=1;
         return p.X>=x-8 && p.Y>=y-8 && p.X<=x+w+8 && p.Y<=y+h+8;
     }
+    // Keep handles separated and usable in screen space, independent of monitor DPI.
+    public static bool ShowHandles(CanvasRect bounds, CanvasViewTransform view, bool line = false)
+    {
+        var r = view.WorldToDip(bounds);
+        return line ? Math.Sqrt(r.Width * r.Width + r.Height * r.Height) >= 48
+            : r.Width >= 48 && r.Height >= 48;
+    }
+
+    public static bool ShowHandles(CanvasAnnotation item, CanvasViewTransform view) =>
+        ShowHandles(item.Bounds, view, item.Kind == AnnotationKind.Arrow);
+
     public static int HandleAt(CanvasAnnotation item, CanvasPointer pointer)
     {
+        if (!ShowHandles(item, pointer.View)) return -1;
         var local = pointer.View.LocalToDip(pointer.Position);
         var handles = Handles(item);
         int nearest = -1;
