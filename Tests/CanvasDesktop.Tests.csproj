@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <Compile Remove="Ai\Module\**" />
+    <Compile Remove="Ai\obj\**" />
     <Compile Remove="Dictation\**" />
     <Compile Include="..\Tools\PerformanceHarness\PresentationProfile.cs" Link="Harness\PresentationProfile.cs" />
     <Using Include="Xunit" />
