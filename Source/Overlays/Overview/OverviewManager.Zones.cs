@@ -385,7 +385,7 @@ internal sealed partial class OverviewManager
                 _zoneTool.Gesture.Armed || _zoneTool.Gesture.Kind == ZoneGestureKind.Draw, _zoneTool.Gesture.Ghosts, _annotationCards,
                 !IsStartupIntroActive && context == null, _startupIntroFrame, p.Screen.Primary, _interactionError ?? _annotationError, reduceMotion: reduceMotion, timestamp: timestamp,
                 motionActive: MotionActive, selectedZoneId: _zoneTool.SelectedZoneId)
-                with { BackgroundOccluders = BackgroundOccluders(camera), WindowStats = WindowStats(),
+                with { ShowZoneResizeHandles = ShowProjectResizeHandles(), BackgroundOccluders = BackgroundOccluders(camera), WindowStats = WindowStats(),
                     VisualAgentCardBounds = _visualAgentCardBounds, AgentCables = _cablePoses,
                     DockedNotes = DockedNotesForFrame(), EditingDockedNote = _dockedTrayEdit?.Note.Id,
                     AgentContextCircles = contextCircles,

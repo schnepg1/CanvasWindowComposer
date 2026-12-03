@@ -614,7 +614,7 @@ internal sealed partial class OverviewManager
 
     private (int Index, WindowResizeEdge Edge) HitWindowResizeEdge(OverviewOverlay pass, int x, int y)
     {
-        if (CurrentMode != OverviewMode.Zooming || IsStartupIntroActive)
+        if (CurrentMode != OverviewMode.Zooming || IsStartupIntroActive || Selection.Ids.Count > 1)
             return (-1, WindowResizeEdge.None);
 
         var b = pass.Screen.Bounds;
@@ -627,7 +627,8 @@ internal sealed partial class OverviewManager
             var entry = _windows.Windows[i];
             if (entry.ScreenFixed || entry.World.InInventory) continue;
             var localRect = view.WorldToLocal(new CanvasRect(entry.World.X, entry.World.Y, entry.World.W, entry.World.H));
-            var edge = WindowResizeLayout.HitTest(localRect, x, y);
+            var edge = AnnotationGeometry.ShowHandles(new CanvasRect(entry.World.X, entry.World.Y, entry.World.W, entry.World.H), view)
+                ? WindowResizeLayout.HitTest(localRect, x, y) : WindowResizeEdge.None;
             if (edge != WindowResizeEdge.None)
                 return (i, edge);
 

@@ -52,7 +52,7 @@ internal sealed class ZoneAnnotationLayer : IOverviewAnnotationLayer
         dc.DrawRoundedRectangle(preview ? new SolidColorBrush(Color.FromArgb(22, color.R, color.G, color.B)) : null,
             pen, rect, 8, 8);
         if (fullName.Length == 0) return;
-        if (!preview && isSelected && !mission)
+        if (!preview && isSelected && !mission && context.Frame.ShowZoneResizeHandles)
             foreach (var handle in ZoneResizeLayout.Get(b, context.View))
                 dc.DrawRoundedRectangle(brush, new Pen(Brushes.White, 1),
                     new Rect(handle.Rect.X / context.Dpi.DpiScaleX, handle.Rect.Y / context.Dpi.DpiScaleY,

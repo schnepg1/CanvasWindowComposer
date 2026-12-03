@@ -15,6 +15,22 @@ public class ConnectionCanvasToolTests
         => new(0, new(x, y), button, CanvasModifiers.None, new CanvasViewTransform(0, 0, 1.0, new(0, 0, 1920, 1080)));
 
     [Fact]
+    public void HandlesRequireOneSelectionAndEnoughScreenSpace()
+    {
+        var selection = new CanvasSelection();
+        var a = new CanvasSelectionItem(new(CanvasItemKind.Window, Guid.NewGuid()), new(100, 100, 200, 200));
+        var b = new CanvasSelectionItem(new(CanvasItemKind.Window, Guid.NewGuid()), new(400, 100, 200, 200));
+        var tool = new ConnectionCanvasTool(new AnnotationDocument(), () => Desktop, () => [a, b], selection);
+        selection.Replace([a.Key]);
+        Assert.NotNull(tool.FindHandleAt(Pointer(200, 100)));
+        var zoomedOut = new CanvasPointer(0, new(20, 10), CanvasPointerButton.Left, CanvasModifiers.None,
+            new CanvasViewTransform(0, 0, .1, new(0, 0, 1920, 1080)));
+        Assert.Null(tool.FindHandleAt(zoomedOut));
+        selection.Replace([a.Key, b.Key]);
+        Assert.Null(tool.FindHandleAt(Pointer(200, 100)));
+    }
+
+    [Fact]
     public void FindSnapTarget_OverlappingItems_PrefersTheSmallestUnderThePointer()
     {
         var doc = new AnnotationDocument();

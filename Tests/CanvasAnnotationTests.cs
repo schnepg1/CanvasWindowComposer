@@ -10,6 +10,25 @@ public class CanvasAnnotationTests
         =>new(0,new(x,y),CanvasPointerButton.Left,flags,view??new CanvasViewTransform(0,0,1,new(0,0,1920,1080)));
 
     [Fact]
+    public void SmallSelectedAnnotationMovesInsteadOfResizing()
+    {
+        var item = Item(AnnotationKind.Rectangle);
+        var doc = new AnnotationDocument([item]);
+        var tool = new AnnotationCanvasTool(doc, () => Desktop);
+        tool.SetMode(AnnotationMode.Select); tool.Select(item.Id);
+        Assert.True(tool.HasHandleAt(Pointer(10, 20)));
+        var view = new CanvasViewTransform(0, 0, .1, new(0, 0, 1920, 1080));
+        var start = Pointer(1, 2, view: view);
+        Assert.False(tool.HasHandleAt(start));
+        Assert.Equal(CanvasCursor.Move, tool.CursorAt(start));
+        tool.PointerDown(start);
+        tool.PointerUp(Pointer(3, 4, view: view));
+        Assert.Equal(item.Translate(20, 20), Assert.Single(doc.Items));
+        Assert.True(AnnotationGeometry.ShowHandles(Item(AnnotationKind.Arrow) with { B = new(110, 20) },
+            new CanvasViewTransform(0, 0, 1, new(0, 0, 1920, 1080))));
+    }
+
+    [Fact]
     public void InvalidEditsNeverChangeDocumentOrHistory()
     {
         var item=Item(); var doc=new AnnotationDocument([item]);
@@ -212,13 +231,13 @@ public class CanvasAnnotationTests
     }
 
     [Fact]
-    public void TitleScalingPreviewsLiveAndCommitsAsOneUndoStepAtAnyZoom()
+    public void TitleScalingPreviewsLiveAndCommitsAsOneUndoStepWhenHandlesVisible()
     {
         var title = Item(AnnotationKind.Text) with { Text="PROJECTS", FontSize=200 };
         var document = new AnnotationDocument([title]);
         var tool = new AnnotationCanvasTool(document,()=>Desktop);
         tool.SetMode(AnnotationMode.Select); tool.Select(title.Id);
-        var view = new CanvasViewTransform(-50,-50,.25,new(0,0,1920,1080),1.5,1.5);
+        var view = new CanvasViewTransform(-50,-50,.8,new(0,0,1920,1080),1.5,1.5);
         CanvasPointer At(CanvasPoint world) => new(0,view.WorldToLocal(world),CanvasPointerButton.Left,CanvasModifiers.None,view);
         tool.PointerDown(At(new(title.Bounds.X+title.Bounds.Width,title.Bounds.Y+title.Bounds.Height)));
         tool.PointerMove(At(new(title.Bounds.X+title.Bounds.Width*4,title.Bounds.Y+title.Bounds.Height*4)));

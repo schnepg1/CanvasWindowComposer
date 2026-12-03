@@ -49,7 +49,7 @@ public sealed class ConnectionCanvasTool : ICanvasTool
     public ConnectionTarget? FindHandleAt(CanvasPointer p)
     {
         var selectedIds = _selection.Ids;
-        if (selectedIds.Count == 0) return null;
+        if (selectedIds.Count != 1) return null;
         ConnectionPort[] ports = [ConnectionPort.Top, ConnectionPort.Right, ConnectionPort.Bottom, ConnectionPort.Left];
 
         var pointerDip = p.View.LocalToDip(p.Position);
@@ -58,7 +58,7 @@ public sealed class ConnectionCanvasTool : ICanvasTool
         // to normal selection instead of silently spawning a connection.
         foreach (var item in _items())
         {
-            if (!selectedIds.Contains(item.Key) || !IsConnectable(item)) continue;
+            if (!selectedIds.Contains(item.Key) || !IsConnectable(item) || !AnnotationGeometry.ShowHandles(item.Bounds, p.View)) continue;
             if (!IsPointerNearBounds(item.Bounds, p.World, p.View.Zoom, 40)) continue;
 
             foreach (var port in ports)
