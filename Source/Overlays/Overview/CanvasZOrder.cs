@@ -22,7 +22,7 @@ internal readonly record struct TopmostWindowCandidate(
 /// Centralizes Z-order placement for Canvas topmost surfaces and floating panels so they remain
 /// in the <c>WS_EX_TOPMOST</c> band strictly below the Windows Taskbar / shell tray popups
 /// (when <c>ShowTaskbarInCanvas</c> is enabled) and strictly below Canvas's own active priority
-/// menus in all modes. Never mutates Explorer's own Z-order or steals foreground focus.
+/// popups in all modes. Never mutates Explorer's own Z-order or steals foreground focus.
 /// </summary>
 internal static class CanvasZOrder
 {
@@ -316,6 +316,15 @@ internal static class CanvasZOrder
     {
         if (menu == null) return;
         AttachDropDownTracking(menu);
+    }
+
+    public static void RegisterPriorityWindow(Window window)
+    {
+        IntPtr hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd == IntPtr.Zero || !PriorityPopups.TryAdd(hwnd, 0))
+            return;
+
+        window.Closed += (_, _) => PriorityPopups.TryRemove(hwnd, out _);
     }
 
     public static void RegisterPriorityMenu(WpfContextMenu menu)

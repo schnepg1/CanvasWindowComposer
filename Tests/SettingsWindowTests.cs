@@ -1,6 +1,10 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using CanvasDesktop;
+using Windows.Win32;
+using Windows.Win32.Foundation;
+using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace CanvasDesktop.Tests;
 
@@ -201,7 +205,7 @@ public class SettingsWindowTests
 
     [Fact]
     [Trait("Category", "NativeRendering")]
-    public void SettingsPopupIsOwnedAboveCanvasAndEscapeAndHideCloseOnlyThePopup()
+    public void SettingsPopupStaysAboveCanvasPanelsAndEscapeAndHideCloseOnlyThePopup()
         => WorkspaceViewTests.OnSta(() =>
         {
             string directory = Path.Combine(Path.GetTempPath(), "canvas-settings-owner-" + Guid.NewGuid().ToString("N"));
@@ -211,6 +215,10 @@ public class SettingsWindowTests
                 var canvas = new Canvas(); var api = new FakeWindowApi(); var input = new FakeInputRouter();
                 using var wm = new WindowManager(canvas, api, config, input, new FakeClock());
                 using var overview = new OverviewManager(canvas, wm, api, input, config);
+                var desktops = new FakeVirtualDesktops();
+                using var stateCache = new DesktopStateCache(canvas, wm, overview, desktops);
+                overview.AttachAnnotations(desktops, Path.Combine(directory, "annotations.json"), stateCache);
+                using var minimap = new MinimapOverlay(canvas, input, stateCache, overview: overview);
                 overview.TransitionTo(OverviewMode.Zooming);
                 var pass = Assert.IsType<OverviewOverlay>(System.Windows.Forms.Control.FromHandle(overview.MonitorHandles[0]));
                 var controls = pass.ZoomControls!;
@@ -221,16 +229,82 @@ public class SettingsWindowTests
                 zoomButton.PerformClick();
                 var popup = overview.SettingsPopup!;
                 Assert.True(popup.IsVisible); Assert.True(popup.Topmost);
-                Assert.Contains(new System.Windows.Interop.WindowInteropHelper(popup).Owner, overview.MonitorHandles);
+                var popupInterop = new WindowInteropHelper(popup);
+                Assert.Contains(popupInterop.Owner, overview.MonitorHandles);
+                Assert.True(overview.LayerCoordinator.IsRegistered("Settings"));
+
+                // Force the minimap's independent raise while it is visible,
+                // then refresh all layers, including its subscriber.
+                typeof(MinimapOverlay).GetMethod("RaiseWithoutActivation",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                    .Invoke(minimap, null);
+                Assert.True(CanvasZOrder.IsWindowAbove(popupInterop.Handle, minimap.Handle),
+                    "Settings must stay above an independently raised minimap.");
+                overview.RefreshConfig();
+                var dock = Assert.IsType<UnifiedDockWindow>(overview.UnifiedDock);
+                Assert.True(CanvasZOrder.IsWindowAbove(popupInterop.Handle, new WindowInteropHelper(dock).Handle));
+                Assert.True(CanvasZOrder.IsWindowAbove(popupInterop.Handle, minimap.Handle));
                 Assert.True(overview.CanvasInputSuspended);
                 overview.HandleEscape();
                 Assert.Null(overview.SettingsPopup);
+                Assert.False(overview.LayerCoordinator.IsRegistered("Settings"));
+                Assert.Equal(0, CanvasZOrder.ActivePriorityPopupCount);
                 Assert.Equal(OverviewMode.Zooming, overview.CurrentMode);
                 Assert.False(overview.CanvasInputSuspended);
                 settingsButton.PerformClick();
                 Assert.False(overview.SettingsPopup!.ZoomOnly);
                 overview.TransitionTo(OverviewMode.Hidden);
                 Assert.Null(overview.SettingsPopup);
+            }
+            finally { Directory.Delete(directory, true); }
+        });
+
+    [Fact]
+    [Trait("Category", "NativeRendering")]
+    public void ReopeningDesktopSettingsInCanvasKeepsPendingEdits()
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            string directory = Path.Combine(Path.GetTempPath(), "canvas-settings-reopen-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                using var config = new AppConfig(directory: directory);
+                config.Load();
+                var original = config.Preferences;
+                var canvas = new Canvas();
+                var api = new FakeWindowApi();
+                var input = new FakeInputRouter();
+                using var wm = new WindowManager(canvas, api, config, input, new FakeClock());
+                using var overview = new OverviewManager(canvas, wm, api, input, config);
+
+                // The system tray opens this same standalone Settings entry point.
+                overview.ShowSettings();
+                var window = Assert.IsType<SettingsWindow>(overview.SettingsPopup);
+                Assert.True(window.ShowInTaskbar);
+                Assert.False(window.Topmost);
+                var editor = WorkspaceViewTests.Descendants(window).OfType<ZoomSettingsControl>().Single();
+                var amount = WorkspaceViewTests.Descendants(editor).OfType<Slider>().First();
+                amount.Value = 37;
+                window.WindowState = System.Windows.WindowState.Minimized;
+                overview.ShowSettings();
+                Assert.Same(window, overview.SettingsPopup);
+                Assert.Equal(System.Windows.WindowState.Normal, window.WindowState);
+
+                overview.TransitionTo(OverviewMode.Zooming);
+                overview.ShowSettings();
+                Assert.Same(window, overview.SettingsPopup);
+                Assert.Equal(37, amount.Value);
+                Assert.False(window.ShowInTaskbar);
+                Assert.True(window.Topmost);
+                var interop = new WindowInteropHelper(window);
+                Assert.Contains(interop.Owner, overview.MonitorHandles);
+                var nativeOwner = PInvoke.GetWindow((HWND)interop.Handle, GET_WINDOW_CMD.GW_OWNER);
+                Assert.Equal((HWND)interop.Owner, nativeOwner);
+                Assert.True(CanvasZOrder.IsWindowAbove(interop.Handle, interop.Owner),
+                    "Settings must be above the canvas after switching to its owned presentation.");
+
+                overview.HandleEscape();
+                Assert.Null(overview.SettingsPopup);
+                Assert.Equal(original, config.Preferences);
             }
             finally { Directory.Delete(directory, true); }
         });
