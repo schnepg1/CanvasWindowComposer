@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 // User actions on saved places and explicit window linking.
 internal sealed partial class WorkspaceService

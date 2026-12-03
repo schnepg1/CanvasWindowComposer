@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Platform;
 
 internal enum NativeOperationStatus { Succeeded, Queued, Failed, Cancelled }
 

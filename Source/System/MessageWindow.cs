@@ -1,7 +1,7 @@
 using System;
 using System.Windows.Forms;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Platform;
 
 /// <summary>
 /// Single hidden NativeWindow that handles WM_HOTKEY (Alt+S search, Alt+Q overview, Ctrl+Alt+0..9 bookmarks).

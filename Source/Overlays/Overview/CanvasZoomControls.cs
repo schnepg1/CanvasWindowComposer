@@ -3,7 +3,7 @@ using System.Drawing;
 using System.Globalization;
 using System.Windows.Forms;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>Interactive HUD controls, owned by the monitor overlay like the canvas toolbar.</summary>
 internal sealed class CanvasZoomControls : Form

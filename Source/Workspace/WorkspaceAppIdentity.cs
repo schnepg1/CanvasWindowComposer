@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 /// <summary>Version-independent identity for executables inside the same Store package.</summary>
 internal static class WorkspaceAppIdentity

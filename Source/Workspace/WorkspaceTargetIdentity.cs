@@ -1,7 +1,7 @@
 using System;
 using System.IO;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 internal interface IWorkspaceTargetAdapter
 {

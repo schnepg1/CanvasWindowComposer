@@ -1,7 +1,7 @@
 using System;
 using System.IO;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 // Derived from the executable, never from the caption or the selected target.
 // Unknown apps keep manual arguments available without implying app support.

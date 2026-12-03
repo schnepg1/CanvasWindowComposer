@@ -1,6 +1,6 @@
 using System;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>UI-independent fold lifecycle for the explicitly opened agent sessions drawer.</summary>
 internal sealed class AgentSessionsDrawerState

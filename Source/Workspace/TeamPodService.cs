@@ -1,7 +1,7 @@
 using System;
 using System.Linq;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 /// <summary>Owns persisted mission frames and their task-scoped role layout.</summary>
 internal sealed class TeamPodService(WorkspaceService workspace, AnnotationDocument annotations)
@@ -181,7 +181,7 @@ internal sealed class TeamPodService(WorkspaceService workspace, AnnotationDocum
         next.W = Math.Max(next.W, x + CardWidth + Margin - next.X);
         next.H = Math.Max(next.H, y + CardHeight + Margin - next.Y);
         if (!ZoneGeometry.ValidBounds(next)) return false;
-        string? workingFolder = AgentCardContext.ProjectAt(workspace.Document.Zones, desktop, new(x, y))?.ProjectFolderPath;
+        string? workingFolder = ZoneGeometry.ProjectAt(workspace.Document.Zones, desktop, new(x, y))?.ProjectFolderPath;
         var batch = buildBatch(desktop, x, y, zone.AgentTaskId, workingFolder);
         bool Resize(bool redo)
         {

@@ -1,7 +1,7 @@
 using System;
 using System.Diagnostics;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Platform;
 
 internal interface IDwmThumbnailApi
 {

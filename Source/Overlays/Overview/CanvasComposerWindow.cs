@@ -18,7 +18,7 @@ using MessageBoxButton = System.Windows.MessageBoxButton;
 using MessageBoxImage = System.Windows.MessageBoxImage;
 using TextBlock = System.Windows.Controls.TextBlock;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 internal sealed class CanvasComposerWindow : FluentWindow, IDisposable
 {

@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 // Drawer commands are separate from arrival capture and the saved temporary-zone object.
 internal sealed partial class WorkspaceService

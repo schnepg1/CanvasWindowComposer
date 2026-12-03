@@ -1,6 +1,6 @@
 using System;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Platform;
 
 /// <summary>
 /// Abstracts the monotonic millisecond tick source so timing-dependent

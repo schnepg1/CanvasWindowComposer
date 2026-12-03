@@ -1,7 +1,7 @@
 using System;
 using System.Windows.Media;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 [Flags]
 internal enum IkigaiCircle

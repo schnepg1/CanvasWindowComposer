@@ -4,7 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 internal sealed partial class WorkspaceService : IWorkspaceCommands, IDisposable
 {

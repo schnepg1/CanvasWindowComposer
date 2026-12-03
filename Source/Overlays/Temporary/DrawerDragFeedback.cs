@@ -1,7 +1,7 @@
 using System;
 using System.Windows;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>Adapts drawer capture and item identity to the shared canvas placement preview.</summary>
 internal sealed class DrawerDragFeedback : IDisposable

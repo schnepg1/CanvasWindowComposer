@@ -4,7 +4,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using CanvasDesktop.CanvasView;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Agent;
 
 /// <summary>
 /// Builds a new agent card <see cref="CanvasAnnotation"/> along with its docked Role/Rules notes

@@ -10,7 +10,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using FormsSystemInformation = System.Windows.Forms.SystemInformation;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>Presentation only: the rail, list rows and arrival motion have no workspace ownership.</summary>
 internal sealed class TemporaryDrawerPanel : UserControl

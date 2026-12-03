@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>
 /// Adapts project-area policy to the UI-neutral tool contract. No forms, capture,

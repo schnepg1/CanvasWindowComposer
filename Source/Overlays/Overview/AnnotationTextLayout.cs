@@ -4,7 +4,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.TextFormatting;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>Character wrapping and line metrics shared by saved notes and their inline editor.</summary>
 internal static class AnnotationTextLayout

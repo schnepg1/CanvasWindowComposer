@@ -7,7 +7,7 @@ using System.Windows;
 using System.Windows.Interop;
 using CanvasDesktop.CanvasView;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 internal sealed partial class OverviewManager
 {

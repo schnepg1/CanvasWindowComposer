@@ -6,7 +6,7 @@ using System.Windows.Media;
 using Wpf.Ui.Controls;
 using TextBlock = System.Windows.Controls.TextBlock;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>Cache a real WPF-UI Badge as passive canvas artwork between telemetry updates.</summary>
 internal sealed class TelemetryStatusPill

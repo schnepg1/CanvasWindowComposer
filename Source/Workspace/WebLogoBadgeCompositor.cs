@@ -4,7 +4,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Windows.Media.Imaging;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 /// <summary>
 /// Composites high-resolution web destination logos with a compact host-browser badge

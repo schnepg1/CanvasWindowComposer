@@ -4,7 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 internal sealed class WorkspaceStore : IWorkspaceStore
 {

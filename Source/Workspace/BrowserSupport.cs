@@ -5,7 +5,7 @@ using System.IO;
 using System.Linq;
 using Microsoft.Win32;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 internal sealed record BrowserInstallation(string ExecutablePath, string Name)
 {

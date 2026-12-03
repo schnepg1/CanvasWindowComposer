@@ -1,6 +1,6 @@
 using System;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 // One observation of app content, independent of live bindings and placement.
 // Capture and menu recovery share these rules when creating workspace entries.

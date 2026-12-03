@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Hosting;
 
 /// <summary>
 /// Saves the canvas state per virtual desktop and swaps it on

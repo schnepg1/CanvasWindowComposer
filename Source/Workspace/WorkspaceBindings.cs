@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 // Live bindings are session-only. The upgrade's outstanding adoption records
 // persist this identity separately and never authorize native actions by themselves.

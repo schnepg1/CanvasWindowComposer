@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Core;
 
 /// <summary>Immutable camera snapshot; all coordinates are in the existing screen-pixel space.</summary>
 internal readonly record struct CanvasCamera(double X, double Y, double Zoom)

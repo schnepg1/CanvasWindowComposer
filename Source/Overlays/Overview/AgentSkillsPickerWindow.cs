@@ -10,7 +10,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using CanvasDesktop.CanvasView;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 internal sealed class AgentSkillsPickerWindow : CanvasPanelWindow, IDisposable
 {

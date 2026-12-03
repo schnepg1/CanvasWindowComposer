@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 // A detached snapshot: forms cannot mutate the persisted model by editing a row.
 internal sealed record WorkspaceItemView(Guid Id, string Title, string ExecutablePath,

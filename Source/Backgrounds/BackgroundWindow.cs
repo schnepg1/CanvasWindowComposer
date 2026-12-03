@@ -11,7 +11,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Media;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Backgrounds;
 
 /// <summary>Modeless background picker and explicit-save editor. Image decoding belongs to the shared cache.</summary>
 internal sealed class BackgroundWindow : Window

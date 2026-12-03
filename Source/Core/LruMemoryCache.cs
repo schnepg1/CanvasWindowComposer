@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Core;
 
 /// <summary>
 /// Thread-safe, O(1) bounded Least-Recently-Used (LRU) memory cache enforcing both

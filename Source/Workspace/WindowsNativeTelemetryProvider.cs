@@ -10,7 +10,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using CanvasDesktop.CanvasView;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 internal sealed class WindowsNativeTelemetryProvider : ITeamTelemetryProvider
 {

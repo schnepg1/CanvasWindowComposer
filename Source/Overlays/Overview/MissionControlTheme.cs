@@ -1,7 +1,7 @@
 using System;
 using System.Windows.Media;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>
 /// Centralized Fluent dark palette and typography tokens for Mission Control.

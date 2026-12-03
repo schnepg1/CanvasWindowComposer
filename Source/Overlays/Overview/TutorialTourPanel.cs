@@ -3,7 +3,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>Screen-space practice prompts, also usable after the canvas closes. Buttons support Tab/Enter.</summary>
 internal sealed class TutorialTourPanel : Form

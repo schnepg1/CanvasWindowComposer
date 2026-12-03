@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Dwm;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>
 /// All DWM thumbnail state for the overview: desktop wallpaper, taskbars,

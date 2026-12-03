@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Agent;
 
 internal sealed record IsolatedAgentEnvironment(
     string RootPath,

@@ -2,7 +2,7 @@ using System;
 using System.Drawing;
 using System.Threading;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Platform;
 
 internal sealed class Win32WindowInteractionApi : IWindowInteractionApi
 {

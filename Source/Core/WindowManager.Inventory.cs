@@ -1,6 +1,6 @@
 using System;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Core;
 
 internal sealed partial class WindowManager
 {

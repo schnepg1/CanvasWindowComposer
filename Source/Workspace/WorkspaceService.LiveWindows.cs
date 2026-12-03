@@ -1,7 +1,7 @@
 using System;
 using System.Linq;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 // Runtime identity validation and native placement handoff.
 internal sealed partial class WorkspaceService

@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Core;
 
 /// <summary>
 /// Consumes Canvas state and applies it to real windows.

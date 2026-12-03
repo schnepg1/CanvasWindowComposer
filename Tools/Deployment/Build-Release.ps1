@@ -24,7 +24,7 @@ try {
     }
     dotnet tool restore
     if ($LASTEXITCODE) { throw 'Could not restore the pinned packaging tool.' }
-    dotnet publish CanvasDesktop.csproj -c Release -r win-x64 --self-contained true -p:Version=$Version -o $publish
+    dotnet publish Source/CanvasDesktop.csproj -c Release -r win-x64 --self-contained true -p:Version=$Version -o $publish
     if ($LASTEXITCODE) { throw 'Self-contained publishing failed.' }
     & "$PSScriptRoot/Verify-Publish.ps1" -Directory $publish
     dotnet vpk pack --packId Schnepg1.CanvasWindowComposer --packTitle 'Canvas Window Composer' --packVersion $Version --packDir $publish --mainExe CanvasDesktop.exe --channel $Channel --runtime win-x64 --icon icon.ico --shortcuts StartMenuRoot --outputDir $output --delta None

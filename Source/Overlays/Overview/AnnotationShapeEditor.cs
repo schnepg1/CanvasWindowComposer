@@ -24,7 +24,7 @@ using WpfBrushes = System.Windows.Media.Brushes;
 using WpfColor = System.Windows.Media.Color;
 using WpfColorConverter = System.Windows.Media.ColorConverter;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 public sealed record ShapeEditorResult(bool Save, bool Delete, CanvasAnnotation UpdatedItem, ZOrderAction ZOrder);
 

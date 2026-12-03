@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Core;
 
 internal readonly record struct SearchResult(
     IntPtr HWnd, string Display, WorldRect World, int Score);

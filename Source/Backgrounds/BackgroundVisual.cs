@@ -5,7 +5,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Backgrounds;
 
 /// <summary>One shared painter for desktop and overview. Canvas dimensions never allocate image-sized surfaces.</summary>
 internal sealed class BackgroundVisual(BackgroundImageCache images)

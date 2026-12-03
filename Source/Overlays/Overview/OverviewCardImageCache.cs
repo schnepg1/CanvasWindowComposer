@@ -2,7 +2,7 @@ using System;
 using System.Drawing;
 using System.Windows.Media.Imaging;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>
 /// Cached overview card snapshot bitmap with resolution and layout metadata.

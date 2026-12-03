@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 /// <summary>Full containment defines a folder-like tree, rebuilt from persisted world bounds.</summary>
 internal sealed class ZoneHierarchy

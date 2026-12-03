@@ -2,7 +2,7 @@ using System.Linq;
 using System.Windows.Forms;
 using Windows.Win32.UI.WindowsAndMessaging;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 internal sealed partial class OverviewManager
 {

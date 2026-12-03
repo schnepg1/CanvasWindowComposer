@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 // Shared persisted contract: ProjectFolderPath is independent of mission working folders.
 internal static class ZoneProjectFolder

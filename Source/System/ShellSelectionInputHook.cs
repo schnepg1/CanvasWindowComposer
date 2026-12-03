@@ -6,7 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Platform;
 
 internal sealed record ShellClickObservation(DateTime CapturedUtc, uint NativeTimestamp, int X, int Y,
     long HitRoot, string RootClass, bool Taskbar, long GeometryAgeMilliseconds);

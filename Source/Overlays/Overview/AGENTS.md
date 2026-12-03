@@ -90,7 +90,7 @@ When forwarding input to native windows via `CanvasInputHost.exe`:
 
 ## 3. Dedicated Verification Tests
 When modifying components in this subsystem, verify against:
-- `Tests/CanvasLayerCoordinatorTests.cs` (layer hierarchy, sequencing, exception safety)
-- `Tests/CanvasPeekIntegrationTests.cs` (dwell activation, topmost Z-order, occlusion bypass)
-- `Tests/CanvasPeekPolicyTests.cs` (layout math, state machine enums)
-- `Tests/UnifiedDockTests.cs` and `Tests/UnifiedCanvasControlTests.cs` (dock integration and controls popup)
+- `Tests/CanvasView/CanvasLayerCoordinatorTests.cs` (layer hierarchy, sequencing, exception safety)
+- `Tests/CanvasView/CanvasPeekIntegrationTests.cs` (dwell activation, topmost Z-order, occlusion bypass)
+- `Tests/CanvasView/CanvasPeekPolicyTests.cs` (layout math, state machine enums)
+- `Tests/CanvasView/UnifiedDockTests.cs` and `Tests/CanvasView/UnifiedCanvasControlTests.cs` (dock integration and controls popup)

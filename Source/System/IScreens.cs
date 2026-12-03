@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Windows.Forms;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Platform;
 
 internal readonly record struct ScreenRect(int X, int Y, int Width, int Height)
 {

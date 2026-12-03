@@ -1,4 +1,4 @@
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>Normalizes Windows wheel messages, including precision touchpad scroll and pinch.</summary>
 internal static class OverviewNavigationInput

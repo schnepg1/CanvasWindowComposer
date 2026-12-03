@@ -7,7 +7,7 @@ using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Media;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Hosting;
 
 /// <summary>WPF workspace shell; all actions pass through the existing commands.</summary>
 internal sealed class WorkspaceWindow : Window

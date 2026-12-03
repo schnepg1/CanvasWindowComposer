@@ -1,6 +1,6 @@
 using System.Threading;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Platform;
 
 internal enum MouseEventType : byte
 {

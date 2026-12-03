@@ -4,7 +4,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Hosting;
 
 /// <summary>A detached zoom-policy editor shared by Settings and the canvas popup.</summary>
 internal sealed class ZoomSettingsControl : UserControl

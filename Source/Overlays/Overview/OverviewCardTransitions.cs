@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Media;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 internal enum OverviewCardMode { Simple, Detailed, Live }
 internal readonly record struct OverviewCardInput(Guid Id, PlaceholderAnnotation Card, OverviewCardMode Mode,

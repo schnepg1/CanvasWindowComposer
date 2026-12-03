@@ -1,6 +1,6 @@
 using System;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>
 /// World-space camera for the overview overlays. Pure math — owns position +
@@ -9,11 +9,11 @@ namespace CanvasDesktop;
 /// </summary>
 internal sealed class OverviewCamera
 {
-    public const double ZoomMin = 0.002;
-    public const double ZoomMax = 1.0;
-    public const double AbsoluteZoomMax = 10.0;
-    public const double ZoomStep = 0.1;
-    public const double ZoomEpsilon = 0.0001;
+    public const double ZoomMin = Canvas.ZoomMin;
+    public const double ZoomMax = Canvas.ZoomMax;
+    public const double AbsoluteZoomMax = Canvas.AbsoluteZoomMax;
+    public const double ZoomStep = Canvas.ZoomStep;
+    public const double ZoomEpsilon = Canvas.ZoomEpsilon;
 
     private readonly IScreens _screens;
 

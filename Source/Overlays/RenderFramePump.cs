@@ -1,7 +1,7 @@
 using System;
 using System.Threading;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>
 /// Coalesces UI invalidations, retains changes during Present, and sleeps between

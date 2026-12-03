@@ -1,7 +1,7 @@
 using System;
 using System.Drawing;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>Explicit lifecycle states for Canvas Peek preview and interaction.</summary>
 internal enum CanvasPeekState

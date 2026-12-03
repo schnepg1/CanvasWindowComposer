@@ -5,7 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Agent;
 
 internal static class SkillManifestParser
 {

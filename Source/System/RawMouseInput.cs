@@ -7,7 +7,7 @@ using System.Threading;
 using System.Windows.Forms;
 using Windows.Win32.UI.Input;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Platform;
 
 /// <summary>
 /// Dedicated polling thread for raw mouse input.

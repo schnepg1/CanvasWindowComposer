@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 // Observe the current desktop and apply a batch of conservative matches.
 internal sealed partial class WorkspaceService

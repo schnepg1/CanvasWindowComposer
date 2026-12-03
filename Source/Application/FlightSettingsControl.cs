@@ -9,7 +9,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Hosting;
 
 /// <summary>
 /// Settings control for camera flight path animation kinematics, duration, altitude and profile.

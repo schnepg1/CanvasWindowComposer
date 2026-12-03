@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Platform;
 
 /// <summary>Automatic history; capture UI state on its thread and inspect/write native state on a worker.</summary>
 internal sealed class RollingWindowDiagnostics : IDisposable

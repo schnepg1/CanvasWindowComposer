@@ -1,4 +1,4 @@
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 internal enum DesktopHandoffCloseDecision
 {

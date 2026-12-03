@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Platform;
 
 /// <summary>One entry of a batched <see cref="IWindowApi.BatchMove"/> call.</summary>
 /// <param name="PosOnly">If true, the call uses SWP_NOSIZE (move only).</param>

@@ -1,6 +1,6 @@
 using System.Threading;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>Retain invalidations arriving during Present; animate only visible time-based content.</summary>
 internal sealed class GridFrameSchedule

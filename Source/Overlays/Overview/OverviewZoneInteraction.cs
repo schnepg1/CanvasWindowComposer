@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 internal enum ZoneGestureKind { None, Draw, Move, Resize }
 internal sealed record ZoneGestureResult(ZoneGestureKind Kind, Guid ZoneId, WorldRect Bounds, double Dx, double Dy);

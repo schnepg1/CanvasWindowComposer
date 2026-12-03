@@ -5,7 +5,7 @@ using Vortice.Direct3D11;
 using Vortice.DXGI;
 using Vortice.D3DCompiler;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>
 /// Renders an adaptive infinite grid using D3D11 + HLSL pixel shader.

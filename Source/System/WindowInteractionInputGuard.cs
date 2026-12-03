@@ -7,7 +7,7 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32.SafeHandles;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Platform;
 
 internal enum CanvasInputHostExitCode
 {

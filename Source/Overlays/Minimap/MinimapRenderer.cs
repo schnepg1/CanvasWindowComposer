@@ -6,7 +6,7 @@ using Vortice.Direct3D11;
 using Vortice.DXGI;
 using Vortice.D3DCompiler;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>
 /// D3D11 minimap renderer. UI thread pushes a projected snapshot

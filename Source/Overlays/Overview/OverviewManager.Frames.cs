@@ -3,7 +3,7 @@ using System.Linq;
 using System.Windows.Forms;
 using System.Windows.Threading;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 internal sealed partial class OverviewManager
 {

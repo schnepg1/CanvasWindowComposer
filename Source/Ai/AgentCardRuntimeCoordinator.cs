@@ -4,7 +4,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Agent;
 
 internal sealed record AgentRuntimeRequest(Guid CardId, AgentPromptContext Context, AgentProfile Profile, string? Folder, string? Task);
 

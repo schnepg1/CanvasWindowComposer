@@ -4,7 +4,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using FormsTimer = System.Windows.Forms.Timer;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>A tool window in physical screen space: it travels with the camera, never with canvas geometry.</summary>
 internal sealed class BackpackWindow : CanvasPanelWindow, IDisposable

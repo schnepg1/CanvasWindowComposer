@@ -7,6 +7,15 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../CanvasDesktop.csproj" />
+    <Using Include="CanvasDesktop.Core" />
+    <Using Include="CanvasDesktop.Workspace" />
+    <Using Include="CanvasDesktop.Overlays" />
+    <Using Include="CanvasDesktop.Backgrounds" />
+    <Using Include="CanvasDesktop.Platform" />
+    <Using Include="CanvasDesktop.Hosting" />
+    <Using Include="CanvasDesktop.Agent" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Source/CanvasDesktop.csproj" />
   </ItemGroup>
 </Project>

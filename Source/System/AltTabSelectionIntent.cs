@@ -1,4 +1,4 @@
-namespace CanvasDesktop;
+namespace CanvasDesktop.Platform;
 
 // Records only the Alt+Tab gesture, never general keyboard input. Modern shell
 // versions can omit EVENT_SYSTEM_SWITCHEND entirely for quick switching.

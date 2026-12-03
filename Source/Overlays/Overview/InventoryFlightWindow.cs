@@ -5,7 +5,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using FormsTimer = System.Windows.Forms.Timer;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 internal static class InventoryFlight
 {

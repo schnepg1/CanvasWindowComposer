@@ -5,7 +5,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Media;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>Placeholder cards and labels preserve thumbnail occlusion and fade semantics.</summary>
 internal sealed class PlaceholderAnnotationLayer : IOverviewAnnotationLayer

@@ -1,7 +1,7 @@
 using System;
 using System.Linq;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 /// <summary>Keep a live arrival visible at the active camera, allowing overlap and preserving its size/state.</summary>
 internal static class LiveWindowPlacement

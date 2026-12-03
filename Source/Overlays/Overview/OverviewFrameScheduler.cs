@@ -1,6 +1,6 @@
 using System;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>
 /// UI-thread camera invalidations share one pending frame. Flush/cancel invalidate

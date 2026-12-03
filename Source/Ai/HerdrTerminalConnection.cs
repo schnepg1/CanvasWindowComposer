@@ -7,7 +7,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Agent;
 
 /// <summary>One Herdr attach stream. Closing the client leaves the hosted terminal running.</summary>
 internal sealed class HerdrTerminalConnection : IDisposable

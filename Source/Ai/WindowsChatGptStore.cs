@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Agent;
 
 /// <summary>Atomic DPAPI CurrentUser-encrypted credentials, outside workspace persistence.</summary>
 internal sealed class WindowsChatGptStore(string path) : IChatGptStore

@@ -2,7 +2,7 @@ using System;
 using System.Windows;
 using System.Windows.Media;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>Project-area painting is independent of placeholder and HUD painting.</summary>
 internal sealed class ZoneAnnotationLayer : IOverviewAnnotationLayer

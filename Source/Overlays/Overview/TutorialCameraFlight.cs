@@ -1,6 +1,6 @@
 using System;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>Finite, sampled travel between tutorial stops, independent of input and saved cameras.</summary>
 internal sealed class TutorialCameraFlight(CanvasCamera from,CanvasCamera to)

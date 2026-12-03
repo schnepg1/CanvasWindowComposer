@@ -2,7 +2,7 @@ using System;
 using System.Windows.Forms;
 using CanvasDesktop.CanvasView;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 [Flags]
 internal enum WindowResizeEdge

@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Agent;
 
 internal static class AiServices
 {

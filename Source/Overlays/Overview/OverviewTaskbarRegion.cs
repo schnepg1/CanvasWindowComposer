@@ -4,7 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>Expose the native taskbar without changing canvas coordinates or shell preferences.</summary>
 internal sealed class OverviewTaskbarRegion

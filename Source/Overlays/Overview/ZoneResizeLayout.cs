@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 internal enum ZoneResizeCorner { TopLeft, TopRight, BottomRight, BottomLeft }
 internal readonly record struct ZoneResizeHandle(ZoneResizeCorner Corner, ZoneLabelRect Rect);

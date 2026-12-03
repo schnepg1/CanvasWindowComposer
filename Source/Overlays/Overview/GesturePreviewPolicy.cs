@@ -1,4 +1,4 @@
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>Pure timing policy; never captures, minimizes or changes window geometry.</summary>
 internal sealed class GesturePreviewPolicy

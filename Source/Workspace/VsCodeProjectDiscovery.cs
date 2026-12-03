@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 /// <summary>One bounded background poll; no pipe or process inspection on the canvas UI thread.</summary>
 internal sealed class VsCodeProjectDiscovery

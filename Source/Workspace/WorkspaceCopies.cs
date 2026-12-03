@@ -1,7 +1,7 @@
 using System;
 using System.Linq;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 internal static class WorkspaceCopies
 {

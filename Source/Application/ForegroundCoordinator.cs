@@ -1,6 +1,6 @@
 using System;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Hosting;
 
 /// <summary>
 /// Foreground-suppression policy: ignore <see cref="IInputRouter.WindowFocused"/>

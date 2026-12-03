@@ -3,7 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using Wpf.Ui.Controls;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>Small drawer icons using the same artwork as canvas cards.</summary>
 internal static class DrawerAppIcon

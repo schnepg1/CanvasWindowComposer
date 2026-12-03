@@ -1,6 +1,6 @@
 using System.Diagnostics.Tracing;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Platform;
 
 /// <summary>Opt-in ETW and EventPipe timings with no window identities or workspace data.</summary>
 [EventSource(Name = "CanvasDesktop-Performance", Guid = "854023e4-c25a-4841-8d6e-7307c236be53")]

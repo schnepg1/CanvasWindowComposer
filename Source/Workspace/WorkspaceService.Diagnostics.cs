@@ -1,7 +1,7 @@
 using System.IO;
 using System.Linq;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 internal sealed partial class WorkspaceService
 {

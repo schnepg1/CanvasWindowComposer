@@ -1,7 +1,7 @@
 using System;
 using System.Linq;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Backgrounds;
 
 /// <summary>Explicit editing of one free background. Normal navigation never hits backgrounds.</summary>
 internal sealed class BackgroundCanvasTool(BackgroundService service) : ICanvasTool

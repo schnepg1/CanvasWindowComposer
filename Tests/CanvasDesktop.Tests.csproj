@@ -19,22 +19,29 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Remove="Ai\**" />
+    <Compile Remove="Ai\Module\**" />
     <Compile Remove="Dictation\**" />
     <Compile Include="..\Tools\PerformanceHarness\PresentationProfile.cs" Link="Harness\PresentationProfile.cs" />
     <Using Include="Xunit" />
+    <Using Include="CanvasDesktop.Core" />
+    <Using Include="CanvasDesktop.Workspace" />
+    <Using Include="CanvasDesktop.Overlays" />
+    <Using Include="CanvasDesktop.Backgrounds" />
+    <Using Include="CanvasDesktop.Platform" />
+    <Using Include="CanvasDesktop.Hosting" />
+    <Using Include="CanvasDesktop.Agent" />
     <!-- WPF's SDK removes the default IO/HTTP implicit imports. Preserve the existing test imports. -->
     <Using Include="System.IO" />
     <Using Include="System.Net.Http" />
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\CanvasDesktop.csproj" />
-    <Content Include="../obj/native/$(Configuration)/x64/bin/CanvasInputProbe.exe">
+    <ProjectReference Include="..\Source\CanvasDesktop.csproj" />
+    <Content Include="../Source/obj/native/$(Configuration)/x64/bin/CanvasInputProbe.exe">
       <Link>native/x64/CanvasInputProbe.exe</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
-    <Content Include="../obj/native/$(Configuration)/x86/bin/CanvasInputProbe.exe">
+    <Content Include="../Source/obj/native/$(Configuration)/x86/bin/CanvasInputProbe.exe">
       <Link>native/x86/CanvasInputProbe.exe</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>

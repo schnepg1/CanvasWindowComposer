@@ -4,7 +4,26 @@
 > The original upstream repository (`oreyg/CanvasWindowComposer`) has been archived. This project is actively maintained and developed on the fork under `schnepg1/CanvasWindowComposer`; all development, branches, and Pull Requests must always target the `schnepg1` repository.
 
 Read this file before working in this repository. It covers how to isolate
-concurrent agent work and how to run the test suite safely.
+concurrent agent work and how to run the build and test suite safely. Domain
+rules live in the subsystem guides below; read the one for the area you touch.
+
+## Subsystem guides
+
+| Area | Guide | Scope |
+| :--- | :--- | :--- |
+| `Source/Application/` | [Source/Application/AGENTS.md](Source/Application/AGENTS.md) | App shell, lifecycle, settings, updates, launch security. |
+| `Source/Workspace/` | [Source/Workspace/AGENTS.md](Source/Workspace/AGENTS.md) | Saved workspace, placeholders, zones, web resources, persistence. |
+| `Source/Overlays/` | [Source/Overlays/AGENTS.md](Source/Overlays/AGENTS.md) | Overview, minimap, search, temporary areas, D3D/DWM presentation. |
+| `Source/System/` | [Source/System/AGENTS.md](Source/System/AGENTS.md) | Win32 interop, input hooks, diagnostics, desktop/screen services. |
+| `Modules/CanvasView/` | [Modules/CanvasView/AGENTS.md](Modules/CanvasView/AGENTS.md) | UI-free canvas model, geometry, annotations, zones. |
+| `Modules/Ai/` | [Modules/Ai/AGENTS.md](Modules/Ai/AGENTS.md) | UI-free agent/session/model contracts. |
+| `Native/` | [Native/AGENTS.md](Native/AGENTS.md) | C++ mouse filter and input host. |
+| `Tests/` | [Tests/AGENTS.md](Tests/AGENTS.md) | Test layout, categories, serialized runner, fixtures. |
+| `Tools/` | [Tools/AGENTS.md](Tools/AGENTS.md) | Launcher, test runner, performance harness, release scripts. |
+
+Subsystem guides override this file only for their own directory. A nested guide
+(for example [Source/Overlays/Overview/AGENTS.md](Source/Overlays/Overview/AGENTS.md))
+is more specific still: read it when you work in that folder.
 
 ## 1. Mandatory Entrypoint: Phase 0 Reconnaissance & Triage
 
@@ -98,7 +117,7 @@ Rules:
   `git worktree remove "..\CanvasWindowComposer-<task>"`. The branch remains.
 - Never run `git worktree remove` while a process is still running from it.
 
-## 4. Testing
+## 4. Testing overview
 
 Preferred entry point (works from any worktree):
 
@@ -108,73 +127,14 @@ Tests\run_tests.bat -Configuration Release
 powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Run-Tests.ps1 -Configuration Release
 ```
 
-The runner:
+The runner holds a machine-wide named mutex, refuses to start while a
+`CanvasDesktop` instance is active, writes each run to
+`TestResults\run-<timestamp>-<pid>\`, and runs non-native tests before the native
+desktop tests. Never run two test runs concurrently, and never bypass the mutex
+with direct `dotnet test` while another run is active.
 
-- holds a machine-wide named mutex so only one Canvas test run executes at a time;
-- prompts you to close a running `CanvasDesktop` before testing;
-- writes each run to `TestResults\run-<timestamp>-<pid>\` so concurrent runs cannot
-  overwrite each other's TRX/coverage output;
-- runs non-native tests first and the native desktop tests in a second phase.
-
-Useful switches:
-
-| Switch | Meaning |
-| --- | --- |
-| `-Filter <expr>` | Run one VSTest filter instead of the two standard phases |
-| `-NoBuild` | Skip the build step (use after a successful build) |
-| `-Smoke` | Also run the AutoHotkey smoke test (opt-in, needs AHK v2 + admin) |
-| `-NoSmoke` | Force-disable smoke even when `-Smoke` was given |
-| `-NoPrompt` | Fail immediately if Canvas is running instead of prompting |
-| `-AllowRunningApp` | Skip the preflight; only use for filtered, non-native tests |
-| `-ResultsDirectory <path>` | Override the per-run results directory |
-
-Direct `dotnet test` also works, but it bypasses the runner's mutex. Never run
-two direct runs at the same time, especially not with native categories. An
-MSBuild preflight runs before VSTest and prompts when Canvas is running. Skip
-that preflight only in trusted automation:
-
-```powershell
-dotnet test Tests/CanvasDesktop.Tests.csproj -c Release -p:CanvasSkipTestPreflight=true
-```
-
-### Native and desktop tests
-
-These tests create real HWNDs, D3D/DWM thumbnails and inspect the foreground
-window. They must never overlap across processes, even in different worktrees.
-Categories:
-
-- `NativeRendering`
-- `NativeParking`
-- `NativePlacement`
-- `NativePreview`
-
-The runner isolates them with:
-
-```text
-Category!=NativeRendering&Category!=NativeParking&Category!=NativePlacement&Category!=NativePreview
-```
-
-If you run a custom filter that includes any of these categories, do not start a
-second test run until it finishes.
-
-### Canvas must not be running
-
-Tests fail or become flaky when a Canvas instance is active: global hooks, the
-overlay and window manipulation interfere with native assertions. Close it from
-the tray menu, or run `CanvasDesktop.exe --exit` for a clean shutdown. A forced
-kill bypasses window restoration.
-
-### Smoke test
-
-`Tests\smoke_test.ahk` is legacy, requires AutoHotkey v2 and administrator
-rights, and kills any running Canvas. It is therefore opt-in (`-Smoke`) and must
-never run concurrently with anything else.
-
-### CI
-
-`.github/workflows/windows.yml` restores with locked mode, builds Release and
-runs the solution's tests. CI runners are isolated, so the preflight is skipped
-automatically when `CI`, `TF_BUILD` or `GITHUB_ACTIONS` is set.
+Test layout, categories, runner switches, and fixture-path rules are documented
+in [Tests/AGENTS.md](Tests/AGENTS.md). Read it before adding or moving tests.
 
 ## 5. Build and launch
 
@@ -183,6 +143,12 @@ dotnet restore CanvasDesktop.slnx --locked-mode
 dotnet build CanvasDesktop.slnx -c Release --no-restore
 ```
 
+`CanvasDesktop.slnx` is the only build entry point. `global.json` pins the .NET 10
+SDK feature band, and `Directory.Build.props` enables locked-mode restore and
+NuGet audit warnings-as-errors. Keep every `packages.lock.json` in sync when you
+intentionally change packages.
+
 `Start-Canvas.cmd` builds from source, publishes to `publish-workspace` and
-launches the app. Options: `--build`, `--diagnose`, `--no-launch`, `--no-dialog`.
-Exit a running instance through the tray menu before rebuilding.
+launches the app. Options: `--build`, `--diagnose`, `--no-launch`, `--no-dialog`,
+`--no-select`. Exit a running instance through the tray menu before rebuilding.
+Launcher, packaging and harness details are in [Tools/AGENTS.md](Tools/AGENTS.md).

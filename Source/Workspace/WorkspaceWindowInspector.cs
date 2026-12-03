@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 // Read-only Windows evidence. This component never binds, moves or saves a window.
 internal sealed class WorkspaceWindowInspector

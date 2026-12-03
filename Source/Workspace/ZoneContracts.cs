@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 internal sealed record ZoneView(Guid Id, string Name, string Color, WorldRect Bounds, int MemberCount = 0)
 {

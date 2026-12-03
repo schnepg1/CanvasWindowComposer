@@ -6,7 +6,7 @@ using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.UI.WindowsAndMessaging;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>
 /// Thin shell around <see cref="MinimapRenderer"/>. Canvas events translate
@@ -160,7 +160,7 @@ internal sealed class MinimapOverlay : Form
     {
         _orderedWindows.Clear();
         foreach (var kv in _canvas.Windows)
-            if (kv.Value.State == CanvasDesktop.WindowState.Normal && !kv.Value.PinnedToScreen)
+            if (kv.Value.State == CanvasDesktop.Core.WindowState.Normal && !kv.Value.PinnedToScreen)
                 _orderedWindows.Add(kv.Value);
         _orderedWindows.Sort(ZOrderDescending);
 

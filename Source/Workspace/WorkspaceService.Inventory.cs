@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 internal sealed record InventoryCollection(Guid Id, string Title, WorldRect Source, bool Automatic, IntPtr SourceHandle = default);
 

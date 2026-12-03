@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 /// <summary>UI-independent zone commands. Views are detached and scoped to the active desktop.</summary>
 internal sealed class ZoneService : IZoneCommands, IZoneNavigationSource
@@ -156,6 +156,15 @@ internal static class ZoneGeometry
         && double.IsFinite(b.W) && double.IsFinite(b.H) && b.W >= 1 && b.H >= 1
         && double.IsFinite(b.X + b.W) && double.IsFinite(b.Y + b.H);
 
+    // The project is the smallest enclosing non-mission, non-temporary zone at the point.
+    public static WorkspaceZone? ProjectAt(IEnumerable<WorkspaceZone> zones, CanvasAnnotation card)
+        => ProjectAt(zones, card.DesktopId, card.A);
+
+    public static WorkspaceZone? ProjectAt(IEnumerable<WorkspaceZone> zones, Guid desktopId, CanvasPoint point)
+        => zones.Where(zone => zone.DesktopId == desktopId && !zone.IsMission && !zone.IsTemporaryArea
+            && CanvasSelection.Contains(new(zone.Bounds.X, zone.Bounds.Y, zone.Bounds.W, zone.Bounds.H), point))
+            .OrderBy(zone => zone.Bounds.W * zone.Bounds.H).ThenBy(zone => zone.Id).FirstOrDefault();
+
     public static WorldRect FromPoints(double x1, double y1, double x2, double y2)
         => new() { X = Math.Min(x1, x2), Y = Math.Min(y1, y2), W = Math.Abs(x2 - x1), H = Math.Abs(y2 - y1) };
 
@@ -164,7 +173,7 @@ internal static class ZoneGeometry
     {
         const double padding = 48;
         double zoom = Math.Clamp(Math.Min(Math.Max(1, viewport.Width - padding * 2) / bounds.W,
-            Math.Max(1, viewport.Height - padding * 2) / bounds.H), OverviewCamera.ZoomMin, OverviewCamera.ZoomMax);
+            Math.Max(1, viewport.Height - padding * 2) / bounds.H), Canvas.ZoomMin, Canvas.ZoomMax);
         return (bounds.X + bounds.W / 2 - (viewport.X + viewport.Width / 2.0) / zoom,
             bounds.Y + bounds.H / 2 - (viewport.Y + viewport.Height / 2.0) / zoom, zoom);
     }

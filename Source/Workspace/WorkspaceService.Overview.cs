@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 // Cosmetic render data only. Never use this snapshot to authorize a native action.
 internal sealed record WorkspaceOverviewSnapshot(

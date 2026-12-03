@@ -5,7 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Windows.Forms.Integration;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Backgrounds;
 
 /// <summary>Owns background storage, modeless editor and passive desktop surfaces.</summary>
 internal sealed class BackgroundCoordinator : IDisposable

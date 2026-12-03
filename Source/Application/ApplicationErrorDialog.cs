@@ -3,7 +3,7 @@ using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Hosting;
 
 /// <summary>Standalone error UI that remains usable after the application has shut down.</summary>
 internal sealed class ApplicationErrorDialog : Form

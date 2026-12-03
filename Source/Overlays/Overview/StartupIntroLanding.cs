@@ -1,6 +1,6 @@
 using System;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Overlays;
 
 /// <summary>An abort joins the current position, velocity and acceleration to a resting landing.</summary>
 internal sealed class StartupIntroLanding

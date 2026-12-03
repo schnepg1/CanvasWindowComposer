@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 internal enum WorkspacePlacement { Deliberate, Temporary }
 

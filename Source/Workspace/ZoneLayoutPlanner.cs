@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace CanvasDesktop;
+namespace CanvasDesktop.Workspace;
 
 internal sealed record ZoneItemPlacement(Guid Id, WorldRect Bounds);
 internal sealed record ZoneLayoutPlan(Guid ZoneId, WorldRect Bounds, IReadOnlyList<ZoneItemPlacement> Items)
