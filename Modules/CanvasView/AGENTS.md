@@ -34,5 +34,5 @@ The UI-free canvas model shared by the app and its tests. Read
 ## Verification
 
 Covered by `Tests/CanvasView/` in the main test project and by
-`Tests/Ai/CanvasDesktop.Ai.Tests.csproj` for telemetry contracts. See
+`Tests/Ai/Module/CanvasDesktop.Ai.Tests.csproj` for telemetry contracts. See
 [../../Tests/AGENTS.md](../../Tests/AGENTS.md).

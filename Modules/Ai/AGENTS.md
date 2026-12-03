@@ -32,7 +32,7 @@ events and the provider abstraction. Read [../../AGENTS.md](../../AGENTS.md) fir
 
 ## Verification
 
-Covered by `Tests/Ai/CanvasDesktop.Ai.Tests.csproj`, which compiles the two
+Covered by `Tests/Ai/Module/CanvasDesktop.Ai.Tests.csproj`, which compiles the two
 `Source/Workspace` telemetry files by link. That project targets `net10.0`, so
 anything you reference from those files must stay platform-neutral. See
 [../../Tests/AGENTS.md](../../Tests/AGENTS.md).

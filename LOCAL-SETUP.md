@@ -105,7 +105,7 @@ To run your changes, first exit the running app through its tray menu, then:
 `global.json` pins the .NET 10 SDK feature band. Both explicit project paths and
 `dotnet build CanvasDesktop.slnx` now work. Restore using
 `dotnet restore CanvasDesktop.slnx --locked-mode` for reproducible dependencies.
-When intentionally updating packages, regenerate and review both `packages.lock.json`
+When intentionally updating packages, regenerate and review the `packages.lock.json`
 files. Windows build/test CI is defined in `.github/workflows/windows.yml`; it will
 run when this working copy is published to a GitHub repository with Actions enabled.
 
