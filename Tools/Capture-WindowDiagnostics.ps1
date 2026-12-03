@@ -8,7 +8,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-if (-not ('CanvasDesktop.WindowStateSnapshot' -as [type])) {
+if (-not ('CanvasDesktop.Platform.WindowStateSnapshot' -as [type])) {
     Add-Type -Path (Join-Path $root 'Source\System\WindowStateSnapshot.cs')
 }
 if (-not $OutputPath) {
@@ -23,7 +23,7 @@ $writer = [IO.StreamWriter]::new($OutputPath, $false, [Text.UTF8Encoding]::new($
 $elapsed = [Diagnostics.Stopwatch]::StartNew()
 try {
     do {
-        $snapshot = [CanvasDesktop.WindowStateSnapshot]::Capture($IncludeTitles.IsPresent)
+        $snapshot = [CanvasDesktop.Platform.WindowStateSnapshot]::Capture($IncludeTitles.IsPresent)
         $writer.WriteLine(($snapshot | ConvertTo-Json -Depth 8 -Compress))
         $writer.Flush()
         if ($elapsed.Elapsed.TotalSeconds -ge $Seconds) { break }

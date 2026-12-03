@@ -80,7 +80,7 @@
     </Content>
   </ItemGroup>
   <Target Name="BuildNativeInteractionInput" BeforeTargets="PrepareForBuild"
-          Inputs="../Native/WindowInteraction/CMakeLists.txt;Native/WindowInteraction/MouseFilter.cpp;Native/WindowInteraction/InputHost.cpp;Native/WindowInteraction/InputProbe.cpp;../Tools/Build-InteractionInput.ps1"
+          Inputs="../Native/WindowInteraction/CMakeLists.txt;../Native/WindowInteraction/MouseFilter.cpp;../Native/WindowInteraction/InputHost.cpp;../Native/WindowInteraction/InputProbe.cpp;../Tools/Build-InteractionInput.ps1"
           Outputs="obj/native/$(Configuration)/x64/bin/CanvasInputHost.exe;obj/native/$(Configuration)/x64/bin/CanvasMouseFilter.dll;obj/native/$(Configuration)/x86/bin/CanvasInputHost.exe;obj/native/$(Configuration)/x86/bin/CanvasMouseFilter.dll">
     <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)/../Tools/Build-InteractionInput.ps1&quot; -OutputDirectory &quot;$(MSBuildProjectDirectory)/obj/native/$(Configuration)&quot; -Configuration &quot;$(Configuration)&quot;" />
   </Target>

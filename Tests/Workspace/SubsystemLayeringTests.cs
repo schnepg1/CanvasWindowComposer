@@ -12,8 +12,15 @@ namespace CanvasDesktop.Tests;
 // the boundary honest.
 public class SubsystemLayeringTests
 {
-    private static readonly Regex DeclaredType = new(
-        @"^(?:public|internal)[ ]+(?:(?:sealed|abstract|static|partial|readonly|unsafe)[ ]+)*(?:class|record(?:[ ]+(?:class|struct))?|struct|enum|interface)[ ]+([A-Za-z_][A-Za-z0-9_]*)",
+    private const string Modifiers = "(?:(?:sealed|abstract|static|partial|readonly|unsafe|new)[ ]+)*";
+    private const string Kinds = "(?:class|record(?:[ ]+(?:class|struct))?|struct|enum|interface|delegate)";
+
+    private static readonly Regex TopLevelType = new(
+        $"^(?:public|internal)[ ]+{Modifiers}{Kinds}[ ]+([A-Za-z_][A-Za-z0-9_]*)",
+        RegexOptions.Compiled);
+
+    private static readonly Regex NestedType = new(
+        $"^[ ]+(?:public|internal)[ ]+{Modifiers}{Kinds}[ ]+([A-Za-z_][A-Za-z0-9_]*)",
         RegexOptions.Compiled);
 
     private static string SourceRoot => Path.GetFullPath(
@@ -23,9 +30,7 @@ public class SubsystemLayeringTests
     public void WorkspaceDoesNotReferenceOverlayTypes()
     {
         string[] overlayTypes = FilesUnder("Overlays")
-            .SelectMany(file => File.ReadLines(file).Select(line => DeclaredType.Match(line)))
-            .Where(match => match.Success)
-            .Select(match => match.Groups[1].Value)
+            .SelectMany(OverlayTypeReferences)
             .Distinct(StringComparer.Ordinal)
             .ToArray();
         Assert.NotEmpty(overlayTypes);
@@ -33,8 +38,10 @@ public class SubsystemLayeringTests
         var overlayType = new Regex(
             $@"(?<![A-Za-z0-9_])(?:{string.Join("|", overlayTypes)})(?![A-Za-z0-9_])",
             RegexOptions.Compiled);
+        string[] workspace = FilesUnder("Workspace").ToArray();
+        Assert.NotEmpty(workspace);
         var offenders = new List<string>();
-        foreach (string file in FilesUnder("Workspace"))
+        foreach (string file in workspace)
         {
             int lineNumber = 0;
             foreach (string line in File.ReadLines(file))
@@ -54,13 +61,37 @@ public class SubsystemLayeringTests
     [Fact]
     public void WorkspaceDoesNotImportOverlayNamespace()
     {
-        string[] offenders = FilesUnder("Workspace")
+        string[] workspace = FilesUnder("Workspace").ToArray();
+        Assert.NotEmpty(workspace);
+        string[] offenders = workspace
             .Where(file => File.ReadLines(file).Any(
                 line => line.Contains("CanvasDesktop.Overlays", StringComparison.Ordinal)))
             .Select(Relative)
             .ToArray();
 
         Assert.Empty(offenders);
+    }
+
+    // Nested types are only reachable as Outer.Nested from another file, and a
+    // bare name would also match unrelated workspace types such as Point or State.
+    private static IEnumerable<string> OverlayTypeReferences(string file)
+    {
+        string? outer = null;
+        foreach (string line in File.ReadLines(file))
+        {
+            Match top = TopLevelType.Match(line);
+            if (top.Success)
+            {
+                outer = top.Groups[1].Value;
+                yield return outer;
+                continue;
+            }
+
+            Match nested = NestedType.Match(line);
+            if (!nested.Success) continue;
+            string name = nested.Groups[1].Value;
+            yield return outer is null ? name : outer + "[ ]*[.][ ]*" + name;
+        }
     }
 
     private static IEnumerable<string> FilesUnder(string subsystem)
