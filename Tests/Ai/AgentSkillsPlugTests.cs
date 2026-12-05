@@ -48,7 +48,7 @@ public sealed class AgentSkillsPlugTests
                     picker.Bind(cardId, slot);
 
                     var listPanel = Field<StackPanel>(picker, "_listPanel");
-                    Assert.Equal(2, listPanel.Children.Count); // missing + code-review
+                    Assert.Equal(4, listPanel.Children.Count); // active and missing sections
 
                     // Import external skill
                     var importTask = picker.ImportExternalSkillsAsync();
@@ -57,12 +57,12 @@ public sealed class AgentSkillsPlugTests
                     System.Windows.Threading.Dispatcher.PushFrame(frame);
                     importTask.GetAwaiter().GetResult();
                     Assert.NotNull(library.FindById("db-migrator"));
-                    Assert.Equal(3, listPanel.Children.Count);
+                    Assert.Equal(6, listPanel.Children.Count);
 
                     // Filter by search
                     var searchBox = Field<TextBox>(picker, "_searchBox");
                     searchBox.Text = "migrator";
-                    Assert.Single(listPanel.Children);
+                    Assert.Equal(2, listPanel.Children.Count); // available heading and match
 
                     // Toggle opt-out
                     var ignoreProj = Field<CheckBox>(picker, "_ignoreProjectBox");
@@ -87,6 +87,54 @@ public sealed class AgentSkillsPlugTests
             {
                 temp.Delete(recursive: true);
             }
+        });
+
+    [Fact]
+    public void PickerGroupsEffectiveSkillsFirstAndUpdatesOnSelectionAndInheritanceChanges() =>
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var temp = Directory.CreateTempSubdirectory("canvas-skills-sorting-");
+            try
+            {
+                string root = Path.Combine(temp.FullName, "library");
+                WriteSkill(root, "z-team", "Zulu Team", "Team skill");
+                WriteSkill(root, "a-agent", "Alpha Agent", "Agent skill");
+                WriteSkill(root, "b-free", "Beta Available", "Available skill");
+                using var library = new SkillLibraryService(root, new SkillLibraryImporter(root, []), enableWatcher: false);
+                library.RefreshAsync().GetAwaiter().GetResult();
+                using var picker = new AgentSkillsPickerWindow(library);
+                var ids = new List<string> { "a-agent", "missing" };
+                bool ignoreTeam = false;
+                picker.SelectionChanged += (_, selected, _, ignore) => { ids = selected.ToList(); ignoreTeam = ignore; };
+                picker.ResolveSkills = _ => new ResolvedCardSkills(
+                    ids.Where(id => library.FindById(id) != null)
+                        .Select(id => new ResolvedSkillEntry(library.FindById(id)!, SkillProvenance.Agent))
+                        .Concat(ignoreTeam ? [] : [new ResolvedSkillEntry(library.FindById("z-team")!, SkillProvenance.Team)]).ToList(),
+                    [], [], false, ignoreTeam);
+                var slot = new AgentPlugSlotState(AgentPlugKind.Skills, true, default, SelectedSkillIds: [.. ids]);
+                picker.Bind(Guid.NewGuid(), slot);
+                var list = Field<StackPanel>(picker, "_listPanel");
+                string[] Texts() => list.Children.OfType<TextBlock>().Select(t => t.Text).ToArray();
+                string RowName(int index) => ((TextBlock)((DockPanel)((StackPanel)((Border)list.Children[index]).Child).Children[0]).Children[2]).Text;
+                Assert.Equal(new[] { "Active skills", "Missing skills", "Available skills" }, Texts());
+                Assert.Equal("Alpha Agent", RowName(1));
+                Assert.Equal("Zulu Team", RowName(2));
+                var teamPanel = (StackPanel)((Border)list.Children[2]).Child;
+                Assert.Equal("Active via Team", ((TextBlock)teamPanel.Children[1]).Text);
+                Assert.False(((CheckBox)((DockPanel)teamPanel.Children[0]).Children[0]).IsChecked);
+                var availablePanel = (StackPanel)((Border)list.Children[list.Children.Count - 1]).Child;
+                ((CheckBox)((DockPanel)availablePanel.Children[0]).Children[0]).IsChecked = true;
+                Assert.Contains("b-free", ids);
+                Assert.Equal("Beta Available", RowName(2));
+                Field<CheckBox>(picker, "_ignoreTeamBox").IsChecked = true;
+                Assert.Equal("Zulu Team", RowName(list.Children.Count - 1));
+                Field<TextBox>(picker, "_searchBox").Text = "zulu";
+                Assert.Equal(new[] { "Available skills" }, Texts());
+                Field<TextBox>(picker, "_searchBox").Text = "";
+                picker.Bind(Guid.NewGuid(), slot);
+                Assert.Equal(new[] { "Active skills", "Missing skills", "Available skills" }, Texts());
+            }
+            finally { temp.Delete(recursive: true); }
         });
 
     [Fact]

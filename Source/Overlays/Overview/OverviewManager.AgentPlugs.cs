@@ -83,7 +83,9 @@ internal sealed partial class OverviewManager
         {
             _skillsPicker = new AgentSkillsPickerWindow(library)
             {
-                ClampBelowTaskbar = () => ShouldClampCanvasPanelsBelowTaskbar
+                ClampBelowTaskbar = () => ShouldClampCanvasPanelsBelowTaskbar,
+                ResolveSkills = cardId => ResolveRuntimeCard(cardId, _annotationDesktop()) is { } current
+                    ? ResolveCardSkills(current) : null
             };
             _skillsPicker.SelectionChanged += (cardId, selectedIds, ignoreProject, ignoreTeam) =>
             {
