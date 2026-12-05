@@ -1,7 +1,7 @@
 # OverviewManager Decomposition Plan
 
 Status: increments 1-3 landed (`MissionStatusMonitor`, `MissionWindowHost`,
-`AgentTerminalOverlayHost`), and increment 4a landed (`AgentTrayDropSession`, four ctor inputs).
+`AgentTerminalOverlayHost`), and increment 4a landed (`AgentTrayDropSession` behind one `ITrayDropHost` seam).
 `OverviewManager.Missions.cs` is 525 LOC, down from 782, and owns no window, timer or
 overlay state. Increment 4b (occupied tray / docked editor) is deferred to the annotations
 increment.
@@ -94,15 +94,15 @@ state lives in `AgentPlugs.cs`, and what was left is two unrelated machines.
   in a tray, and re-anchoring the editor session while it is open.
 
 Only the first has a dependency list small enough to state, so it moved:
-**`AgentTrayDropSession`**, which takes four things instead of a dozen delegates: a
-`canDrop` predicate (`TrayEnvironmentReady` with no open annotation editor),
-`TrayDragSources` (the move being applied, the note or skill folder it carries, whether
-that source is still dockable), `TrayDropTargets` (projected pointer and pass, that
-pass's trays, the drop classification) and a commit callback. `OverviewManager` keeps
-`TrayEnvironmentReady`, `TrayZones`, `PickTray`, `TrayDragSource`, `ValidTraySource` and
-the mutations, and passes them in behind those two collaborators; `CommitTrayDrop`
-performs the attach-skill / dock-text mutation the release chose. The partial loses
-`_trayDropIntent`,
+**`AgentTrayDropSession`**, which takes a single `ITrayDropHost` — may a drop happen at all,
+what the in-flight move carries, whether that source is still dockable, where a pointer
+projects and which tray it lands in, and the commit. `OverviewManager` implements the
+interface on its docking partial, so `TrayEnvironmentReady`, `TrayZones`, `PickTray`,
+`TrayDragSource`, `ValidTraySource` and the docking mutations stay where they were, while
+the session can reach nothing else on the manager and a fake host can drive it in a test.
+An intermediate pass split those closures into `TrayDragSources` and `TrayDropTargets`;
+both were field bags whose methods forwarded one-to-one, so they were folded into this one
+seam. The partial loses `_trayDropIntent`,
 `_trayHighlight`, `_lastTrayClick`, `ClearTrayDropIntent`, `UpdateTrayDropPreview`,
 `RouteTrayRelease`, `IsRepeatedTrayClick`, `RetainsInvalidTrayIntent`, `MovedNoteDip`
 and the `TrayDropIntent` / `TrayDragPayload` records; the payload is now the session's

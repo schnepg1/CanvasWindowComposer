@@ -21,91 +21,59 @@ internal sealed record TrayDragPayload(
 }
 
 /// <summary>
-/// The drag in flight: the selection move being applied, the note or skill folder it
-/// carries, and whether that source may still be docked in the current document.
+/// What <see cref="AgentTrayDropSession"/> needs from the overview while a drag is live:
+/// whether a drop is allowed at all, what the in-flight selection move carries, whether
+/// that source may still be docked, where a pointer projects and which tray it lands in,
+/// and the mutation an accepted release performs. Implemented by <see cref="OverviewManager"/>,
+/// so the session depends on one named contract instead of a dozen closures.
 /// </summary>
-internal sealed class TrayDragSources
+internal interface ITrayDropHost
 {
-    private readonly Func<CanvasSelectionMove?> _move;
-    private readonly Func<CanvasSelectionMove, TrayDragPayload?> _read;
-    private readonly Func<TrayDragPayload, bool> _valid;
-
-    internal TrayDragSources(Func<CanvasSelectionMove?> move,
-        Func<CanvasSelectionMove, TrayDragPayload?> read,
-        Func<TrayDragPayload, bool> valid)
-    {
-        _move = move;
-        _read = read;
-        _valid = valid;
-    }
+    /// <summary>False while a panel, editor or gesture owns the input.</summary>
+    bool CanAcceptDrop { get; }
 
     /// <summary>The move the selection tool is applying, or null while nothing is dragged.</summary>
-    internal CanvasSelectionMove? Current() => _move();
+    CanvasSelectionMove? DragMove { get; }
 
     /// <summary>What <paramref name="move"/> carries, or null when it is no dockable note or skill folder.</summary>
-    internal TrayDragPayload? SourceOf(CanvasSelectionMove move) => _read(move);
+    TrayDragPayload? SourceOf(CanvasSelectionMove move);
 
-    internal bool IsValid(TrayDragPayload source) => _valid(source);
-}
+    /// <summary>Whether the source may still be docked in the current document and desktop.</summary>
+    bool IsValidSource(TrayDragPayload source);
 
-/// <summary>
-/// Where a drag would land: the pass and pointer a canvas point projects to, that pass's
-/// trays, and the classification of a pointer against them.
-/// </summary>
-internal sealed class TrayDropTargets
-{
-    private readonly Func<CanvasPointer, (OverviewOverlay Pass, CanvasPointer Pointer)?> _project;
-    private readonly Func<OverviewOverlay, CanvasViewTransform, AgentTrayDropZone[]> _zones;
-    private readonly Func<OverviewOverlay, CanvasPointer, Rect, IReadOnlyList<AgentTrayDropZone>, AgentTrayDrop> _pick;
+    /// <summary>The pass and pointer a canvas point projects to, or null off every monitor.</summary>
+    (OverviewOverlay Pass, CanvasPointer Pointer)? ProjectDrag(CanvasPointer pointer);
 
-    internal TrayDropTargets(
-        Func<CanvasPointer, (OverviewOverlay Pass, CanvasPointer Pointer)?> project,
-        Func<OverviewOverlay, CanvasViewTransform, AgentTrayDropZone[]> zones,
-        Func<OverviewOverlay, CanvasPointer, Rect, IReadOnlyList<AgentTrayDropZone>, AgentTrayDrop> pick)
-    {
-        _project = project;
-        _zones = zones;
-        _pick = pick;
-    }
+    /// <summary>The tray drop zones of <paramref name="pass"/> in <paramref name="view"/>.</summary>
+    AgentTrayDropZone[] ZonesOf(OverviewOverlay pass, CanvasViewTransform view);
 
-    internal (OverviewOverlay Pass, CanvasPointer Pointer)? Project(CanvasPointer pointer) => _project(pointer);
+    /// <summary>Classifies a pointer against <paramref name="zones"/>.</summary>
+    AgentTrayDrop PickDrop(OverviewOverlay pass, CanvasPointer pointer, Rect movedNote,
+        IReadOnlyList<AgentTrayDropZone> zones);
 
-    internal AgentTrayDropZone[] Zones(OverviewOverlay pass, CanvasViewTransform view) => _zones(pass, view);
-
-    internal AgentTrayDrop Pick(OverviewOverlay pass, CanvasPointer pointer, Rect movedNote,
-        IReadOnlyList<AgentTrayDropZone> zones) => _pick(pass, pointer, movedNote, zones);
+    /// <summary>Performs the docking mutation an accepted release asked for.</summary>
+    void Commit(AgentCableKey tray, TrayDragPayload source);
 }
 
 /// <summary>
 /// The preview/highlight state of a tray drag: which tray a dragged note or skill folder
 /// would land in, the highlight published to the frame, the last tray click, and the
-/// release that commits the drop. Extracted from <see cref="OverviewManager"/> so the
-/// drag intent stops being shared partial state; it reads the drag through
-/// <see cref="TrayDragSources"/>, resolves the tray through <see cref="TrayDropTargets"/>
-/// and hands the accepted drop back to the manager to commit.
+/// release that commits the drop. Extracted from <see cref="OverviewManager"/> so the drag
+/// intent stops being shared partial state; it reads the drag and the tray it would land in
+/// through <see cref="ITrayDropHost"/> and nothing else.
 /// </summary>
 internal sealed class AgentTrayDropSession
 {
     private sealed record TrayDropIntent(OverviewOverlay Pass, AgentTrayDropZone Zone, TrayDragPayload Source,
         CanvasPointer Pointer, Rect MovedNote);
 
-    private readonly Func<bool> _canDrop;
-    private readonly TrayDragSources _sources;
-    private readonly TrayDropTargets _targets;
-    private readonly Action<AgentCableKey, TrayDragPayload> _commit;
+    private readonly ITrayDropHost _host;
 
     private TrayDropIntent? _intent;
     private AgentCableKey? _highlight;
     private (OverviewOverlay Pass, System.Drawing.Point Point)? _lastClick;
 
-    internal AgentTrayDropSession(Func<bool> canDrop, TrayDragSources sources, TrayDropTargets targets,
-        Action<AgentCableKey, TrayDragPayload> commit)
-    {
-        _canDrop = canDrop;
-        _sources = sources;
-        _targets = targets;
-        _commit = commit;
-    }
+    internal AgentTrayDropSession(ITrayDropHost host) => _host = host;
 
     /// <summary>The tray highlighted on <paramref name="pass"/>, null on every other monitor.</summary>
     internal AgentCableKey? HighlightFor(OverviewOverlay pass) =>
@@ -126,25 +94,25 @@ internal sealed class AgentTrayDropSession
     internal void UpdatePreview()
     {
         _highlight = null;
-        var move = _sources.Current();
-        if (move?.Pointer is not { } pointer || _sources.SourceOf(move) is not { } source)
+        var move = _host.DragMove;
+        if (move?.Pointer is not { } pointer || _host.SourceOf(move) is not { } source)
         {
             Clear();
             return;
         }
-        if (!_canDrop()) return;
-        if (_targets.Project(pointer) is not { } target)
+        if (!_host.CanAcceptDrop) return;
+        if (_host.ProjectDrag(pointer) is not { } target)
         {
             Clear();
             return;
         }
 
-        var zones = _targets.Zones(target.Pass, target.Pointer.View);
+        var zones = _host.ZonesOf(target.Pass, target.Pointer.View);
         if (RetainsInvalidIntent(target.Pass, TrayPointerDip(target.Pointer), source, zones)) return;
         Clear();
-        if (!_sources.IsValid(source)) return;
+        if (!_host.IsValidSource(source)) return;
         var movedNote = MovedNoteDip(source, move, target.Pointer.View);
-        var drop = _targets.Pick(target.Pass, target.Pointer, movedNote, zones);
+        var drop = _host.PickDrop(target.Pass, target.Pointer, movedNote, zones);
         if (drop.Zone is not { Active: true, NoteId: null } zone || !source.AcceptsZone(zone.Key.Kind)) return;
         _intent = new(target.Pass, zone, source, target.Pointer, movedNote);
         _highlight = zone.Key;
@@ -153,17 +121,17 @@ internal sealed class AgentTrayDropSession
     /// <summary>Commits the drop under the pointer, or reports why it is refused.</summary>
     internal AgentTrayDrop RouteRelease(CanvasSelectionMove move)
     {
-        if (move.Pointer is not { } pointer || _sources.SourceOf(move) is not { } source) return default;
-        if (!_canDrop() || _targets.Project(pointer) is not { } target)
+        if (move.Pointer is not { } pointer || _host.SourceOf(move) is not { } source) return default;
+        if (!_host.CanAcceptDrop || _host.ProjectDrag(pointer) is not { } target)
             return new(AgentTrayDropKind.Blocked);
-        var zones = _targets.Zones(target.Pass, target.Pointer.View);
+        var zones = _host.ZonesOf(target.Pass, target.Pointer.View);
         if (RetainsInvalidIntent(target.Pass, TrayPointerDip(target.Pointer), source, zones))
             return new(AgentTrayDropKind.Blocked);
-        var drop = _targets.Pick(target.Pass, target.Pointer, MovedNoteDip(source, move, target.Pointer.View), zones);
-        if (drop.Zone is { Active: true, NoteId: null } zone && _sources.IsValid(source)
+        var drop = _host.PickDrop(target.Pass, target.Pointer, MovedNoteDip(source, move, target.Pointer.View), zones);
+        if (drop.Zone is { Active: true, NoteId: null } zone && _host.IsValidSource(source)
             && source.AcceptsZone(zone.Key.Kind))
         {
-            _commit(zone.Key, source);
+            _host.Commit(zone.Key, source);
             return drop;
         }
         else if (drop.Zone is { } mismatch && !source.AcceptsZone(mismatch.Key.Kind))
@@ -195,8 +163,8 @@ internal sealed class AgentTrayDropSession
     private bool RetainsInvalidIntent(OverviewOverlay pass, Point pointer, TrayDragPayload source,
         IReadOnlyList<AgentTrayDropZone> zones) =>
         _intent is { } last && last.Pass == pass && last.Source == source
-        && last.Zone.IsWithinActivation(pointer) && (!_sources.IsValid(source) || !zones.Contains(last.Zone)
-            || _targets.Pick(pass, last.Pointer, last.MovedNote, zones).Zone != last.Zone);
+        && last.Zone.IsWithinActivation(pointer) && (!_host.IsValidSource(source) || !zones.Contains(last.Zone)
+            || _host.PickDrop(pass, last.Pointer, last.MovedNote, zones).Zone != last.Zone);
 
     private static Rect MovedNoteDip(TrayDragPayload source, CanvasSelectionMove move, CanvasViewTransform view)
     {

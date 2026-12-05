@@ -376,9 +376,7 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
             () => _passes, () => new CanvasCamera(_camera.X, _camera.Y, _camera.Zoom),
             () => ShouldClampCanvasPanelsBelowTaskbar,
             () => _disposed, ToggleAgentConsoleDrawer);
-        _trayDrops = new(() => TrayEnvironmentReady && _annotationEditor == null,
-            new(() => _selectionTool?.MovePreview, TrayDragSource, ValidTraySource),
-            new(ProjectAgentPlugPointer, TrayZones, PickTray), CommitTrayDrop);
+        _trayDrops = new(this);
         _agentPlugTool = new(ProbeAgentPlugDrag, ClassifyAgentPlugDrop, CommitAgentPlugDrop, ClickAgentPlug);
         _zoneTool = new ZoneCanvasTool(() => _zones != null,
             () => _zones?.Items ?? Array.Empty<ZoneView>(), ZoneMoveMembers);

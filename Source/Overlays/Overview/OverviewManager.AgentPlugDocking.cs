@@ -69,7 +69,7 @@ internal static class AgentTrayDropClassifier
     }
 }
 
-internal sealed partial class OverviewManager
+internal sealed partial class OverviewManager : ITrayDropHost
 {
     private sealed record DockedTrayEdit(AgentCableKey Key, CanvasAnnotation Note, OverviewOverlay Pass);
     private readonly AgentTrayDropSession _trayDrops;
@@ -197,8 +197,25 @@ internal sealed partial class OverviewManager
         return false;
     }
 
+    bool ITrayDropHost.CanAcceptDrop => TrayEnvironmentReady && _annotationEditor == null;
+
+    CanvasSelectionMove? ITrayDropHost.DragMove => _selectionTool?.MovePreview;
+
+    TrayDragPayload? ITrayDropHost.SourceOf(CanvasSelectionMove move) => TrayDragSource(move);
+
+    bool ITrayDropHost.IsValidSource(TrayDragPayload source) => ValidTraySource(source);
+
+    (OverviewOverlay Pass, CanvasPointer Pointer)? ITrayDropHost.ProjectDrag(CanvasPointer pointer) =>
+        ProjectAgentPlugPointer(pointer);
+
+    AgentTrayDropZone[] ITrayDropHost.ZonesOf(OverviewOverlay pass, CanvasViewTransform view) =>
+        TrayZones(pass, view);
+
+    AgentTrayDrop ITrayDropHost.PickDrop(OverviewOverlay pass, CanvasPointer pointer, Rect movedNote,
+        IReadOnlyList<AgentTrayDropZone> zones) => PickTray(pass, pointer, movedNote, zones);
+
     /// <summary>Performs the docking mutation an accepted tray release asked for.</summary>
-    private void CommitTrayDrop(AgentCableKey tray, TrayDragPayload source)
+    void ITrayDropHost.Commit(AgentCableKey tray, TrayDragPayload source)
     {
         if (tray.Kind == AgentPlugKind.Skills && source.SkillPathOrSlug is { } skill)
         {
