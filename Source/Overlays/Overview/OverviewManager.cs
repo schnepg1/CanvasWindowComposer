@@ -376,6 +376,9 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
             () => _passes, () => new CanvasCamera(_camera.X, _camera.Y, _camera.Zoom),
             () => ShouldClampCanvasPanelsBelowTaskbar,
             () => _disposed, ToggleAgentConsoleDrawer);
+        _trayDrops = new(() => TrayEnvironmentReady && _annotationEditor == null,
+            new(() => _selectionTool?.MovePreview, TrayDragSource, ValidTraySource),
+            new(ProjectAgentPlugPointer, TrayZones, PickTray), CommitTrayDrop);
         _agentPlugTool = new(ProbeAgentPlugDrag, ClassifyAgentPlugDrop, CommitAgentPlugDrop, ClickAgentPlug);
         _zoneTool = new ZoneCanvasTool(() => _zones != null,
             () => _zones?.Items ?? Array.Empty<ZoneView>(), ZoneMoveMembers);
@@ -843,7 +846,10 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
 
     {
 
-        // Panels also serve desktop mode; detach before hiding or rebuilding their owner.
+        // The temporary drawer belongs only to canvas, unlike desktop-capable panels.
+        _temporaryDrawer?.ClosePeek();
+        _temporaryDrawer?.Hide();
+        // Detach panels before hiding or rebuilding their owner.
         UpdateCanvasPanelOwners();
         _taskbarPreviews.SetEnabled(false);
         ClearDesktopStoppingClick();

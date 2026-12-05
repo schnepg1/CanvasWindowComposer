@@ -1,8 +1,10 @@
 # OverviewManager Decomposition Plan
 
 Status: increments 1-3 landed (`MissionStatusMonitor`, `MissionWindowHost`,
-`AgentTerminalOverlayHost`). `OverviewManager.Missions.cs` is 525 LOC, down from 782, and
-owns no window, timer or overlay state.
+`AgentTerminalOverlayHost`), and increment 4a landed (`AgentTrayDropSession`, four ctor inputs).
+`OverviewManager.Missions.cs` is 525 LOC, down from 782, and owns no window, timer or
+overlay state. Increment 4b (occupied tray / docked editor) is deferred to the annotations
+increment.
 
 ## Current shape
 
@@ -78,12 +80,49 @@ accessors tests use.
 so the host (and any future caller) does not have to name the `DpiScale` type, which has
 no declaration in this repository and only resolved inside that one file.
 
-## Increment 4 — agent plug docking
+## Increment 4 — agent plug docking (4a done)
 
-`AgentPlugDocking.cs` touches 20 files, mostly card-controller queries and geometry. The
-seam is `AgentPlugDockingCoordinator(AgentCardController, AgentPlugDragState,
-Func<CanvasCamera>, Func<IReadOnlyList<ZoneView>>, Action reconcile)`. Do this after
-increment 2 so the card-controller call surface is already stable.
+`AgentPlugDocking.cs` touches 20 files. The seam sketched here before the cut
+(`AgentPlugDockingCoordinator(AgentCardController, AgentPlugDragState, Func<CanvasCamera>,
+Func<IReadOnlyList<ZoneView>>, Action reconcile)`) does not describe the file: the drag
+state lives in `AgentPlugs.cs`, and what was left is two unrelated machines.
+
+- **Drop preview and release** — pure intent state (the tray a drag would land in, the
+  highlight published to the frame, the last tray click) plus the classification calls
+  that feed it.
+- **Occupied tray and docked editor** — clicking to edit or eject a note already docked
+  in a tray, and re-anchoring the editor session while it is open.
+
+Only the first has a dependency list small enough to state, so it moved:
+**`AgentTrayDropSession`**, which takes four things instead of a dozen delegates: a
+`canDrop` predicate (`TrayEnvironmentReady` with no open annotation editor),
+`TrayDragSources` (the move being applied, the note or skill folder it carries, whether
+that source is still dockable), `TrayDropTargets` (projected pointer and pass, that
+pass's trays, the drop classification) and a commit callback. `OverviewManager` keeps
+`TrayEnvironmentReady`, `TrayZones`, `PickTray`, `TrayDragSource`, `ValidTraySource` and
+the mutations, and passes them in behind those two collaborators; `CommitTrayDrop`
+performs the attach-skill / dock-text mutation the release chose. The partial loses
+`_trayDropIntent`,
+`_trayHighlight`, `_lastTrayClick`, `ClearTrayDropIntent`, `UpdateTrayDropPreview`,
+`RouteTrayRelease`, `IsRepeatedTrayClick`, `RetainsInvalidTrayIntent`, `MovedNoteDip`
+and the `TrayDropIntent` / `TrayDragPayload` records; the payload is now the session's
+own type and `TrayPointerDip` moved with it. `AgentPlugDocking.cs`: 502 → 399 LOC.
+
+Deferred to increment 5 because they depend on the annotation editor's generation and
+pass state rather than on drop geometry: `_dockedTrayEdit`, `QueueDockedTextEdit`,
+`DockedEditorPlacement`, `RefreshDockedTrayEditor`, `HasVisibleTrayText`,
+`HasExposedAgentNodeArea`, `TryUseOccupiedTray`, `EjectedNoteOrigin`. Cutting them here
+would give the editor's validity rules a second owner.
+
+## Terminal placement coverage
+
+The arithmetic behind both hosts now lives in `TerminalPlacement`: monitor choice by the
+card's overlap with each working area, the primary-else-first monitor for the drawers,
+the 760x560 / 460x475 DIP boxes scaled by monitor DPI and clamped inside the working
+area, and the 180 px minimum card height. `Tests/Overlays/TerminalPlacementTests.cs`
+exercises it without screens or window handles (13 tests); the hosts keep only the
+P/Invoke and the window lifetime. `MissionWindowHost.Position` itself (close when the
+card scrolls off, navigate on layout change) still needs the manual desktop pass.
 
 ## Increment 5 — annotations
 
