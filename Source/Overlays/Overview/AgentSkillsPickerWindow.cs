@@ -42,6 +42,7 @@ internal sealed class AgentSkillsPickerWindow : CanvasPanelWindow, IDisposable
 
     public event Action<Guid, ImmutableArray<string>, bool, bool>? SelectionChanged;
     public event Action? CloseRequested;
+    internal Func<Guid, ResolvedCardSkills?>? ResolveSkills { get; set; }
 
     public AgentSkillsPickerWindow(SkillLibraryService library)
     {
@@ -331,6 +332,7 @@ internal sealed class AgentSkillsPickerWindow : CanvasPanelWindow, IDisposable
         _ignoreProject = _ignoreProjectBox.IsChecked == true;
         _ignoreTeam = _ignoreTeamBox.IsChecked == true;
         EmitSelectionChanged();
+        RebuildList();
     }
 
     private void RebuildList()
@@ -338,21 +340,28 @@ internal sealed class AgentSkillsPickerWindow : CanvasPanelWindow, IDisposable
         _listPanel.Children.Clear();
         string query = _searchBox.Text.Trim();
         var skills = _library.Skills;
+        var resolved = ResolveSkills?.Invoke(_cardId);
+        var provenance = resolved?.ActiveSkills.ToDictionary(s => s.Manifest.Id, s => s.Provenance, StringComparer.OrdinalIgnoreCase)
+            ?? _selectedIds.Where(id => _library.FindById(id) != null)
+                .ToDictionary(id => id, _ => SkillProvenance.Agent, StringComparer.OrdinalIgnoreCase);
+        var filtered = skills.Where(skill => MatchesQuery(skill, query))
+            .OrderBy(skill => skill.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(skill => skill.Id, StringComparer.OrdinalIgnoreCase).ToList();
+        var active = filtered.Where(skill => provenance.ContainsKey(skill.Id)).ToList();
+        var available = filtered.Where(skill => !provenance.ContainsKey(skill.Id)).ToList();
+
+        AddSection("Active skills", active, skill => BuildSkillRow(skill, provenance[skill.Id]));
 
         var knownIds = new HashSet<string>(skills.Select(s => s.Id), StringComparer.OrdinalIgnoreCase);
-        foreach (string missingId in _selectedIds.Where(id => !knownIds.Contains(id)).ToList())
+        var missing = _selectedIds.Where(id => !knownIds.Contains(id))
+            .Where(id => string.IsNullOrEmpty(query) || id.Contains(query, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(id => id, StringComparer.OrdinalIgnoreCase).ToList();
+        if (missing.Count > 0)
         {
-            if (!string.IsNullOrEmpty(query) && !missingId.Contains(query, StringComparison.OrdinalIgnoreCase))
-                continue;
-            _listPanel.Children.Add(BuildMissingRow(missingId));
+            AddHeading("Missing skills");
+            foreach (string missingId in missing) _listPanel.Children.Add(BuildMissingRow(missingId));
         }
-
-        foreach (SkillManifest skill in skills)
-        {
-            if (!MatchesQuery(skill, query))
-                continue;
-            _listPanel.Children.Add(BuildSkillRow(skill));
-        }
+        AddSection("Available skills", available, skill => BuildSkillRow(skill, SkillProvenance.None));
 
         if (_listPanel.Children.Count == 0)
         {
@@ -371,7 +380,20 @@ internal sealed class AgentSkillsPickerWindow : CanvasPanelWindow, IDisposable
             _statusText.Text = $"Library: {skills.Count} skills";
     }
 
-    private UIElement BuildSkillRow(SkillManifest skill)
+    private void AddSection(string title, List<SkillManifest> skills, Func<SkillManifest, UIElement> buildRow)
+    {
+        if (skills.Count == 0) return;
+        AddHeading(title);
+        foreach (var skill in skills) _listPanel.Children.Add(buildRow(skill));
+    }
+
+    private void AddHeading(string title) => _listPanel.Children.Add(new TextBlock
+    {
+        Text = title, Foreground = TextMuted, FontSize = 11, FontWeight = FontWeights.SemiBold,
+        Margin = new Thickness(2, 6, 2, 6)
+    });
+
+    private UIElement BuildSkillRow(SkillManifest skill, SkillProvenance provenance)
     {
         bool isSelected = _selectedIds.Contains(skill.Id, StringComparer.OrdinalIgnoreCase);
         var row = new Border
@@ -390,6 +412,7 @@ internal sealed class AgentSkillsPickerWindow : CanvasPanelWindow, IDisposable
         var box = new CheckBox
         {
             IsChecked = isSelected,
+            ToolTip = "Select to attach this skill directly to the agent. Inherited skills remain active unless inheritance is ignored.",
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 8, 0)
         };
@@ -418,6 +441,16 @@ internal sealed class AgentSkillsPickerWindow : CanvasPanelWindow, IDisposable
         top.Children.Add(originTag);
         top.Children.Add(nameText);
         panel.Children.Add(top);
+
+        if (provenance != SkillProvenance.None)
+        {
+            var sources = new List<string>();
+            if (provenance.HasFlag(SkillProvenance.Agent)) sources.Add("Agent");
+            if (provenance.HasFlag(SkillProvenance.Team)) sources.Add("Team");
+            if (provenance.HasFlag(SkillProvenance.Project)) sources.Add("Project");
+            panel.Children.Add(new TextBlock { Text = "Active via " + string.Join(", ", sources), Foreground = AccentBrush,
+                FontSize = 10, Margin = new Thickness(24, 2, 0, 0) });
+        }
 
         if (!string.IsNullOrWhiteSpace(skill.Description))
         {
