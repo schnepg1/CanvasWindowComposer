@@ -503,6 +503,7 @@ internal sealed class BackpackPanel : UserControl
 
         Drag = new(this);
         Drag.Dropped += (id, screen) => DropRequested?.Invoke(id, screen);
+        Drag.DraggingChanged += _ => UpdateOpenVisuals();
         Drag.HeldChanged += held =>
         {
             if (held) DismissWarningPopup();
@@ -557,14 +558,20 @@ internal sealed class BackpackPanel : UserControl
     public void SetOpen(bool open)
     {
         if (IsOpen == open) return;
+        IsOpen = open;
         if (!open)
         {
             Drag.Cancel();
             DismissWarningPopup();
         }
-        IsOpen = open;
-        _expanded.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-        _folded.Visibility = open ? Visibility.Collapsed : Visibility.Visible;
+        UpdateOpenVisuals();
+    }
+
+    private void UpdateOpenVisuals()
+    {
+        bool expanded = IsOpen && !Drag.IsDragging;
+        _expanded.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+        _folded.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
     }
 
     public void FocusSearch()

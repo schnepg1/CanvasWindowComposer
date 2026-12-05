@@ -108,6 +108,58 @@ public class CanvasPanelNativeTests
             Assert.Equal(1, drops);
         });
 
+    [Fact]
+    [Trait("Category", "NativePreview")]
+    public void DraggingFromOpenedBackpackFoldsItTemporarilyUntilDragEnds()
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            var work = Forms.Screen.PrimaryScreen!.WorkingArea;
+            var screen = new ScreenRect(work.X, work.Y, work.Width, work.Height);
+            using var bag = new BackpackWindow(screen);
+            var item = TemporaryDrawerTests.Row("Dragged item");
+            bag.Panel.UpdateItems([item]);
+            bag.Present(true, canvasVisible: false, screen);
+            PreparePointer(bag);
+            var panel = bag.Panel;
+            int drops = 0;
+            panel.DropRequested += (_, _) => drops++;
+
+            double openWidth = bag.Width;
+            double openHeight = bag.Height;
+            Assert.Equal(450, openWidth);
+            Assert.True(openHeight >= 340);
+            Assert.True(panel.IsOpen);
+
+            panel.Drag.Begin(item.Id, new Point(100, 100));
+            Assert.Equal(openWidth, bag.Width);
+
+            panel.Drag.Move(new Point(150, 150), true);
+            Assert.True(panel.Drag.IsDragging);
+            Assert.True(panel.IsOpen);
+            Assert.True(bag.IsVisible);
+            Assert.Equal(264, bag.Width);
+            Assert.Equal(78, bag.Height);
+            Assert.Same(panel, System.Windows.Input.Mouse.Captured);
+
+            // Releasing over the folded backpack badge cancels the drop and unfolds.
+            panel.Drag.Release(new Point(20, 20));
+            Assert.False(panel.Drag.IsHeld);
+            Assert.Equal(0, drops);
+            Assert.True(panel.IsOpen);
+            Assert.Equal(openWidth, bag.Width);
+            Assert.Equal(openHeight, bag.Height);
+
+            // Dropping outside the folded backpack places the item and unfolds.
+            panel.Drag.Begin(item.Id, new Point(100, 100));
+            panel.Drag.Move(new Point(150, 150), true);
+            Assert.Equal(264, bag.Width);
+            panel.Drag.Release(new Point(-200, 100));
+            Assert.Equal(1, drops);
+            Assert.True(panel.IsOpen);
+            Assert.Equal(openWidth, bag.Width);
+            Assert.Equal(openHeight, bag.Height);
+        });
+
     private static void AssertToolWindow(Window window)
     {
         int style = PInvoke.GetWindowLong((HWND)new WindowInteropHelper(window).Handle, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE);

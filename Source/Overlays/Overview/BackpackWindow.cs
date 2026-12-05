@@ -20,6 +20,7 @@ internal sealed class BackpackWindow : CanvasPanelWindow, IDisposable
         _work = work;
         Title = "Canvas Backpack";
         Content = Panel; Panel.Margin = new Thickness(3);
+        Panel.Drag.DraggingChanged += _ => ApplyLayout();
         Closing += (_, e) =>
         {
             if (_disposing) return;
@@ -82,11 +83,18 @@ internal sealed class BackpackWindow : CanvasPanelWindow, IDisposable
     public void Present(bool open, bool canvasVisible, ScreenRect work, bool activate = false)
     {
         _work = work; _canvasVisible = canvasVisible;
-        Panel.SetOpen(open); Width = open ? 450 : 264;
-        Height = open ? Math.Min(650, Math.Max(340, work.Height / Math.Max(1, VisualTreeHelper.GetDpi(this).DpiScaleY) - 150)) : 78;
+        Panel.SetOpen(open);
+        ApplyLayout();
+        if (open && activate) { Activate(); Panel.FocusSearch(); }
+    }
+
+    private void ApplyLayout()
+    {
+        bool expanded = Panel.IsOpen && !Panel.Drag.IsDragging;
+        Width = expanded ? 450 : 264;
+        Height = expanded ? Math.Min(650, Math.Max(340, _work.Height / Math.Max(1, VisualTreeHelper.GetDpi(this).DpiScaleY) - 150)) : 78;
         Panel.SetAvailableHeight(Height - 6);
         ApplyVisibility(); Position();
-        if (open && activate) { Activate(); Panel.FocusSearch(); }
     }
 
     public void NotifyArrival()

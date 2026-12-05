@@ -83,7 +83,7 @@ public class DrawerDragFeedbackNativeTests
             Assert.Null(overview.PreviewDrawerLanding(item.Id, inventory, new Point(bagBounds.Left + 20, bagBounds.Top + 20)));
             drag.Begin(item.Id, new Point(100, 100)); Assert.True(drag.IsHeld);
             drag.Move(point, true); Assert.True(drag.IsDragging); Assert.Same(panel, Mouse.Captured);
-            drag.Release(point);
+            drag.Release(panel.PointFromScreen(screen));
             Assert.False(drag.IsHeld); Assert.Equal(camera, overview.ViewCamera);
             Assert.False(item.Bounds.InInventory); Assert.Equal(WorkspacePlacement.Deliberate, item.Placement);
             Assert.Equal(preview.Value.X, (int)((item.Bounds.X - camera.X) * camera.Zoom));

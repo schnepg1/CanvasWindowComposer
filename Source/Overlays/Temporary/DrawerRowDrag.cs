@@ -17,6 +17,7 @@ internal sealed class DrawerRowDrag
     public Guid? ItemId => _pressed;
     public bool IsDragging => _moved;
     public event Action<bool>? HeldChanged;
+    public event Action<bool>? DraggingChanged;
     public event Action<Guid, Point>? Dropped;
     public event Action<Guid>? Clicked;
     public event Action<DrawerDragPosition>? Moved;
@@ -44,10 +45,19 @@ internal sealed class DrawerRowDrag
     {
         if (!IsHeld) return;
         if (!leftDown) { Cancel(); return; }
-        if (!_moved && (Math.Abs(point.X - _origin.X) >= SystemParameters.MinimumHorizontalDragDistance
-            || Math.Abs(point.Y - _origin.Y) >= SystemParameters.MinimumVerticalDragDistance))
-        { _moved = true; _surface.Cursor = Cursors.SizeAll; }
-        if (_moved) Moved?.Invoke(new(_pressed!.Value, _surface.PointToScreen(point), IsOutside(point)));
+        bool becameDragging = !_moved && (Math.Abs(point.X - _origin.X) >= SystemParameters.MinimumHorizontalDragDistance
+            || Math.Abs(point.Y - _origin.Y) >= SystemParameters.MinimumVerticalDragDistance);
+        if (!_moved && !becameDragging) return;
+        // Capture screen coordinates before DraggingChanged can fold or reposition the surface.
+        var screen = _surface.PointToScreen(point);
+        if (becameDragging)
+        {
+            _moved = true;
+            _surface.Cursor = Cursors.SizeAll;
+            DraggingChanged?.Invoke(true);
+            point = _surface.PointFromScreen(screen);
+        }
+        Moved?.Invoke(new(_pressed!.Value, screen, IsOutside(point)));
     }
 
     internal void Release(Point point)
@@ -64,8 +74,10 @@ internal sealed class DrawerRowDrag
     public void Cancel()
     {
         if (!IsHeld) return;
+        bool wasDragging = _moved;
         _pressed = null; _moved = false; _surface.Cursor = Cursors.Arrow;
         if (_surface.IsMouseCaptured) _surface.ReleaseMouseCapture();
+        if (wasDragging) DraggingChanged?.Invoke(false);
         HeldChanged?.Invoke(false);
     }
 
