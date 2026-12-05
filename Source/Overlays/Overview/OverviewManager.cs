@@ -827,7 +827,10 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
 
     {
 
-        // Panels also serve desktop mode; detach before hiding or rebuilding their owner.
+        // The temporary drawer belongs only to canvas, unlike desktop-capable panels.
+        _temporaryDrawer?.ClosePeek();
+        _temporaryDrawer?.Hide();
+        // Detach panels before hiding or rebuilding their owner.
         UpdateCanvasPanelOwners();
         _taskbarPreviews.SetEnabled(false);
         ClearDesktopStoppingClick();
