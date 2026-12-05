@@ -42,7 +42,7 @@ internal sealed partial class OverviewManager
         || _agentNameDialog?.IsVisible == true
         || _skillsPicker?.IsVisible == true
         || _unifiedDock?.Panel.HasOpenDropDown == true
-        || _activeTerminalOverlays.Values.Any(o => o.IsVisible && (o.IsActive || o.IsKeyboardFocusWithin));
+        || _terminalOverlays.Open.Values.Any(o => o.IsVisible && (o.IsActive || o.IsKeyboardFocusWithin));
 
     private bool PeekToolsReady => !_disposed && _appConfig.EnableCanvasPeek
         && CurrentMode == OverviewMode.Zooming && _cfg.InputEnabled && InteractionToolReady

@@ -95,7 +95,7 @@ internal sealed partial class OverviewManager
     private bool TrayEnvironmentReady => !_disposed && _cfg.InputEnabled && CurrentMode == OverviewMode.Zooming
         && !DesktopHandoffPending && !BackgroundEditorVisible && !CameraActivityInProgress && !IsStartupIntroActive
         && !GuidedTutorialActive && !_windowInteraction.Active && !PeekWorking && !HasBlockingModalOrDropdownUi
-        && _missionControl?.IsActive != true && !PlacingWebResource && !_webResourceDialogOpen
+        && _missionWindows.Window?.IsActive != true && !PlacingWebResource && !_webResourceDialogOpen
         && _desktopStopSurface == null && _settingsWindow?.IsVisible != true && _composerWindow == null
         && _shapeEditor == null && _annotationTool?.HasPendingInteraction != true && _connectionTool?.HasPendingInteraction != true
         && _annotationTool?.Mode is AnnotationMode.Navigate or AnnotationMode.Select

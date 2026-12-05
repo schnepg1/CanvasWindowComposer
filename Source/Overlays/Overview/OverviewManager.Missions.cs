@@ -11,17 +11,12 @@ internal sealed partial class OverviewManager
 {
     internal IAgentSessionManager HerdrSessions { get; set; } = new HerdrSessions();
     private MissionCardLayer? _missionCards;
-    private MissionControlWindow? _missionControl;
-    internal MissionControlWindow? MissionControl => _missionControl;
-    private System.Windows.Forms.Timer? _missionStatusTimer;
-    private CancellationTokenSource? _missionStatusRequest;
-    private Dictionary<Guid, HerdrSessions.Terminal> _missionTerminals = new();
-    private readonly Dictionary<Guid, AgentTerminalOverlayWindow> _activeTerminalOverlays = new();
-    internal AgentTerminalOverlayWindow? ActiveTerminalOverlay => _activeTerminalOverlays.Values.FirstOrDefault();
-    internal IReadOnlyDictionary<Guid, AgentTerminalOverlayWindow> ActiveTerminalOverlays => _activeTerminalOverlays;
-    private bool _herdrDisconnected;
-    private Guid? _terminalCard;
-    private bool _terminalWasAnchored;
+    internal MissionControlWindow? MissionControl => _missionWindows.Window;
+    private readonly MissionWindowHost _missionWindows;
+    private readonly MissionStatusMonitor _missionStatus;
+    internal AgentTerminalOverlayWindow? ActiveTerminalOverlay => _terminalOverlays.Open.Values.FirstOrDefault();
+    internal IReadOnlyDictionary<Guid, AgentTerminalOverlayWindow> ActiveTerminalOverlays => _terminalOverlays.Open;
+    private readonly AgentTerminalOverlayHost _terminalOverlays;
 
     private readonly AgentCardController _agentCardController;
     private AgentTemplateStore? _agentTemplates;
@@ -39,7 +34,7 @@ internal sealed partial class OverviewManager
     {
         var workflow = _telemetryProvider?.GetReportForCard(card.Layout);
         if (workflow is { State: AgentExecutionState.Testing }) return workflow;
-        if (_missionTerminals.TryGetValue(card.Id, out var terminal) && terminal.IsLive
+        if (_missionStatus.TerminalFor(card.Id) is { IsLive: true } terminal
             && Enum.TryParse<AgentExecutionState>(terminal.AgentState, true, out var state))
             return new(card.Role, state, TaskId: card.TaskId);
         return workflow;
@@ -47,73 +42,24 @@ internal sealed partial class OverviewManager
 
     private string? MissionRuntimeLabel(Guid card)
     {
-        if (!_missionTerminals.TryGetValue(card, out var terminal)) return null;
-        if (_herdrDisconnected) return "Herdr disconnected";
+        var terminal = _missionStatus.TerminalFor(card);
+        if (terminal == null) return null;
+        if (!_missionStatus.Connected) return "Herdr disconnected";
         if (!terminal.IsLive) return "Session ended";
         return !Enum.TryParse<AgentExecutionState>(terminal.AgentState, true, out _)
             ? "Terminal live · no status" : null;
     }
 
-    private void UpdateMissionStatusTimer()
-    {
-        if (_disposed) return;
-        if (_missionStatusTimer == null)
-        {
-            _missionStatusTimer = new() { Interval = 5000 };
-            _missionStatusTimer.Tick += (_, _) => RefreshMissionTerminals();
-        }
-        _missionStatusTimer.Enabled = CurrentMode == OverviewMode.Zooming || _terminalCard.HasValue;
-        if (_missionStatusTimer.Enabled) RefreshMissionTerminals();
-    }
-
-    private bool NeedsMissionStatus => _terminalCard.HasValue || (CurrentMode == OverviewMode.Zooming && MissionCards().Any());
-
-    private void RefreshMissionTerminals()
-    {
-        if (_disposed || _missionStatusRequest != null || !NeedsMissionStatus) return;
-        var request = new CancellationTokenSource();
-        _missionStatusRequest = request;
-        _ = _agentRuntimeDispatcher.InvokeAsync(() => PollMissionTerminals(request));
-    }
-
-    private async System.Threading.Tasks.Task PollMissionTerminals(CancellationTokenSource request)
-    {
-        long generation = _agentRuntime.Generation;
-        Dictionary<Guid, HerdrSessions.Terminal>? observed = null;
-        try
-        {
-            request.Token.ThrowIfCancellationRequested();
-            var sessions = HerdrSessions;
-            observed = await System.Threading.Tasks.Task.Run(() => sessions.Snapshot(request.Token), request.Token);
-        }
-        catch (OperationCanceledException) { return; }
-        catch (Exception) { }
-        finally
-        {
-            _missionStatusRequest = null;
-            request.Dispose();
-        }
-        if (_disposed || !NeedsMissionStatus) return;
-        if (generation != _agentRuntime.Generation)
-        {
-            RefreshMissionTerminals();
-            return;
-        }
-        if (observed != null) _missionTerminals = observed;
-        _herdrDisconnected = observed == null;
-        ObserveMissionTerminals(observed != null);
-    }
-
     public void ToggleAiTeams(CanvasPoint? anchor = null)
     {
-        if (_missionControl != null) CloseMissionControl();
+        if (_missionWindows.Window != null) CloseMissionControl();
         else ShowMissionIndex(anchor);
     }
 
     private void ShowMissionIndex(CanvasPoint? anchor = null)
     {
         if (_teamPods == null || _disposed || CurrentMode != OverviewMode.Zooming) return;
-        var window = NewMissionControl();
+        var window = _missionWindows.Create();
         window.ShowMissions((_zones?.Items ?? []).Where(z => z.IsMission).ToArray(), name =>
         {
             var area = _screens.PrimaryWorkingArea;
@@ -157,7 +103,7 @@ internal sealed partial class OverviewManager
         foreach (var card in cards)
         {
             CloseAgentTerminalOverlay(card.Id);
-            if (_terminalCard == card.Id) _terminalCard = null;
+            if (_missionWindows.TerminalCard == card.Id) _missionWindows.TerminalCard = null;
         }
         var desktop = _annotationDesktop();
         var notesToDissolve = _annotationDocument?.Items
@@ -180,7 +126,7 @@ internal sealed partial class OverviewManager
     {
         if (FindMission(mission.Id) is not { } current) return;
         var workspace = _placeholderWorkspace?.Document.Zones.FirstOrDefault(z => z.Id == current.Id);
-        var window = NewMissionControl();
+        var window = _missionWindows.Create();
         window.ShowMission(current, MissionCards().Where(c => c.TaskId == workspace?.AgentTaskId).ToArray(),
             ShowMissionAgent, locked => _teamPods?.SetPositionLocked(current.Id, locked) == true, name =>
             {
@@ -223,7 +169,7 @@ internal sealed partial class OverviewManager
         var mission = data == null ? null : FindMission(data.Id);
         var project = AgentCardContext.ProjectAt(_placeholderWorkspace?.Document.Zones ?? [], card.Layout);
         var folder = AgentCardContext.ResolveWorkingFolder(card.Layout, _telemetryProvider, data?.MissionWorkingFolder, project?.ProjectFolderPath);
-        var window = NewMissionControl();
+        var window = _missionWindows.Create();
         window.ShowAgent(mission, card, MissionReport(card), folder,
             locked => mission != null && _teamPods?.SetPositionLocked(mission.Id, locked) == true,
             directory =>
@@ -236,95 +182,22 @@ internal sealed partial class OverviewManager
                 return true;
             }, () => { if (mission != null) ShowMission(mission); },
             (profile, directory, token) => StartCardRuntimeAsync(card.Id, profile, directory, token),
-            token => ResendAgentContextAsync(card.Id, token), RefreshMissionTerminals);
-        _terminalCard = card.Id;
+            token => ResendAgentContextAsync(card.Id, token), _missionStatus.Refresh);
+        _missionWindows.TerminalCard = card.Id;
         if (_agentRuntimeViews.TryGetValue(card.Id, out var runtime)) window.UpdateAgentRuntime(runtime);
-        window.UpdateObservedTerminal(GetAgentTerminal(card.Id), !_herdrDisconnected);
-        window.TerminalLayoutChanged += () => PositionAgentTerminal(SceneCamera, layoutChanged: true);
+        window.UpdateObservedTerminal(_missionStatus.TerminalFor(card.Id), _missionStatus.Connected);
+        window.TerminalLayoutChanged += () => _missionWindows.Position(SceneCamera, layoutChanged: true);
         window.Present();
-        UpdateMissionStatusTimer();
+        _missionStatus.Update();
     }
 
-    private MissionControlWindow NewMissionControl()
-    {
-        CloseMissionControl();
-        var window = new MissionControlWindow(CanvasPanelOwner, HerdrSessions);
-        CanvasZOrder.AttachWpfClampHook(window, () => ShouldClampCanvasPanelsBelowTaskbar);
-        _missionControl = window;
-        _isAiTeamsActive = true;
-        window.ExternalTerminalOpened += () => TransitionTo(OverviewMode.Hidden, syncCameraOnClose: false);
-        window.Closed += (_, _) =>
-        {
-            _missionControl = null;
-            _terminalCard = null;
-            _terminalWasAnchored = false;
-            _isAiTeamsActive = false;
-            _unifiedDock?.Panel.SetAiTeamsActive(false);
-            if (CurrentMode != OverviewMode.Zooming) _missionStatusTimer?.Stop();
-        };
-        _unifiedDock?.Panel.SetAiTeamsActive(true);
-        return window;
-    }
-
-    private void PositionAgentTerminal(CanvasCamera camera, bool layoutChanged = false)
-    {
-        if (_missionControl is not { IsVisible: true } window || !window.HasExpandedTerminal && !layoutChanged
-            || _terminalCard is not { } id) return;
-        bool collapse = !window.HasExpandedTerminal;
-        var card = MissionCards().FirstOrDefault(item => item.Id == id);
-        if (card == null) { CloseMissionControl(); return; }
-        var bounds = card.Bounds;
-        double left = (bounds.X - camera.X) * camera.Zoom;
-        double top = (bounds.Y - camera.Y) * camera.Zoom;
-        double width = bounds.Width * camera.Zoom;
-        double height = bounds.Height * camera.Zoom;
-        var pass = _passes.Where(p => p.Visible).Select(p =>
-        {
-            var area = p.Screen.WorkingArea;
-            double intersection = Math.Max(0, Math.Min(left + width, area.Right) - Math.Max(left, area.Left))
-                * Math.Max(0, Math.Min(top + height, area.Bottom) - Math.Max(top, area.Top));
-            return (Pass: p, Area: area, Intersection: intersection);
-        }).OrderByDescending(p => p.Intersection).FirstOrDefault();
-        if (pass.Pass == null) return;
-        if (pass.Intersection == 0)
-        {
-            if (_terminalWasAnchored && !collapse) { CloseMissionControl(); return; }
-            if (layoutChanged && !collapse)
-            {
-                var area = _screens.PrimaryWorkingArea;
-                var center = CanvasSelection.Center(bounds);
-                NavigateToCamera(new CanvasCamera(center.X - (area.Left + area.Width / 2.0) / camera.Zoom,
-                    center.Y - (area.Top + area.Height / 2.0) / camera.Zoom, camera.Zoom));
-            }
-            return;
-        }
-        _terminalWasAnchored = !collapse;
-        double dpi = pass.Pass.DeviceDpi / 96.0;
-        int w = Math.Min(pass.Area.Width, (int)Math.Round((collapse ? 460 : 760) * dpi));
-        int h = Math.Min(pass.Area.Height, (int)Math.Round((collapse ? 475 : 560) * dpi));
-        int x = (int)Math.Clamp(left, pass.Area.Left, pass.Area.Right - w);
-        int y = (int)Math.Clamp(top, pass.Area.Top, pass.Area.Bottom - h);
-        var hwnd = (HWND)new System.Windows.Interop.WindowInteropHelper(window).Handle;
-        if (PInvoke.GetWindowRect(hwnd, out var current) && current.left == x && current.top == y
-            && current.right == x + w && current.bottom == y + h) return;
-        PInvoke.SetWindowPos(hwnd, default, x, y, w, h,
-            SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOZORDER);
-    }
-
-    private bool CloseMissionControl()
-    {
-        if (_missionControl == null) return false;
-        _missionControl.Close();
-        return true;
-    }
+    private bool CloseMissionControl() => _missionWindows.Close();
 
     private void DisposeMissionControl()
     {
-        CloseMissionControl();
+        _missionWindows.Close();
         CloseTerminalOverlays();
-        _missionStatusRequest?.Cancel();
-        _missionStatusTimer?.Dispose();
-        _missionStatusTimer = null;
+        _missionStatus.Dispose();
         _agentRuntime.Dispose();
     }
 
@@ -334,11 +207,9 @@ internal sealed partial class OverviewManager
         CloseTerminalOverlays();
     }
 
-    private bool IsAgentSessionLive(Guid cardId) =>
-        _missionTerminals.TryGetValue(cardId, out var t) && t.IsLive;
+    private bool IsAgentSessionLive(Guid cardId) => _missionStatus.IsLive(cardId);
 
-    private HerdrSessions.Terminal? GetAgentTerminal(Guid cardId) =>
-        _missionTerminals.TryGetValue(cardId, out var t) ? t : null;
+    private HerdrSessions.Terminal? GetAgentTerminal(Guid cardId) => _missionStatus.TerminalFor(cardId);
 
     private string? ResolveCardFolder(MissionAgentCard card)
     {
@@ -376,9 +247,9 @@ internal sealed partial class OverviewManager
         _ = RunAgentCardCommand(card.Id, default, async (_, _) =>
         {
             var stop = _agentRuntime.StopAsync(card.Id);
-            if (_activeTerminalOverlays.TryGetValue(card.Id, out var overlay)) overlay.TerminalPane.Disconnect();
+            if (_terminalOverlays.TryGet(card.Id, out var overlay)) overlay.TerminalPane.Disconnect();
             var result = await stop;
-            if (result.Delivery.Status == AgentDeliveryStatus.Accepted) _missionTerminals.Remove(card.Id);
+            if (result.Delivery.Status == AgentDeliveryStatus.Accepted) _missionStatus.Remove(card.Id);
             return result;
         });
     }
@@ -479,45 +350,8 @@ internal sealed partial class OverviewManager
         _visualFrames.Request();
     }
 
-    internal AgentTerminalOverlayWindow? OpenAgentTerminalOverlay(Guid cardId, CanvasAnnotation? card = null)
-    {
-        if (_disposed) return null;
-        card ??= _annotationDocument?.Items.FirstOrDefault(item => item.Id == cardId);
-        if (card == null) return null;
-
-        if (_activeTerminalOverlays.TryGetValue(cardId, out var existing))
-        {
-            UpdateTerminalOverlayPlacement(existing, card);
-            existing.Show();
-            existing.Activate();
-            existing.Focus();
-            return existing;
-        }
-
-        var profile = HerdrSessions.FindAgent(card.AgentRole);
-        var overlay = new AgentTerminalOverlayWindow(HerdrSessions, cardId, profile, onCollapse: () => ToggleAgentConsoleDrawer(cardId))
-        {
-            ClampBelowTaskbar = () => ShouldClampCanvasPanelsBelowTaskbar
-        };
-        _activeTerminalOverlays[cardId] = overlay;
-        RegisterTerminalLayer(cardId, overlay);
-
-        var pass = _passes.FirstOrDefault(p => p.Screen.Primary) ?? _passes.FirstOrDefault();
-        if (pass != null && pass.IsHandleCreated)
-        {
-            overlay.Show(pass);
-        }
-        else
-        {
-            overlay.Show();
-        }
-
-        UpdateTerminalOverlayPlacement(overlay, card);
-        _ = overlay.Attach(observe: false);
-        overlay.Activate();
-        overlay.Focus();
-        return overlay;
-    }
+    internal AgentTerminalOverlayWindow? OpenAgentTerminalOverlay(Guid cardId, CanvasAnnotation? card = null) =>
+        _terminalOverlays.Show(cardId, card);
 
     internal void DeleteAgentCard(Guid cardId)
     {
@@ -532,104 +366,13 @@ internal sealed partial class OverviewManager
         ReconcileVisuals();
     }
 
-    internal void CloseAgentTerminalOverlay(Guid cardId)
-    {
-        if (_activeTerminalOverlays.Remove(cardId, out var overlay))
-        {
-            UnregisterTerminalLayer(cardId);
-            overlay.Dispose();
-        }
-    }
+    internal void CloseAgentTerminalOverlay(Guid cardId) => _terminalOverlays.Close(cardId);
 
-    internal void FocusAgentTerminalOverlay(Guid cardId)
-    {
-        if (_disposed) return;
-        if (_activeTerminalOverlays.TryGetValue(cardId, out var overlay))
-        {
-            overlay.Activate();
-            overlay.Focus();
-        }
-        else
-        {
-            OpenAgentTerminalOverlay(cardId);
-        }
-    }
+    internal void FocusAgentTerminalOverlay(Guid cardId) => _terminalOverlays.Focus(cardId);
 
-    internal void CloseTerminalOverlays()
-    {
-        var overlays = _activeTerminalOverlays.ToArray();
-        _activeTerminalOverlays.Clear();
-        foreach (var (cardId, overlay) in overlays)
-        {
-            UnregisterTerminalLayer(cardId);
-            overlay.Dispose();
-        }
-    }
+    internal void CloseTerminalOverlays() => _terminalOverlays.CloseAll();
 
-    private static string TerminalLayerName(Guid cardId) => $"AgentTerminal:{cardId:N}";
-
-    /// <summary>
-    /// Registers the console drawer with the shared layer stack so it participates in the
-    /// same topmost raise order as every other canvas panel instead of fighting for z-order.
-    /// </summary>
-    private void RegisterTerminalLayer(Guid cardId, AgentTerminalOverlayWindow overlay)
-    {
-        _layerCoordinator.Register(CanvasLayerTier.AgentTerminal, TerminalLayerName(cardId),
-            overlay.RaiseWithoutActivation,
-            () => !overlay.IsDisposed && !overlay.IsClosing && overlay.IsVisible);
-    }
-
-    private void UnregisterTerminalLayer(Guid cardId) =>
-        _layerCoordinator.Unregister(TerminalLayerName(cardId));
-
-    internal void UpdateTerminalOverlaysPlacement()
-    {
-        if (_disposed || _activeTerminalOverlays.Count == 0) return;
-
-        var pass = _passes.FirstOrDefault(p => p.Screen.Primary) ?? _passes.FirstOrDefault();
-        double dpiX = (pass?.DeviceDpi ?? 96.0) / 96.0;
-        double dpiY = (pass?.DeviceDpi ?? 96.0) / 96.0;
-        var dpi = new DpiScale(dpiX, dpiY);
-        var monitorBounds = pass != null ? pass.Screen.Bounds : new System.Drawing.Rectangle(0, 0, 1920, 1080);
-        var workingArea = pass != null ? pass.Screen.WorkingArea : monitorBounds;
-        var transform = new CanvasViewTransform(_camera.X, _camera.Y, _camera.Zoom,
-            new CanvasRect(monitorBounds.X, monitorBounds.Y, monitorBounds.Width, monitorBounds.Height), dpiX, dpiY);
-
-        List<Guid>? toRemove = null;
-        foreach (var (cardId, overlay) in _activeTerminalOverlays.ToArray())
-        {
-            var card = _annotationDocument?.Items.FirstOrDefault(item => item.Id == cardId);
-            if (card == null || Math.Abs(card.B.Y - card.A.Y) < 180)
-            {
-                (toRemove ??= new()).Add(cardId);
-                continue;
-            }
-
-            overlay.UpdatePlacement(transform, card.Bounds, dpi, workingArea);
-        }
-
-        if (toRemove != null)
-        {
-            foreach (var id in toRemove)
-            {
-                CloseAgentTerminalOverlay(id);
-            }
-        }
-    }
-
-    private void UpdateTerminalOverlayPlacement(AgentTerminalOverlayWindow overlay, CanvasAnnotation card)
-    {
-        var pass = _passes.FirstOrDefault(p => p.Screen.Primary) ?? _passes.FirstOrDefault();
-        double dpiX = (pass?.DeviceDpi ?? 96.0) / 96.0;
-        double dpiY = (pass?.DeviceDpi ?? 96.0) / 96.0;
-        var dpi = new DpiScale(dpiX, dpiY);
-        var monitorBounds = pass != null ? pass.Screen.Bounds : new System.Drawing.Rectangle(0, 0, 1920, 1080);
-        var workingArea = pass != null ? pass.Screen.WorkingArea : monitorBounds;
-        var transform = new CanvasViewTransform(_camera.X, _camera.Y, _camera.Zoom,
-            new CanvasRect(monitorBounds.X, monitorBounds.Y, monitorBounds.Width, monitorBounds.Height), dpiX, dpiY);
-
-        overlay.UpdatePlacement(transform, card.Bounds, dpi, workingArea);
-    }
+    internal void UpdateTerminalOverlaysPlacement() => _terminalOverlays.UpdatePlacement();
 
     internal void ExpandAgentCard(Guid cardId)
     {

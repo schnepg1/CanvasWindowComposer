@@ -286,6 +286,10 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
     /// Projects the agent card's console drawer bounds through transform.WorldToScreen and positions
     /// the overlay window directly over the in-canvas drawer.
     /// </summary>
+    public void UpdatePlacement(CanvasViewTransform transform, CanvasRect cardBounds,
+        double dpiX, double dpiY, System.Drawing.Rectangle workingArea) =>
+        UpdatePlacement(transform, cardBounds, new DpiScale(dpiX, dpiY), workingArea);
+
     public void UpdatePlacement(
         CanvasViewTransform transform,
         CanvasRect cardBounds,
