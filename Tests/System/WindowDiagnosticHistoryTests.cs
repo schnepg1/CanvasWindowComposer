@@ -148,6 +148,33 @@ public class WindowDiagnosticHistoryTests : IDisposable
             Assert.Equal(2, captures);
         });
 
+    private sealed class TestLog(Action<string> write) : IPlatformLog
+    {
+        public void Write(string message) => write(message);
+    }
+
+    [Fact]
+    public void CollectorReportsFailureThroughInjectedLogger()
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            var messages = new List<string>();
+            using var rolling = new RollingWindowDiagnostics(new WindowDiagnosticHistoryStore(Samples, Reports),
+                () => throw new InvalidOperationException("diagnostic test failure"), log: new TestLog(messages.Add));
+            rolling.CaptureNowAsync().GetAwaiter().GetResult();
+            Assert.Contains("diagnostic test failure", Assert.Single(messages));
+        });
+
+    [Fact]
+    public void CollectorSurvivesAThrowingDiagnosticSink()
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            using var rolling = new RollingWindowDiagnostics(new WindowDiagnosticHistoryStore(Samples, Reports),
+                () => throw new InvalidOperationException("capture failed"),
+                log: new TestLog(_ => throw new InvalidOperationException("logger failed")));
+            rolling.CaptureNowAsync().GetAwaiter().GetResult();
+            Assert.Contains("capture failed", JsonSerializer.Serialize(rolling.Status));
+        });
+
     [Fact]
     public void EventHistoryIsBoundedAndReportsDiscardedEvents()
     {

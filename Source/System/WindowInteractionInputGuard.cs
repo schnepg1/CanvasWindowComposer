@@ -34,7 +34,7 @@ internal sealed class WindowInteractionInputGuard : IDisposable
     internal WindowInteractionInputGuard(Func<ProcessStartInfo, Process?>? startHost = null, IPlatformLog? log = null)
     {
         _startHost = startHost ?? Process.Start;
-        _log = log ?? PlatformLog.Default;
+        _log = PlatformLog.Guard(log ?? PlatformLog.Default);
     }
 
     internal bool IsHealthy

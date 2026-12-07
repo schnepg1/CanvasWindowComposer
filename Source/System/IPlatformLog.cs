@@ -23,6 +23,13 @@ internal static class PlatformLog
 
     internal static void Install(IPlatformLog? log) => _current = log ?? Silent.Instance;
 
+    internal static IPlatformLog Guard(IPlatformLog sink) => new SafeSink(sink);
+
+    private sealed class SafeSink(IPlatformLog sink) : IPlatformLog
+    {
+        public void Write(string message) { try { sink.Write(message); } catch { } }
+    }
+
     private sealed class Silent : IPlatformLog
     {
         internal static readonly Silent Instance = new();

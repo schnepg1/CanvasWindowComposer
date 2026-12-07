@@ -14,9 +14,9 @@ that share them. Read [../../AGENTS.md](../../AGENTS.md) first.
 
 ## Rules
 
-- **This is the only layer that may hold imaging types.** `System.Drawing` and
-  `System.Windows.Forms` belong here (or in `Source/Overlays/`); `Source/Core/`,
-  `Source/System/` and `Source/Workspace/` must stay free of them.
+- **Artwork owns card and logo imaging.** Native preview and input implementations
+  may use imaging and WinForms in `Source/System/`; `Source/Core/` and
+  `Source/Workspace/` models stay free of UI and GDI resources.
   `Tests/Workspace/SubsystemLayeringTests.cs` guards that boundary.
 - **No app-shell references.** Artwork never names `TrayApp` or another
   `Source/Application/` type; take a callback or an interface instead.

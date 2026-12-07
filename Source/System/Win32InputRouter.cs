@@ -102,7 +102,7 @@ internal sealed class Win32InputRouter : IInputRouter, IDisposable
 
     public Win32InputRouter(IAppConfig config, IPlatformLog? log = null)
     {
-        _log = log ?? PlatformLog.Default;
+        _log = PlatformLog.Guard(log ?? PlatformLog.Default);
         try
         {
             _mouse = new RawMouseInput(config, OnInputFrame);

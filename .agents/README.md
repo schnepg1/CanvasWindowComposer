@@ -79,7 +79,7 @@ All roles are formally defined in [`.agents/teams/teams.yaml`](./teams/teams.yam
 | **1. Architect** | System Architect & Planner | Analyzes system architecture, inspects codebase, writes `ARCHITECTURE_PLAN.md` with atomic checklists. | `inherit` (read-only) | `read_file`, `search_files`, `codebase_explorer` |
 | **2. Programmer** | Worktree Production Developer | Implements code in an isolated worktree, compiles with locked dependencies, runs serialized tests under named mutex. | `isolated-worktree` (`..\CanvasWindowComposer-<task>`) | `edit_file`, `write_file`, `run_command`, `git_cli`, `dotnet_cli` |
 | **3. Reviewer** | Code Quality & Invariants Reviewer | Audits diffs, checks WPF dispatcher safety, unmanaged Win32/D3D resource disposal, and issues `APPROVED` or `CHANGES_REQUESTED`. | `inherit` (read-only diff) | `git_diff`, `read_file`, `write_artifact` |
-| **4. Merger** | Automated Branch Merger | Synchronizes target branch, validates reviewer approval, runs tests under named mutex, and executes clean merge. | `target-checkout` (`window_linking_workflows`) | `git_cli`, `test_runner` |
+| **4. Merger** | Automated Branch Merger | Synchronizes target branch, validates reviewer approval, runs tests under named mutex, and executes clean merge. | `target-checkout` (e.g. `main`) | `git_cli`, `test_runner` |
 | **5. Conflict Resolver** | Merge Conflict Resolving Specialist | Resolves three-way merge markers intelligently, reconciles conflicting logic, rebuilds, tests under mutex, and completes commit. | `merge-workspace` | `edit_file`, `git_cli`, `dotnet_cli`, `test_runner` |
 | **6. Branch Cleaner** | Worktree & Branch Cleaner | Checks for running `CanvasDesktop` or `dotnet` processes, removes git worktree cleanly, and prunes merged branch. | `inherit` (repository root) | `process_query`, `git_cli`, `filesystem_tools` |
 
@@ -185,7 +185,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .agents\scripts\setup-agent-
    Antigravity discovers skills automatically via `.agents/skills/`. The parent agent can invoke specialized subagents using the skills as operational guides:
    - Architect creates `.agents/specs/ARCHITECTURE_PLAN_<task>.md` and the Reviewer records `.agents/reviews/REVIEW_REPORT_<task>.md`.
    - Programmer runs in `..\CanvasWindowComposer-<task>`.
-   - Reviewer is invoked with the diff and returns `APPROVED` or `CHANGES_REQUESTED`.
+   - Reviewer is invoked with the diff, saves `.agents/reviews/REVIEW_REPORT_<task>.md`, and returns `APPROVED` or `CHANGES_REQUESTED`.
    - Merger executes integration.
    - Cleaner deprovisions the worktree.
 
@@ -216,6 +216,9 @@ With junctions established via `setup-agent-links.ps1`:
 ├── README.md                           # This architecture and operations guide
 ├── hooks.json                          # Pod telemetry hooks (PreToolUse narrowed to command/edit tools)
 ├── scripts/
+│   ├── Set-TeamTelemetry.ps1           # Mutex-locked team telemetry state writer
+│   ├── telemetry-hook.cmd              # Hook launcher wrapper for telemetry-hook.ps1
+│   ├── telemetry-hook.ps1              # PreToolUse / Stop telemetry hook handler
 │   ├── setup-agent-links.ps1           # PowerShell NTFS junction configurator
 │   └── setup-agent-links.cmd           # Command prompt launcher wrapper
 ├── skills/
@@ -237,6 +240,7 @@ With junctions established via `setup-agent-links.ps1`:
 │   ├── ARCHITECTURE_PLAN_<task>.md      # Active plan for work in flight
 │   └── archive/                        # Merged or superseded plans and architect reviews
 └── teams/
+    ├── team_architecture_cvl.json      # Agent-rig CVL override template
     ├── teams.yaml                      # Role catalog & constellation templates
     └── workflow.yaml                   # State-machine workflows & transition logic
 ```

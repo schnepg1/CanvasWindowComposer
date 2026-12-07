@@ -31,7 +31,7 @@ internal sealed class RollingWindowDiagnostics : IDisposable
         _store = store; _capture = capture; _native = native ?? (() => WindowStateSnapshot.Capture());
         _utcNow = utcNow ?? (() => DateTime.UtcNow);
         _cameraMoving = cameraMoving;
-        _log = log ?? PlatformLog.Default;
+        _log = PlatformLog.Guard(log ?? PlatformLog.Default);
         _intervalMilliseconds = intervalMilliseconds;
         _timer = new Timer { Interval = intervalMilliseconds };
         _timer.Tick += (_, _) => _ = CaptureIfIdleAsync();

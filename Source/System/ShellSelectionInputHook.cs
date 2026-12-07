@@ -56,7 +56,7 @@ internal sealed class ShellSelectionInputHook : IDisposable
     {
         _intent = intent; _callback = OnMouse;
         _altTab = altTab; _beginSwitch = beginSwitch; _endSwitch = endSwitch; _keyboardCallback = OnKeyboard;
-        _log = log ?? PlatformLog.Default;
+        _log = PlatformLog.Guard(log ?? PlatformLog.Default);
         Exception? failure = null;
         using var ready = new ManualResetEventSlim();
         _thread = new Thread(() =>

@@ -2,7 +2,7 @@ using System;
 using System.Drawing;
 using System.Windows.Forms;
 
-namespace CanvasDesktop.Overlays;
+namespace CanvasDesktop.Platform;
 
 internal interface ICachedPreviewSurface : IDisposable
 {

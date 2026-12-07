@@ -13,7 +13,7 @@ first.
 | `WorkspaceService*.cs` | Command surface used by the UI and the tray. |
 | `WorkspaceMatcher.cs`, `WorkspaceTargetIdentity.cs`, `WorkspaceWindowInspector.cs` | Re-identifying windows across restarts. |
 | `ZoneService.cs`, `ZoneHierarchy.cs`, `ZoneLayoutPlanner.cs` | Areas, membership, layout. |
-| `WebDestinationParser.cs`, `ChromeProfiles.cs` | Web resource targets. |
+| `WebDestinationParser.cs`, `ChromeProfiles.cs` | Web resource targets; `Source/Artwork` owns artwork. |
 
 ## Hard invariants
 

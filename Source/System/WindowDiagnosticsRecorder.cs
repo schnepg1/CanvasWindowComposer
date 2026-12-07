@@ -26,7 +26,7 @@ internal sealed class WindowDiagnosticsRecorder : IDisposable
         if (durationMilliseconds is <= 0 or > 60000) throw new ArgumentOutOfRangeException(nameof(durationMilliseconds));
         _durationMilliseconds = durationMilliseconds;
         _capture = capture; _completed = completed;
-        _log = log ?? PlatformLog.Default;
+        _log = PlatformLog.Guard(log ?? PlatformLog.Default);
         _timer.Tick += (_, _) => Capture();
     }
 

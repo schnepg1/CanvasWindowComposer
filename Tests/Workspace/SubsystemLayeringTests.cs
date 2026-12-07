@@ -26,9 +26,9 @@ public class SubsystemLayeringTests
         $"^[ ]+(?:public|internal)[ ]+{Modifiers}{Kinds}[ ]+([A-Za-z_][A-Za-z0-9_]*)",
         RegexOptions.Compiled);
 
-    // Matches both `using System.Drawing;` and a fully qualified `System.Drawing.Size`.
+    // Geometry value types are allowed; WinForms and GDI resources are not.
     private static readonly Regex UiFramework = new(
-        @"(?<![A-Za-z0-9_])(?:System[.]Drawing|System[.]Windows[.]Forms)(?![A-Za-z0-9_])",
+        @"\bSystem\.Windows\.Forms\b|\bSystem\.Drawing\.(?:Imaging|Drawing2D|Text)\b|\b(?:Bitmap|Graphics|Image|Icon|Font|Brush|Pen|Control|Form|WindowsFormsSynchronizationContext)\b",
         RegexOptions.Compiled);
 
     private static readonly Regex TrayAppReference = new(
@@ -38,11 +38,6 @@ public class SubsystemLayeringTests
     private static readonly Regex HigherSubsystemNamespace = new(
         @"(?<![A-Za-z0-9_])CanvasDesktop[.](?:Overlays|Workspace|Backgrounds|Application|Artwork)(?![A-Za-z0-9_])",
         RegexOptions.Compiled);
-
-    // WindowPreviewCache owns GDI preview surfaces handed to DWM and parking tokens owned
-    // by Core. Extracting it means redesigning that seam, so it keeps its imaging types
-    // here; every other Core file must stay UI-toolkit free.
-    private static readonly string[] CoreUiFrameworkExemptions = { "Source/Core/WindowPreviewCache.cs" };
 
     private static string SourceRoot => Path.GetFullPath(
         Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Source"));
@@ -92,7 +87,7 @@ public class SubsystemLayeringTests
         string[] offenders = FilesUnder("Workspace").SelectMany(file => MatchingLines(file, UiFramework)).ToArray();
 
         Assert.True(offenders.Length == 0,
-            "Source/Workspace models may not use WinForms or System.Drawing; put artwork in Source/Artwork:"
+            "Source/Workspace models may not use WinForms or GDI resources; put artwork in Source/Artwork:"
             + Environment.NewLine + string.Join(Environment.NewLine, offenders));
     }
 
@@ -100,12 +95,11 @@ public class SubsystemLayeringTests
     public void CoreModelsUseNoUiFramework()
     {
         string[] offenders = FilesUnder("Core")
-            .Where(file => !CoreUiFrameworkExemptions.Contains(Relative(file), StringComparer.OrdinalIgnoreCase))
             .SelectMany(file => MatchingLines(file, UiFramework))
             .ToArray();
 
         Assert.True(offenders.Length == 0,
-            "Source/Core models may not use WinForms or System.Drawing; use a seam in Source/System or Source/Artwork:"
+            "Source/Core models may not use WinForms or GDI resources; use a seam in Source/System or Source/Artwork:"
             + Environment.NewLine + string.Join(Environment.NewLine, offenders));
     }
 
@@ -177,6 +171,30 @@ public class SubsystemLayeringTests
     private sealed class CapturingLog(List<string> messages) : IPlatformLog
     {
         public void Write(string message) => messages.Add(message);
+    }
+
+    [Theory]
+    [InlineData("Core")]
+    [InlineData("System")]
+    public void LowerLayersDoNotReferenceOverlayTypes(string subsystem)
+    {
+        string[] types = FilesUnder("Overlays").SelectMany(OverlayTypeReferences)
+            .Distinct(StringComparer.Ordinal).ToArray();
+        Assert.NotEmpty(types);
+        var pattern = new Regex($@"(?<![A-Za-z0-9_])(?:{string.Join("|", types)})(?![A-Za-z0-9_])");
+        var offenders = new List<string>();
+        foreach (string file in FilesUnder(subsystem))
+        {
+            int lineNumber = 0;
+            foreach (string line in File.ReadLines(file))
+            {
+                lineNumber++;
+                if (line.TrimStart().StartsWith("//", StringComparison.Ordinal)) continue;
+                Match match = pattern.Match(line);
+                if (match.Success) offenders.Add($"{Relative(file)}:{lineNumber}: {match.Value}");
+            }
+        }
+        Assert.True(offenders.Count == 0, string.Join(Environment.NewLine, offenders));
     }
 
     // Nested types are only reachable as Outer.Nested from another file, and a

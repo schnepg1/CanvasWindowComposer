@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Threading;
 
-namespace CanvasDesktop.Core;
+namespace CanvasDesktop.Platform;
 
 /// <summary>
 /// UI-thread-owned LRU cache. One background capture maximum, no queued jobs.

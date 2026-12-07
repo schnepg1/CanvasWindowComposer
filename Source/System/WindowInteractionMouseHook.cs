@@ -44,7 +44,7 @@ internal sealed class WindowInteractionMouseHook : IDisposable
         _held = initiallyHeld;
         _isSurface = isSurface; _enqueue = enqueue; _outside = outside;
         _inputHealthy = inputHealthy ?? (() => true);
-        _log = log ?? PlatformLog.Default;
+        _log = PlatformLog.Guard(log ?? PlatformLog.Default);
         _callback = Callback;
         Exception? failure = null;
         using var ready = new ManualResetEventSlim();

@@ -43,7 +43,7 @@ internal sealed class SmoothZoomTracker
     public double CurrentMultiplier { get; private set; } = 1.0;
     public bool IsAccelerating => CurrentMultiplier > 1.05;
     public bool AccelerationEnabled { get; set; } = true;
-    public double MaxZoom { get; set; } = OverviewCamera.ZoomMax;
+    public double MaxZoom { get; set; } = Canvas.ZoomMax;
     public (int X, int Y) FocalVirtual => (_focalVirtualX, _focalVirtualY);
     public (double X, double Y) FocalWorld => (_focalWorldX, _focalWorldY);
 
@@ -107,10 +107,10 @@ internal sealed class SmoothZoomTracker
         _lastDirection = direction;
 
         double effectiveNotches = notches * multiplier;
-        double step = effectiveNotches * OverviewCamera.ZoomStep * _targetZoom;
-        double nextTarget = Math.Clamp(_targetZoom + step, OverviewCamera.ZoomMin, MaxZoom);
+        double step = effectiveNotches * Canvas.ZoomStep * _targetZoom;
+        double nextTarget = Math.Clamp(_targetZoom + step, Canvas.ZoomMin, MaxZoom);
 
-        if (Math.Abs(nextTarget - currentZoom) < OverviewCamera.ZoomEpsilon)
+        if (Math.Abs(nextTarget - currentZoom) < Canvas.ZoomEpsilon)
         {
             if (!IsActive) return;
         }
@@ -122,7 +122,7 @@ internal sealed class SmoothZoomTracker
         _focalWorldX = worldX;
         _focalWorldY = worldY;
         _lastTick = now;
-        IsActive = Math.Abs(_targetZoom - _currentZoom) >= OverviewCamera.ZoomEpsilon;
+        IsActive = Math.Abs(_targetZoom - _currentZoom) >= Canvas.ZoomEpsilon;
 
         // Dynamically adjust responsiveness so fast scrolling tracks with zero sluggishness
         _activeLambda = Math.Clamp(_baseLambda * (1.0 + 0.25 * (multiplier - 1.0)), _baseLambda, MaxLambda);

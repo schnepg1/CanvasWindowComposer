@@ -318,10 +318,11 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
         Func<bool>? prefersReducedStartupMotion = null, IClock? gestureClock = null, IDwmThumbnailApi? dwm = null,
 
         IWindowInteractionApi? interactionApi = null, Func<Task<bool>?>? requestDesktopPlacement = null,
-        Func<bool>? isSpaceHeld = null)
+        Func<bool>? isSpaceHeld = null, IPlatformLog? log = null)
 
     {
 
+        _log = log;
         _taskbarPreviews = new(previews =>
         {
             foreach (var pass in _passes) pass.SetTaskbarPreviews(previews);
@@ -346,7 +347,7 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
 
         _input = input;
 
-        _interactionApi = interactionApi ?? new Win32WindowInteractionApi();
+        _interactionApi = interactionApi ?? new Win32WindowInteractionApi(log);
         _windowInteraction = new(_interactionApi);
         _peekDwm = dwm ?? new DwmThumbnailApi();
         input.WindowDestroyed += OnInteractionWindowLost;
