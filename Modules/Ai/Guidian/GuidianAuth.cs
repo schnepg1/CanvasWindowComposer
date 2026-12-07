@@ -9,8 +9,8 @@ namespace CanvasDesktop.Ai.Guidian;
 
 /// <summary>
 /// One authorization-code + PKCE sign-in against Guidian. The loopback listener is bound before the
-/// browser opens, the client is registered with the portless redirect URI while the authorization
-/// request carries the live port, and the verifier/state pair is discarded afterwards.
+/// browser opens, the client is registered for that listener's port-bearing redirect URI (Guidian
+/// rejects a loopback redirect without a port), and the verifier/state pair is discarded afterwards.
 /// </summary>
 public sealed class GuidianAuth(HttpClient http, IGuidianCredentialStore store, Action<Uri> openBrowser)
 {
@@ -18,7 +18,8 @@ public sealed class GuidianAuth(HttpClient http, IGuidianCredentialStore store, 
     private GuidianClientRegistration? _registration;
 
     public async Task<GuidianCredential> AuthorizeAsync(
-        GuidianOptions options, GuidianMetadata metadata, string? knownClientId, CancellationToken cancellation)
+        GuidianOptions options, GuidianMetadata metadata, string? knownClientId, string? knownRedirectUri,
+        CancellationToken cancellation)
     {
         string verifier = GuidianPkce.CreateVerifier();
         string state = GuidianPkce.CreateState();
@@ -33,9 +34,13 @@ public sealed class GuidianAuth(HttpClient http, IGuidianCredentialStore store, 
                 || uri.AbsolutePath != GuidianOptions.CallbackPath)
                 throw new AiConnectionException("The Guidian sign-in callback is not a supported loopback address.");
             redirect = uri;
-            // Registration must see the listener's port-free redirect URI, so it runs after the bind
-            // and before the browser opens.
-            registration = await EnsureRegistrationAsync(metadata, knownClientId, cancellation).ConfigureAwait(false);
+            // Guidian only accepts a loopback redirect that names its port, so registration runs after
+            // the bind, with the exact URI the listener will answer on, and before the browser opens.
+            string redirectUri = uri.GetLeftPart(UriPartial.Path);
+            if (!GuidianOptions.IsSupportedRedirectUri(redirectUri))
+                throw new AiConnectionException("The Guidian sign-in callback is not a loopback address with a port.");
+            registration = await EnsureRegistrationAsync(metadata, knownClientId, knownRedirectUri, redirectUri, cancellation)
+                .ConfigureAwait(false);
             return BuildAuthorizeUrl(metadata, registration, uri, state, challenge);
         }, cancellation).ConfigureAwait(false);
 
@@ -60,7 +65,8 @@ public sealed class GuidianAuth(HttpClient http, IGuidianCredentialStore store, 
             ["code_verifier"] = verifier
         }, cancellation).ConfigureAwait(false);
 
-        GuidianCredential credential = ReadCredential(options, registration!.ClientId, exchanged.RootElement);
+        GuidianCredential credential = ReadCredential(options, registration!.ClientId,
+            registration.RedirectUri, exchanged.RootElement);
         store.Save(credential);
         return credential;
     }
@@ -84,14 +90,16 @@ public sealed class GuidianAuth(HttpClient http, IGuidianCredentialStore store, 
         }
     }
 
-    private async Task<GuidianClientRegistration> EnsureRegistrationAsync(
-        GuidianMetadata metadata, string? knownClientId, CancellationToken cancellation)
+    private async Task<GuidianClientRegistration> EnsureRegistrationAsync(GuidianMetadata metadata,
+        string? knownClientId, string? knownRedirectUri, string redirectUri, CancellationToken cancellation)
     {
-        if (_registration is { } cached && cached.RedirectUri == GuidianOptions.RegisteredRedirectUri) return cached;
-        if (GuidianRegistration.IsSafeId(knownClientId))
-            return _registration = new GuidianClientRegistration(knownClientId!, GuidianOptions.RegisteredRedirectUri);
+        if (_registration is { } cached && cached.RedirectUri == redirectUri) return cached;
+        // A registration names one redirect URI, so a client id from an earlier port cannot be reused.
+        if (GuidianRegistration.IsSafeId(knownClientId)
+            && string.Equals(knownRedirectUri, redirectUri, StringComparison.Ordinal))
+            return _registration = new GuidianClientRegistration(knownClientId!, redirectUri);
         return _registration = await GuidianRegistration
-            .RegisterAsync(http, metadata, GuidianOptions.ClientName, cancellation).ConfigureAwait(false);
+            .RegisterAsync(http, metadata, GuidianOptions.ClientName, redirectUri, cancellation).ConfigureAwait(false);
     }
 
     private static Uri BuildAuthorizeUrl(GuidianMetadata metadata, GuidianClientRegistration registration,
@@ -110,7 +118,8 @@ public sealed class GuidianAuth(HttpClient http, IGuidianCredentialStore store, 
             parameters.Select(pair => Uri.EscapeDataString(pair.Key) + "=" + Uri.EscapeDataString(pair.Value))));
     }
 
-    private static GuidianCredential ReadCredential(GuidianOptions options, string clientId, JsonElement root)
+    private static GuidianCredential ReadCredential(GuidianOptions options, string clientId, string redirectUri,
+        JsonElement root)
     {
         string? access = ReadString(root, "access_token");
         string? type = ReadString(root, "token_type");
@@ -125,7 +134,7 @@ public sealed class GuidianAuth(HttpClient http, IGuidianCredentialStore store, 
             || seconds is <= 0 or > MaximumTokenSeconds)
             throw new AiConnectionException("Guidian returned invalid credentials. Reconnect Guidian.");
 
-        return new GuidianCredential(options.Issuer, clientId, GuidianOptions.RegisteredRedirectUri, null,
+        return new GuidianCredential(options.Issuer, clientId, redirectUri, null,
             access, DateTimeOffset.UtcNow.AddSeconds(seconds), scopes);
     }
 

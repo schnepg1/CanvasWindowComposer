@@ -9,6 +9,7 @@ namespace CanvasDesktop.Tests;
 public class GuidianTests
 {
     private const string Issuer = "https://guidian.test";
+    private const string LoopbackRedirect = "http://127.0.0.1:51234/oauth/callback";
 
     private sealed class StubHandler(Func<HttpRequestMessage, string, HttpResponseMessage> respond) : HttpMessageHandler
     {
@@ -122,20 +123,39 @@ public class GuidianTests
         Assert.Contains("roadmap:read", metadata.Scopes);
     }
 
+    [Theory]
+    [InlineData("http://127.0.0.1:51234/oauth/callback", true)]
+    [InlineData("http://127.0.0.1/oauth/callback", false)]
+    [InlineData("http://localhost:51234/oauth/callback", false)]
+    [InlineData("https://127.0.0.1:51234/oauth/callback", false)]
+    [InlineData("http://127.0.0.1:51234/other", false)]
+    public void OnlyLoopbackRedirectsWithAnExplicitPortAreSupported(string value, bool expected)
+        => Assert.Equal(expected, GuidianOptions.IsSupportedRedirectUri(value));
+
     [Fact]
-    public async Task RegistrationSendsThePortlessRedirectUriAndNoSecret()
+    public async Task RegistrationSendsTheLoopbackRedirectWithItsPortAndNoSecret()
     {
         var handler = new StubHandler((_, _) => Json("{\"client_id\":\"client-1\",\"token_endpoint_auth_method\":\"none\"}"));
         using var http = new HttpClient(handler);
         GuidianClientRegistration registration = await GuidianRegistration
-            .RegisterAsync(http, Metadata(), GuidianOptions.ClientName, default);
+            .RegisterAsync(http, Metadata(), GuidianOptions.ClientName, LoopbackRedirect, default);
 
         Assert.Equal("client-1", registration.ClientId);
-        Assert.Equal(GuidianOptions.RegisteredRedirectUri, registration.RedirectUri);
+        Assert.Equal(LoopbackRedirect, registration.RedirectUri);
         string body = handler.Requests[^1].Body;
         Assert.Contains("\"client_name\":\"Canvas Window Composer\"", body);
-        Assert.Contains("\"redirect_uris\":[\"http://127.0.0.1/oauth/callback\"]", body);
+        Assert.Contains("\"redirect_uris\":[\"http://127.0.0.1:51234/oauth/callback\"]", body);
         Assert.DoesNotContain("client_secret", body, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task RegistrationRefusesAPortlessRedirectBeforeCallingTheServer()
+    {
+        var handler = new StubHandler((_, _) => Json("{\"client_id\":\"client-1\"}"));
+        using var http = new HttpClient(handler);
+        await Assert.ThrowsAsync<AiConnectionException>(() => GuidianRegistration
+            .RegisterAsync(http, Metadata(), GuidianOptions.ClientName, "http://127.0.0.1/oauth/callback", default));
+        Assert.Empty(handler.Requests);
     }
 
     [Fact]
@@ -143,8 +163,8 @@ public class GuidianTests
     {
         var handler = new StubHandler((_, _) => Json("{\"client_id\":\"client-1\",\"client_secret\":\"s3cret\"}"));
         using var http = new HttpClient(handler);
-        await Assert.ThrowsAsync<AiConnectionException>(() =>
-            GuidianRegistration.RegisterAsync(http, Metadata(), GuidianOptions.ClientName, default));
+        await Assert.ThrowsAsync<AiConnectionException>(() => GuidianRegistration
+            .RegisterAsync(http, Metadata(), GuidianOptions.ClientName, LoopbackRedirect, default));
     }
 
     [Fact]
@@ -293,7 +313,7 @@ public class GuidianTests
     {
         var store = new MemoryStore
         {
-            Credential = new GuidianCredential(Issuer, "client-1", GuidianOptions.RegisteredRedirectUri, "u1",
+            Credential = new GuidianCredential(Issuer, "client-1", LoopbackRedirect, "u1",
                 "rejected-token", DateTimeOffset.UtcNow.AddDays(30), ["roadmap:read"])
         };
         var handler = new StubHandler((request, _) => request.RequestUri!.AbsolutePath switch
@@ -317,7 +337,7 @@ public class GuidianTests
     {
         var store = new MemoryStore
         {
-            Credential = new GuidianCredential(Issuer, "client-1", GuidianOptions.RegisteredRedirectUri, "u1",
+            Credential = new GuidianCredential(Issuer, "client-1", LoopbackRedirect, "u1",
                 "token", DateTimeOffset.UtcNow.AddMinutes(-5), ["roadmap:read"])
         };
         using var http = new HttpClient(new StubHandler((_, _) => Json("{}")));

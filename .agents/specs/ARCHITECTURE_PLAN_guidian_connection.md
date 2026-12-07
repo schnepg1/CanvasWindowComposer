@@ -12,9 +12,12 @@ Triage `[TRIAGE: MULTI-AGENT]`: spans `Modules/`, `Source/Ai`, `Source/Applicati
   `token_endpoint_auth_methods_supported:["none"]`.
 - `/.well-known/oauth-protected-resource` (and its `/mcp` variant) return
   `resource=<issuer>/mcp`, `authorization_servers:[<issuer>]`, bearer header.
-- `POST /oauth/register {client_name, redirect_uris}` → `client_id`, never a secret. The redirect
-  URI is registered without a port (`http://127.0.0.1/oauth/callback`); the authorization request
-  carries the listener's actual port.
+- `POST /oauth/register {client_name, redirect_uris}` → `client_id`, never a secret. Guidian rejects
+  a loopback redirect without a port (`Invalid loopback redirect URI`), so the redirect URI always
+  carries the listener's port (`http://127.0.0.1:<port>/oauth/callback`) and is registered after the
+  bind, once per sign-in: a registration names one redirect URI, so an old client id cannot be reused.
+- `/oauth/authorize` requires PKCE `S256` and a `state` of at least 16 characters, then redirects to
+  `/sign-in`; an unregistered client or redirect URI is a 400 page, not a callback error.
 - Codes expire after five minutes and are single use. Tokens are bearer, 30 days, and there is no
   refresh grant, so expiry means a new authorization. `POST /oauth/revoke` takes only `token`.
 - MCP is Streamable HTTP at `/mcp`, bearer auth, negotiated `protocolVersion`, `Mcp-Session-Id`

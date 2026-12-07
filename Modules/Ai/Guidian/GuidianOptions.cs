@@ -16,10 +16,14 @@ public sealed class GuidianOptions
     public const string CallbackPath = "/oauth/callback";
 
     /// <summary>
-    /// Redirect URI handed to the registration endpoint. The port is omitted so the authorization
-    /// request may use whichever loopback port the listener received.
+    /// Guidian refuses a loopback redirect without a port, so the redirect URI is never fixed ahead
+    /// of time: it is built from the listener's own port after the bind and registered per sign-in.
     /// </summary>
-    public const string RegisteredRedirectUri = "http://127.0.0.1/oauth/callback";
+    public static bool IsSupportedRedirectUri(string? value)
+        => Uri.TryCreate(value, UriKind.Absolute, out Uri? uri)
+            && uri.Scheme == Uri.UriSchemeHttp && uri.Host == "127.0.0.1"
+            && !uri.IsDefaultPort && uri.Port is > 0 and <= 65535 && uri.AbsolutePath == CallbackPath
+            && uri.Query.Length == 0 && uri.Fragment.Length == 0 && uri.UserInfo.Length == 0;
 
     public const string ClientName = "Canvas Window Composer";
 

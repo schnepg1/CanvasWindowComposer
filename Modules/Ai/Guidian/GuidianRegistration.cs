@@ -13,16 +13,19 @@ public sealed record GuidianClientRegistration(string ClientId, string RedirectU
     public override string ToString() => "Guidian client registration";
 }
 
-/// <summary>Registers the desktop app without a secret, using the portless loopback redirect URI.</summary>
+/// <summary>Registers the desktop app without a secret, using the listener's port-bearing loopback redirect.</summary>
 public static class GuidianRegistration
 {
     public static async Task<GuidianClientRegistration> RegisterAsync(
-        HttpClient http, GuidianMetadata metadata, string clientName, CancellationToken cancellation)
+        HttpClient http, GuidianMetadata metadata, string clientName, string redirectUri, CancellationToken cancellation)
     {
+        if (!GuidianOptions.IsSupportedRedirectUri(redirectUri))
+            throw new AiConnectionException("The Guidian sign-in callback needs an explicit loopback port.");
+
         var payload = new Dictionary<string, object?>
         {
             ["client_name"] = clientName,
-            ["redirect_uris"] = new[] { GuidianOptions.RegisteredRedirectUri }
+            ["redirect_uris"] = new[] { redirectUri }
         };
         using var request = new HttpRequestMessage(HttpMethod.Post, metadata.RegistrationEndpoint)
         {
@@ -49,7 +52,7 @@ public static class GuidianRegistration
         if (!IsSafeId(clientId))
             throw new AiConnectionException("Guidian client registration returned no usable client id.");
 
-        return new GuidianClientRegistration(clientId!, GuidianOptions.RegisteredRedirectUri);
+        return new GuidianClientRegistration(clientId!, redirectUri);
     }
 
     /// <summary>Client ids are opaque; reject control characters and oversized values before they reach a URL.</summary>

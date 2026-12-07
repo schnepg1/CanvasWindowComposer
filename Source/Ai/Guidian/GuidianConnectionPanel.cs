@@ -29,6 +29,12 @@ internal sealed class GuidianConnectionPanel : UserControl, IDisposable
     private readonly FluentButton _disconnect = new() { Content = "Disconnect", Margin = new Thickness(0, 0, 8, 0) };
     private readonly FluentButton _refresh = new() { Content = "Refresh now" };
 
+    // A browser sign-in is user-paced: creating a Guidian account or verifying an address easily
+    // outlasts an ordinary request, and when this allowance runs out the loopback listener is closed
+    // and the browser's callback fails with a refused connection.
+    private static readonly TimeSpan SignInAllowance = TimeSpan.FromMinutes(15);
+    private static readonly TimeSpan OperationAllowance = TimeSpan.FromMinutes(5);
+
     private GuidianSession? _attached;
     private CancellationTokenSource? _operation;
     private bool _disposed;
@@ -46,7 +52,7 @@ internal sealed class GuidianConnectionPanel : UserControl, IDisposable
         root.Children.Add(_status);
         Content = root;
 
-        _connect.Click += async (_, _) => await RunAsync((session, token) => session.ConnectAsync(token));
+        _connect.Click += async (_, _) => await RunAsync((session, token) => session.ConnectAsync(token), SignInAllowance);
         _refresh.Click += async (_, _) => await RunAsync((session, token) => session.RefreshAsync(token));
         _disconnect.Click += async (_, _) => await RunAsync((session, token) => session.DisconnectAsync(token));
 
@@ -103,11 +109,11 @@ internal sealed class GuidianConnectionPanel : UserControl, IDisposable
     }
 
     /// <summary>Runs one session operation with a timeout so a stalled network cannot pin the UI.</summary>
-    private async Task RunAsync(Func<GuidianSession, CancellationToken, Task> operation)
+    private async Task RunAsync(Func<GuidianSession, CancellationToken, Task> operation, TimeSpan? allowance = null)
     {
         if (_disposed) return;
         _operation?.Cancel();
-        var pending = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        var pending = new CancellationTokenSource(allowance ?? OperationAllowance);
         _operation = pending;
         Attach();
         try
@@ -116,7 +122,9 @@ internal sealed class GuidianConnectionPanel : UserControl, IDisposable
         }
         catch (OperationCanceledException)
         {
-            if (!_disposed) _status.Text = "The Guidian operation was cancelled or timed out.";
+            if (!_disposed)
+                _status.Text = "Guidian did not finish in time, so the browser return was dropped. "
+                    + "Click Connect Guidian again and leave the app running until sign-in completes.";
         }
         catch (Exception ex)
         {

@@ -244,11 +244,11 @@ public sealed class GuidianSession : IDisposable
         }
 
         // A client id belongs to the issuer that registered it, so another issuer's id is never reused.
-        string? knownClientId = stored != null && string.Equals(stored.Issuer, Options.Issuer, StringComparison.Ordinal)
-            ? stored.ClientId
+        GuidianCredential? known = stored != null && string.Equals(stored.Issuer, Options.Issuer, StringComparison.Ordinal)
+            ? stored
             : null;
         GuidianCredential credential = await new GuidianAuth(_http, _store, _openBrowser)
-            .AuthorizeAsync(Options, metadata, knownClientId, cancellation).ConfigureAwait(false);
+            .AuthorizeAsync(Options, metadata, known?.ClientId, known?.RedirectUri, cancellation).ConfigureAwait(false);
         _credential = credential;
         return credential;
     }
