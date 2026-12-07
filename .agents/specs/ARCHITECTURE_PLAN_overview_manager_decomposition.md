@@ -3,7 +3,7 @@
 ## Task board
 
 - **Task ID:** `overview_manager_staged_decomposition`
-- **Status:** `PLAN_READY` — remaining stages are not started.
+- **Status:** `IN_PROGRESS` — S0 is underway; S1–S5 are not started.
 - **Target branch:** `main`
 - **Planning baseline:** `c599bc2` (recheck the current branch and work in flight before each stage).
 - **Next stage:** S0, ownership and verification map.
@@ -12,7 +12,7 @@
 
 | ID | Stage | Status | Depends on | Completion evidence |
 | :--- | :--- | :--- | :--- | :--- |
-| S0 | Map current ownership and choose the first narrow slice | NOT_STARTED | — | — |
+| S0 | Map current ownership and choose the first narrow slice | IN_PROGRESS | — | See progress log |
 | S1 | Extract a cohesive annotation slice | NOT_STARTED | S0 | — |
 | S2 | Resolve occupied tray and docked-editor ownership | NOT_STARTED | S1 | — |
 | S3 | Extract a cohesive agent-plug state slice | NOT_STARTED | S0, S2 | — |
@@ -48,7 +48,36 @@
 
 ### Progress log
 
+- 2026-12-07 — S0 claimed by the current orchestrator on `agent/overview-ownership-map`, based on `d922031`. Independent agents are mapping ownership and risks; review and integration are pending.
 - 2026-12-07 — Plan prepared against `c599bc2`; S0–S5 remain pending. Earlier increments below are historical implementation notes, not additional completed stages in this board.
+
+## S0 ownership and verification map (baseline `d922031`)
+
+| State and existing owner | Lifecycle, collaborators and callers | Boundary and risks |
+| :--- | :--- | :--- |
+| Annotation document, persistence, tools and layers — `OverviewManager.Annotations.cs` | `AttachAnnotations` constructs and subscribes them; `OnAnnotationsChanged` saves, updates selection/runtime and reconciles connectors. The document is shared with selection, workspace, missions, team pods and plug docking. `DisposeAnnotations` detaches events and disposes resources. | Keep one document/store owner. Document changes can synchronously re-enter the manager. Telemetry callbacks marshal to a live UI pass and check disposal. |
+| Text/shape editors and generation — `OverviewManager.Annotations.cs` and `OverviewManager.AgentPlugDocking.cs` | Queued edits use UI-pass `BeginInvoke`, generation, desktop, mode and disposal checks. Completion mutates the document; cancellation invalidates callbacks and disposes windows. Docked edits share generation, selection, placement and validity. | UI thread and one generation owner are essential; stale callbacks, failed-save drafts, editor disposal and dock/eject undo must remain correct. Defer editor ownership to S2 rather than split it prematurely. |
+| Plug interaction and animation — `OverviewManager.AgentPlugs.cs`, `AgentPlugDocking.cs` | `AgentTrayDropSession` already owns drop intent via `ITrayDropHost`; manager retains input gating, geometry and commits. `Pointer.cs` arbitrates tools; `Frames.cs` advances animation and updates placement. | Preserve exclusive input ownership, tray revalidation and the shared render pump; no extra private timer or duplicated drop session. |
+| Mission windows/status/terminals — `MissionStatusMonitor`, `MissionWindowHost`, `AgentTerminalOverlayHost` | Existing collaborators own polling and its disposal, mission-window close handling, and terminal overlay/layer lifetimes respectively. Manager still coordinates mission CRUD and shared document state. | Preserve lazy session resolution, UI dispatcher affinity, stale async completion checks and window/layer cleanup. Do not duplicate these hosts. |
+| Connector reconciliation — `OverviewManager.Annotations.cs` (`CleanOrphanedArrows`, `ReconcileConnectedArrows`) | Both use the same `_reconcilingArrows` guard and document. Callers include annotation change/deletion, clipboard, window menus and zones; selection snapshots come from `OverviewManager.Selection.cs`. | A bounded candidate for S1: no editor, window or rendering ownership needs to move. Preserve synchronous change ordering, shared guard, persistence and history semantics. |
+
+### S1 proposed slice: connector reconciliation
+
+Extract both connector operations and their shared reentrancy guard into an `AnnotationConnectorReconciler`, created after annotation attachment. Keep the manager as owner of the document and store, and retain thin manager call sites so their existing order stays observable. A candidate contract is a document plus a narrowly typed selection snapshot provider and save callback, with `CleanOrphans(desktop, workspaceAvailable)` and `Reconcile(desktop)` methods. Alternatively pass snapshots per call if doing so preserves existing timing; verify actual call paths before choosing. Do not pass the manager, expose the guard, create a second document or move editor/window state. Retire the reconciler with the attachment lifecycle.
+
+Preserve these behaviors when implementing:
+
+- Do nothing to orphaned arrows before the workspace is available; filter by current desktop and include docked note IDs among valid endpoints. Hidden-by-plug-docking arrows stay excluded from anchor reconciliation.
+- Detach missing ephemeral endpoints while preserving arrow shape and clearing endpoint port/ephemeral flags; delete missing durable endpoints with undo. Derived anchor/detach changes must not add undo entries. Both operations set the shared guard around derived changes, and reconciliation checks it to suppress synchronous `Changed` re-entry; cleanup itself does not check it. Preserve this distinction.
+- Preserve source-only, target-only and two-ended anchor calculation, the greater-than-0.5 threshold, existing caught invalid/degenerate geometry behavior, operation ordering and save timing, including error paths.
+- Add focused tests for these invariants and reentrancy, plus the relevant existing coverage: `Tests/CanvasView/ConnectionCanvasToolTests.cs` (including `AnnotationDocumentDerivedChangeTests`), `Tests/CanvasView/WorkflowTests.cs`, `Tests/CanvasView/VisualizationLanguageTests.cs`, `Tests/Overlays/AnnotationOverviewIntegrationTests.cs` and `Tests/Ai/AgentPlugTrayEditorTests.cs`. Establish exact test names/categories against the current tree. Run the locked build and relevant tests via the repository runner; assess serialized native and desktop verification for the actual change and record any limitations.
+
+An editor-session extraction was also considered, but its shared generation and docked-editor placement make it a broader first change. Revisit it in S2 after mapping the resulting code; do not extract just the generation counter.
+
+### Overlapping work to reconcile before S1
+
+- `agent/stage1-retained-annotations` at `30174a8` is unmerged and changes `OverviewManager.Annotations.cs`, `CanvasAnnotationLayer.cs`, `OverviewAnnotationSurface.cs` and related tests/tooling. Its worktree was clean during S0, but that does not establish whether the work is finished or inactive. Coordinate or reconcile its current state before changing overlapping code.
+- `agent/decouple-telemetry` at `e84fcf8` is unmerged and changes telemetry/module contracts and tests. It has no direct diff to `OverviewManager.Annotations.cs` at this baseline, but touches the telemetry used by annotation attachment. Recheck its status and integration before changing that ownership.
 
 ## Earlier increments and design notes
 
