@@ -254,7 +254,7 @@ internal sealed partial class OverviewManager
         if (_cablePoses.Count == 0 || !TrayEnvironmentReady || !CanUseAgentPlugChrome || pointer.Modifiers != CanvasModifiers.None
             || ProjectAgentPlugPointer(pointer) is not { } projected) return null;
         var (pass, destination) = projected;
-        var point = TrayPointerDip(destination);
+        var point = AgentTrayDropSession.TrayPointerDip(destination);
         var viewport = TrayViewport(pass, destination.View);
         if (!viewport.Contains(point)) return null;
         for (int i = _cablePoses.Count - 1; i >= 0; i--)
@@ -498,8 +498,8 @@ internal sealed partial class OverviewManager
         CloseSkillsPicker();
         CloseAgentContext();
         CancelAgentPlugDrag();
-        ClearTrayDropIntent();
-        _lastTrayClick = null;
+        _trayDrops.Clear();
+        _trayDrops.ClearLastClick();
         _agentPlugHover = null;
         _agentContextHover = null;
         _plugTransitions.Clear();

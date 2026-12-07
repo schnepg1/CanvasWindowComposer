@@ -12,8 +12,8 @@ internal sealed partial class OverviewManager
         if (_hoveredBeacon != null) UpdateBeaconHover(pass, null);
         if (RouteAgentContextDown(pass, e)) return;
         if (OwnsAgentPlugDrag) return;
-        if (IsRepeatedTrayClick(pass, e)) return;
-        _lastTrayClick = null;
+        if (_trayDrops.IsRepeatedClick(pass, e)) return;
+        _trayDrops.ClearLastClick();
         bool allowPlugToggle = e.Button == MouseButtons.Left && CanUseAgentPlugChrome;
         ClearAgentPlugHover();
         ClearContextResendHover();
@@ -338,7 +338,7 @@ internal sealed partial class OverviewManager
             try { _tools.CompleteTool(pointer); }
             finally
             {
-                if (_selectionTool?.HasPendingInteraction != true) ClearTrayDropIntent();
+                if (_selectionTool?.HasPendingInteraction != true) _trayDrops.Clear();
                 ApplyPointerCapture();
                 RefreshToolPreview();
             }
@@ -470,7 +470,7 @@ internal sealed partial class OverviewManager
     {
         if (_agentContextSession != null || IsRepeatedAgentContextClick(pass, e)) return;
         if (OwnsAgentPlugDrag) return;
-        if (IsRepeatedTrayClick(pass, e)) return;
+        if (_trayDrops.IsRepeatedClick(pass, e)) return;
         if (DesktopHandoffPending) return;
         if (PlacingWebResource) return;
         var plugPointer = Pointer(pass, e);
@@ -532,7 +532,8 @@ internal sealed partial class OverviewManager
                 if (annotationTool.Hit(pointer) is { } note)
                 {
                     CancelInteraction(); annotationTool.Select(note.Id);
-                    if (note.Kind == AnnotationKind.Text || note.Kind == AnnotationKind.Arrow)
+                    // Connectors are restyled in the dock shelf; the text editor only fits notes.
+                    if (note.Kind == AnnotationKind.Text)
                         QueueAnnotationTextEdit(note,new Point(e.X+pass.OriginX,e.Y+pass.OriginY));
                     else
                         QueueAnnotationShapeEdit(note);

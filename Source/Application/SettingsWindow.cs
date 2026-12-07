@@ -2,6 +2,8 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Automation;
+using CanvasDesktop.Agent;
+using CanvasDesktop.Ai.Guidian;
 using CanvasDesktop.Dictation;
 
 namespace CanvasDesktop.Hosting;
@@ -13,6 +15,9 @@ internal sealed class SettingsWindow : Window
     private readonly CheckBox _simplifyMovingCards, _asyncDesktopHandoff;
     private readonly CheckBox _dictationAutoStart;
     private readonly TextBox _dictationServerUrl, _dictationLaunchCommand, _dictationWorkingDirectory, _dictationBootTimeout;
+    private readonly TextBox? _guidianIssuer;
+    private readonly CheckBox? _guidianWidget;
+    private readonly GuidianConnectionPanel? _guidianPanel;
     private readonly FlightSettingsControl? _flightSettings;
     private readonly ZoomSettingsControl _zoomSettings;
     internal bool ZoomOnly { get; }
@@ -186,6 +191,34 @@ internal sealed class SettingsWindow : Window
         AutomationProperties.SetName(_dictationBootTimeout, "Startup timeout (seconds)");
         body.Children.Add(_dictationBootTimeout);
         Hint($"Maximum time in seconds to wait for the transcription server to boot and report ready ({DictationBootOptions.MinimumTimeoutSeconds}..{DictationBootOptions.MaximumTimeoutSeconds}, default: {DictationBootOptions.DefaultTimeoutSeconds}).");
+        if (!zoomOnly)
+        {
+            Heading("Guidian");
+            body.Children.Add(new TextBlock
+            {
+                Text = "Guidian issuer",
+                FontSize = 13,
+                FontWeight = FontWeights.Medium,
+                Margin = new Thickness(0, 0, 0, 4)
+            });
+            _guidianIssuer = new TextBox
+            {
+                Text = config.GuidianIssuerBase,
+                Background = ZoneTheme.Brush("#131B27"),
+                Foreground = ZoneTheme.Brush("#E2E8F0"),
+                BorderBrush = ZoneTheme.Brush("#2D3B4E"),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(8, 6, 8, 6),
+                Margin = new Thickness(0, 0, 0, 6)
+            };
+            AutomationProperties.SetName(_guidianIssuer, "Guidian issuer");
+            body.Children.Add(_guidianIssuer);
+            Hint("Development issuer by default. Point this at the production Guidian address before release; only an https origin without a port or path is accepted.");
+            _guidianWidget = Option("Show the focused task card in the top-left corner", config.GuidianShowFocusedTask);
+            Hint("Read-only. Shows the roadmap milestone Guidian marks as the AI focus and its next open subtask, or Keine fokussierte Aufgabe when none is marked.");
+            _guidianPanel = new GuidianConnectionPanel(() => GuidianServices.Get(config));
+            body.Children.Add(_guidianPanel);
+        }
         if (zoomOnly) body.Children.Clear();
         else Heading("Zoom");
         _zoomSettings = new ZoomSettingsControl(preferences);
@@ -243,6 +276,18 @@ internal sealed class SettingsWindow : Window
                     };
                 }
                 if (!_zoomSettings.TryApply(draft, out var updated, out var error)) { _status.Text = error; return; }
+                if (!zoomOnly)
+                {
+                    // Never fall back to the development issuer silently: a typo must not move the
+                    // account connection, and its tokens, to a host the user did not choose.
+                    if (!GuidianOptions.TryNormalize(_guidianIssuer?.Text, out string guidianIssuer))
+                    {
+                        _status.Text = "The Guidian issuer must be an https origin without a port or path, for example https://guidian.example.com.";
+                        return;
+                    }
+                    config.SetGuidianIssuerBase(guidianIssuer);
+                    config.SetGuidianShowFocusedTask(_guidianWidget?.IsChecked == true);
+                }
                 config.SavePreferences(updated);
                 applied(); Close();
             }
@@ -252,5 +297,6 @@ internal sealed class SettingsWindow : Window
         var cancel = ZoneTheme.Button("Cancel", Close); cancel.IsCancel = true;
         save.Margin = new Thickness(0, 0, 6, 0); cancel.Margin = new Thickness(6, 0, 0, 0);
         actions.Children.Add(save); actions.Children.Add(cancel); footer.Children.Add(actions);
+        Closed += (_, _) => _guidianPanel?.Dispose();
     }
 }

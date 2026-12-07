@@ -187,6 +187,11 @@ internal static class PlaceholderPreview
     {
         public PreviewCommands(IReadOnlyList<WorkspaceItemView> items) { Items = items; }
         public IReadOnlyList<WorkspaceItemView> Items { get; }
+        public WorkspaceItemView? GetItemView(Guid id)
+        {
+            foreach (var item in Items) { if (item.Id == id) { return item; } }
+            return null;
+        }
         public string? Status => null;
         public event Action? Changed { add { } remove { } }
         public void Open(Guid id) { }

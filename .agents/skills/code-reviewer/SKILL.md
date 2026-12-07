@@ -66,6 +66,8 @@ git diff --stat $targetBranch...$agentBranch
 Check the test execution summary provided in the Programmer's submission or locate the latest test run under `TestResults/run-*/`. Verify that `Tools\Run-Tests.ps1` was executed without failures.
 
 ### 3. Generate Structured `REVIEW_REPORT.md`
+Write the report to `.agents/reviews/REVIEW_REPORT_<task_id>.md`. `.agents/specs/` holds active plans only, so never leave a review report there.
+
 Produce the review report:
 
 ```markdown

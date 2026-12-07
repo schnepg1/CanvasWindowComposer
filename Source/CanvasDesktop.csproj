@@ -15,10 +15,10 @@
     <Description>Turns your Windows desktop into an infinite, pannable, zoomable canvas. Middle-click drag to pan all windows, Alt+scroll to zoom.</Description>
     <Title>Canvas Window Composer</Title>
     <Copyright>Copyright (c) 2026 Devnova</Copyright>
-    <PackageProjectUrl>https://github.com/oreyg/CanvasWindowComposer</PackageProjectUrl>
+    <PackageProjectUrl>https://github.com/schnepg1/CanvasWindowComposer</PackageProjectUrl>
     <PackageIcon>icon_128.png</PackageIcon>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <RepositoryUrl>https://github.com/oreyg/CanvasWindowComposer</RepositoryUrl>
+    <RepositoryUrl>https://github.com/schnepg1/CanvasWindowComposer</RepositoryUrl>
   </PropertyGroup>
 
   <ItemGroup>

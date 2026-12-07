@@ -553,6 +553,96 @@ public class UnifiedDockTests
         });
 
     [Fact]
+    public void ConnectorShelfOffersRoutingAndDefaultInsteadOfTextStyleControls()
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            var dock = new UnifiedDockControl();
+            var arrow = new CanvasAnnotation(Guid.NewGuid(), Guid.NewGuid(), AnnotationKind.Arrow,
+                new(0, 0), new(200, 100), Routing: ConnectorRouting.Orthogonal);
+
+            dock.UpdateState(new CanvasDockState(AnnotationMode.Select, SelectedCount: 1, Selected: arrow,
+                Routing: ConnectorRouting.Straight));
+
+            Assert.Equal(Visibility.Visible, dock.PropertiesShelf.Visibility);
+            Assert.Equal(Visibility.Visible, dock.RoutingButton.Visibility);
+            Assert.Equal(Visibility.Visible, dock.DefaultStyleButton.Visibility);
+            Assert.Equal(Visibility.Collapsed, dock.SizeButton.Visibility);
+            Assert.Equal(Visibility.Collapsed, dock.StyleButton.Visibility);
+            Assert.Equal(Visibility.Collapsed, dock.FillButton.Visibility);
+            Assert.Equal("Routing: Orthogonal", dock.RoutingButton.Content);
+
+            ConnectorRouting? requested = null;
+            bool usedDefault = false;
+            dock.RoutingRequested += routing => requested = routing;
+            dock.DefaultStyleRequested += () => usedDefault = true;
+
+            var menu = dock.OpenRoutingMenu();
+            Assert.NotNull(menu);
+            var straight = menu!.Items.OfType<MenuItem>().Single(item => (string)item.Header == "Straight");
+            straight.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Equal(ConnectorRouting.Straight, requested);
+
+            dock.DefaultStyleButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Assert.True(usedDefault);
+        });
+
+    [Fact]
+    public void ConnectorCreationModeShowsRoutingButNoTextStyleControls()
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            var dock = new UnifiedDockControl();
+            dock.UpdateState(new CanvasDockState(AnnotationMode.Arrow, Routing: ConnectorRouting.Curved));
+
+            Assert.Equal(Visibility.Visible, dock.PropertiesShelf.Visibility);
+            Assert.Equal(Visibility.Visible, dock.RoutingButton.Visibility);
+            Assert.Equal(Visibility.Visible, dock.StrokeButton.Visibility);
+            // Nothing is selected yet, so there is nothing to adopt as the standard.
+            Assert.Equal(Visibility.Collapsed, dock.DefaultStyleButton.Visibility);
+            Assert.Equal(Visibility.Collapsed, dock.SizeButton.Visibility);
+            Assert.Equal(Visibility.Collapsed, dock.StyleButton.Visibility);
+        });
+
+    [Fact]
+    [Trait("Category", "NativeRendering")]
+    public void ConnectorStyleChangesApplyToTheArrowAndCanBecomeTheDefault()
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "dock-connector-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var canvas = new Canvas();
+                var api = new FakeWindowApi();
+                var input = new FakeInputRouter();
+                var config = new FakeAppConfig { EnableStartupIntro = false };
+                using var wm = new WindowManager(canvas, api, config, input, new FakeClock());
+                using var overview = new OverviewManager(canvas, wm, api, input, config);
+                var desktops = new FakeVirtualDesktops();
+                overview.AttachAnnotations(desktops, Path.Combine(folder, "annotations.json"));
+                overview.TransitionTo(OverviewMode.Zooming);
+
+                var arrow = new CanvasAnnotation(Guid.NewGuid(), desktops.CurrentDesktopId, AnnotationKind.Arrow,
+                    new(10, 10), new(240, 120), Color: "#FB7185", Stroke: 6, Routing: ConnectorRouting.Curved);
+                overview.Annotations!.Put(arrow);
+                overview.AnnotationTool!.Select(arrow.Id);
+                overview.SelectAnnotationMode(AnnotationMode.Select);
+
+                Assert.Equal(ConnectorRouting.Curved, overview.BuildDockState().Routing);
+
+                overview.ChangeConnectorRouting(ConnectorRouting.Orthogonal);
+                Assert.Equal(ConnectorRouting.Orthogonal, overview.Annotations.Items.Single(a => a.Id == arrow.Id).Routing);
+
+                overview.UseSelectedConnectorAsDefault();
+                Assert.Equal(ConnectorRouting.Orthogonal, overview.ConnectionTool!.DefaultRouting);
+                Assert.Equal("#FB7185", overview.ConnectionTool.DefaultColor);
+                Assert.Equal(6, overview.ConnectionTool.DefaultStroke);
+            }
+            finally
+            {
+                if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            }
+        });
+
+    [Fact]
     public void BuildDockStateUsesTheSelectionWhenTheToolHasNoFocusedAnnotation()
         => WorkspaceViewTests.OnSta(() =>
         {

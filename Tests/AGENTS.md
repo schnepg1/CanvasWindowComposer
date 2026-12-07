@@ -8,7 +8,7 @@ Phase 0 triage, worktree isolation and the machine-wide test mutex.
 | Project | Target | Notes |
 | :--- | :--- | :--- |
 | `Tests/CanvasDesktop.Tests.csproj` | `net10.0-windows` | The main suite: app, overlays, workspace, native desktop tests. |
-| `Tests/Ai/Module/CanvasDesktop.Ai.Tests.csproj` | `net10.0` | AI module contract tests. Compiles two `Source/Workspace` telemetry files by link. |
+| `Tests/Ai/Module/CanvasDesktop.Ai.Tests.csproj` | `net10.0` | AI module contract tests. References `Modules/CanvasView` for the telemetry contracts. |
 | `Tests/Dictation/CanvasDesktop.Dictation.Tests.csproj` | `net10.0` | Dictation module tests. |
 
 The main project excludes the two standalone module folders:

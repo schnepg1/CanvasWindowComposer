@@ -15,6 +15,7 @@ rules live in the subsystem guides below; read the one for the area you touch.
 | `Source/Workspace/` | [Source/Workspace/AGENTS.md](Source/Workspace/AGENTS.md) | Saved workspace, placeholders, zones, web resources, persistence. |
 | `Source/Overlays/` | [Source/Overlays/AGENTS.md](Source/Overlays/AGENTS.md) | Overview, minimap, search, temporary areas, D3D/DWM presentation. |
 | `Source/System/` | [Source/System/AGENTS.md](Source/System/AGENTS.md) | Win32 interop, input hooks, diagnostics, desktop/screen services. |
+| `Source/Artwork/` | [Source/Artwork/AGENTS.md](Source/Artwork/AGENTS.md) | Card, icon and preview artwork; the only layer holding imaging types. |
 | `Modules/CanvasView/` | [Modules/CanvasView/AGENTS.md](Modules/CanvasView/AGENTS.md) | UI-free canvas model, geometry, annotations, zones. |
 | `Modules/Ai/` | [Modules/Ai/AGENTS.md](Modules/Ai/AGENTS.md) | UI-free agent/session/model contracts. |
 | `Native/` | [Native/AGENTS.md](Native/AGENTS.md) | C++ mouse filter and input host. |

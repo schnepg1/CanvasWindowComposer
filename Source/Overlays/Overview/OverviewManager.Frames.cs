@@ -45,14 +45,14 @@ internal sealed partial class OverviewManager
         bool advanceCables = HasAnimatedAgentPlugs();
         AdvanceAgentPlugTransitions(timestamp);
         if (advanceCables) UpdateAgentCablePoses(timestamp);
-        if (TrayDragSource(_selectionTool?.MovePreview) != null) UpdateTrayDropPreview();
+        if (TrayDragSource(_selectionTool?.MovePreview) != null) _trayDrops.UpdatePreview();
         RefreshDockedTrayEditor();
         var contextHover = advanceCables ? ContextHoverForFrame() : null;
         var contextCircles = advanceCables ? ContextCirclesForFrame(contextHover) : (System.Collections.Immutable.ImmutableArray<AgentContextCircle>?)null;
         // Stamp every viewport before the dispatcher can render any of them, including the final frame.
         foreach (var pass in _passes)
             if (pass.Visible) pass.AnnotationSurface?.AdvanceAnimationFrame(timestamp, _cablePoses,
-                _trayDropIntent?.Pass == pass ? _trayHighlight : null, contextCircles,
+                _trayDrops.HighlightFor(pass), contextCircles,
                 _agentContextHover?.Pass == pass ? contextHover : null);
         UpdateAnnotationAnimationTimer();
     }

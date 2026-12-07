@@ -20,6 +20,7 @@ internal sealed class WindowInteractionMouseHook : IDisposable
     private readonly Action<InteractionMouseEvent> _enqueue;
     private readonly Action _outside;
     private readonly Func<bool> _inputHealthy;
+    private readonly IPlatformLog _log;
     private readonly HOOKPROC _callback;
     private UnhookWindowsHookExSafeHandle? _hook;
     private readonly Thread _thread;
@@ -38,11 +39,12 @@ internal sealed class WindowInteractionMouseHook : IDisposable
     };
 
     public WindowInteractionMouseHook(Func<Point, bool> isSurface, Action<InteractionMouseEvent> enqueue, Action outside,
-        Func<bool>? inputHealthy = null, MouseButtons initiallyHeld = MouseButtons.None)
+        Func<bool>? inputHealthy = null, MouseButtons initiallyHeld = MouseButtons.None, IPlatformLog? log = null)
     {
         _held = initiallyHeld;
         _isSurface = isSurface; _enqueue = enqueue; _outside = outside;
         _inputHealthy = inputHealthy ?? (() => true);
+        _log = log ?? PlatformLog.Default;
         _callback = Callback;
         Exception? failure = null;
         using var ready = new ManualResetEventSlim();
@@ -62,7 +64,7 @@ internal sealed class WindowInteractionMouseHook : IDisposable
             catch (Exception ex)
             {
                 if (!reported) { failure = ex; ready.Set(); }
-                else { TrayApp.Log("Window interaction input stopped: " + ex.Message); _outside(); }
+                else { _log.Write("Window interaction input stopped: " + ex.Message); _outside(); }
             }
             finally { _hook?.Dispose(); _dispatcher = null; }
         }) { IsBackground = true, Name = "Canvas window interaction mouse" };

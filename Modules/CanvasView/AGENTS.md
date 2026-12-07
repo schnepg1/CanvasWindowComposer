@@ -12,6 +12,8 @@ The UI-free canvas model shared by the app and its tests. Read
 | `Annotations.cs`, `AnnotationClipboard.cs`, `AnnotationCanvasTool.cs` | Annotation model and clipboard format. |
 | `CanvasToolController.cs`, `ConnectionCanvasTool.cs` | Tool state machine. |
 | `TeamPodLayout.cs`, `TeamTelemetry.cs`, `TeamTelemetryJson.cs` | Team/agent presentation data. |
+| `TeamTelemetryConfig.cs`, `WindowsNativeTelemetryProvider.cs` | Team telemetry contracts, config reader and the file-watching provider. |
+| `Assets/team_architecture_cvl.json` | Shipped CVL template, embedded as `CanvasDesktop.TeamPod.json`. Never reference `.agents/` from here. |
 | `TutorialLayout.cs`, `TutorialTour.cs`, `WorkflowGraph.cs`, `WorkflowLayoutEngine.cs` | Layout models. |
 | `AgentCards/` | Agent card contracts and layout. |
 | `DissolutionEffect.cs`, `CanvasHistoryOrder.cs` | Visual state helpers. |

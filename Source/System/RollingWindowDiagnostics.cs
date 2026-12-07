@@ -22,14 +22,16 @@ internal sealed class RollingWindowDiagnostics : IDisposable
     private bool _deferred;
     private DateTime? _lastSuccessUtc;
     private string? _lastError;
+    private readonly IPlatformLog _log;
 
     public RollingWindowDiagnostics(WindowDiagnosticHistoryStore store, Func<object> capture,
         int intervalMilliseconds = 5000, Func<object>? native = null, Func<DateTime>? utcNow = null,
-        Func<bool>? cameraMoving = null)
+        Func<bool>? cameraMoving = null, IPlatformLog? log = null)
     {
         _store = store; _capture = capture; _native = native ?? (() => WindowStateSnapshot.Capture());
         _utcNow = utcNow ?? (() => DateTime.UtcNow);
         _cameraMoving = cameraMoving;
+        _log = log ?? PlatformLog.Default;
         _intervalMilliseconds = intervalMilliseconds;
         _timer = new Timer { Interval = intervalMilliseconds };
         _timer.Tick += (_, _) => _ = CaptureIfIdleAsync();
@@ -110,7 +112,7 @@ internal sealed class RollingWindowDiagnostics : IDisposable
     {
         lock (_statusGate)
         {
-            if (_lastError == null) TrayApp.Log("Rolling window diagnostics failed: " + error.Message);
+            if (_lastError == null) _log.Write("Rolling window diagnostics failed: " + error.Message);
             _lastError = error.Message;
         }
     }

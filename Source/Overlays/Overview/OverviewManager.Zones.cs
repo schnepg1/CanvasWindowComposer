@@ -339,7 +339,7 @@ internal sealed partial class OverviewManager
         SyncAgentPlugTargets(reduceMotion, timestamp);
         AdvanceAgentPlugTransitions(timestamp);
         UpdateAgentCablePoses(timestamp);
-        UpdateTrayDropPreview();
+        _trayDrops.UpdatePreview();
         RefreshDockedTrayEditor();
         ValidateAgentContext();
         if (_composerWindow is { WaitingForBrowser: true })
@@ -348,7 +348,7 @@ internal sealed partial class OverviewManager
             return;
         }
         var camera = SceneCamera;
-        PositionAgentTerminal(camera);
+        _missionWindows.Position(camera);
         bool zooming = CurrentMode == OverviewMode.Zooming;
         _selectionRenderItems=zooming && _selectionLayer!=null?SelectionItems().Where(i=>i.Key.Kind!=CanvasItemKind.Annotation || !_composerPreviewIds.Contains(i.Key.Id)).ToArray():[];
         if (_annotationTool?.Preview is {} annotationPreview)
@@ -407,7 +407,7 @@ internal sealed partial class OverviewManager
                     AgentPlugHover = AgentPlugHoverForPass(p),
                     AgentContextHover = _agentContextHover?.Pass == p ? contextHover : null,
                     AgentContextPanel = _agentContextOpeningPass == p ? ContextPanel(p, AgentPlugView(p, camera)) : null,
-                    AgentTrayHighlight = _trayDropIntent?.Pass == p ? _trayHighlight : null
+                    AgentTrayHighlight = _trayDrops.HighlightFor(p)
                 });
                 firstPass ??= p;
             }

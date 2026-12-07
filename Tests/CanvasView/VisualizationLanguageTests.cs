@@ -249,13 +249,7 @@ public class VisualizationLanguageTests
         var annotationDoc = new AnnotationDocument();
         var workflowService = new WorkflowService(harness.Workspace, annotationDoc);
 
-        string repoRoot = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "..", "..", ".."));
-        string jsonPath = Path.Combine(repoRoot, ".agents", "teams", "team_architecture_cvl.json");
-        if (!File.Exists(jsonPath))
-        {
-            jsonPath = Path.Combine(Environment.CurrentDirectory, ".agents", "teams", "team_architecture_cvl.json");
-        }
-        string json = File.ReadAllText(jsonPath);
+        string json = LoadTeamCvlTemplate();
 
         bool imported = workflowService.ImportWorkflowJson(Desktop, json, new CanvasPoint(100, 100));
         Assert.True(imported);
@@ -367,20 +361,13 @@ public class VisualizationLanguageTests
         Assert.Equal(new CanvasPoint(translatedTgt.X + translatedTgt.Width / 2, translatedTgt.Y), zoneB);
     }
 
+    /// <summary>Read the template the app actually ships instead of a repository copy.</summary>
     private static string LoadTeamCvlTemplate()
     {
-        var candidates = new[]
-        {
-            Path.Combine(AppContext.BaseDirectory, ".agents", "teams", "team_architecture_cvl.json"),
-            Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".agents", "teams", "team_architecture_cvl.json"),
-            Path.Combine(Environment.CurrentDirectory, ".agents", "teams", "team_architecture_cvl.json")
-        };
-        foreach (var c in candidates)
-        {
-            var full = Path.GetFullPath(c);
-            if (File.Exists(full)) return File.ReadAllText(full);
-        }
-        throw new FileNotFoundException("team_architecture_cvl.json not found in test search paths.");
+        using var stream = typeof(TeamPodLayout).Assembly.GetManifestResourceStream(TeamTelemetryConfig.TeamPodResourceName)
+            ?? throw new InvalidOperationException("The shipped team CVL template is missing from CanvasDesktop.CanvasView.");
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
     }
 
     [Fact]

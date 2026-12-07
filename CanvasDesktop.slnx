@@ -7,4 +7,5 @@
   <Project Path="Tests/Ai/Module/CanvasDesktop.Ai.Tests.csproj" />
   <Project Path="Tests/Dictation/CanvasDesktop.Dictation.Tests.csproj" />
   <Project Path="Tools/PerformanceHarness/CanvasDesktop.PerformanceHarness.csproj" />
+  <Project Path="Tools/ZonePreview/CanvasDesktop.ZonePreview.csproj" />
 </Solution>

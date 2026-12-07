@@ -5,6 +5,6 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <EmbeddedResource Include="../../.agents/teams/team_architecture_cvl.json" LogicalName="CanvasDesktop.TeamPod.json" />
+    <EmbeddedResource Include="Assets/team_architecture_cvl.json" LogicalName="CanvasDesktop.TeamPod.json" />
   </ItemGroup>
 </Project>

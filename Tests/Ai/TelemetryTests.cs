@@ -410,6 +410,6 @@ roles:
         var config = TeamTelemetryConfig.Load();
         Assert.Equal(@"Global\CanvasWindowComposer.Tests", config.MutexName);
         Assert.Equal("Run-Tests|dotnet test", config.TestCommandPattern);
-        Assert.Equal(".agents/teams/team_architecture_cvl.json", config.CvlTemplate);
+        Assert.Equal("Modules/CanvasView/Assets/team_architecture_cvl.json", config.CvlTemplate);
     }
 }

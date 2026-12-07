@@ -71,6 +71,11 @@ internal sealed class WindowPreviewCache : IDisposable
     public bool HasImage(AutomaticParkingToken key)
         => !_disposed && _entries.TryGetValue(key.Identity.Handle, out var node) && node.Value.Key == key;
 
+    // Integer overload for callers outside the imaging types: Core models must not
+    // reference System.Drawing just to ask for a capture.
+    public bool RequestCapture(AutomaticParkingToken key, int sourceWidth, int sourceHeight)
+        => RequestCapture(key, new Size(sourceWidth, sourceHeight));
+
     public bool RequestCapture(AutomaticParkingToken key, Size sourceSize)
     {
         var size = Fit(sourceSize);

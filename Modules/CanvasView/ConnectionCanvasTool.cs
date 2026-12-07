@@ -31,6 +31,7 @@ public sealed class ConnectionCanvasTool : ICanvasTool
     public ConnectionTarget? SnapTarget => _snapTarget;
     public double DefaultStroke { get; set; } = 8.0;
     public string DefaultColor { get; set; } = "#38BDF8";
+    public ConnectorRouting DefaultRouting { get; set; } = ConnectorRouting.Curved;
 
     public event Action<CanvasAnnotation>? ConnectionCreated;
 
@@ -144,7 +145,7 @@ public sealed class ConnectionCanvasTool : ICanvasTool
             B: end,
             Color: DefaultColor,
             Stroke: DefaultStroke,
-            Routing: ConnectorRouting.Curved,
+            Routing: DefaultRouting,
             SourceId: source.Key.Id,
             SourcePort: sourcePort,
             SourceEphemeral: source.Ephemeral,
@@ -257,7 +258,7 @@ public sealed class ConnectionCanvasTool : ICanvasTool
             B: endPoint,
             Color: DefaultColor,
             Stroke: DefaultStroke,
-            Routing: ConnectorRouting.Curved,
+            Routing: DefaultRouting,
             SourceId: _sourceItem.Key.Id,
             SourcePort: _sourcePort,
             TargetId: targetId,

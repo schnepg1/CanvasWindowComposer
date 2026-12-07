@@ -3,6 +3,7 @@ global using CanvasDesktop.CanvasView;
 global using CanvasDesktop.Ai;
 global using CanvasDesktop.Core;
 global using CanvasDesktop.Workspace;
+global using CanvasDesktop.Artwork;
 global using CanvasDesktop.Overlays;
 global using CanvasDesktop.Backgrounds;
 global using CanvasDesktop.Platform;

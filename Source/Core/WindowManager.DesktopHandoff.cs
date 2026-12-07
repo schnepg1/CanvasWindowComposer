@@ -3,12 +3,13 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Windows.Forms;
 
 namespace CanvasDesktop.Core;
 
 internal sealed partial class WindowManager
 {
+    // The app shell owns the dispatcher; Core only asks whether it is on that thread.
+    private readonly Func<bool> _onUiThread;
     private ProjectionWorker.PlacementLease? _verifiedDesktopHandoffLease;
     private DesktopPlacementPlan? _verifiedDesktopHandoffPlan;
 
@@ -36,7 +37,7 @@ internal sealed partial class WindowManager
     internal Task<bool>? TryStartDesktopHandoffPlacement()
     {
         // The placement reservation and model reconciliation belong to the UI owner.
-        if (SynchronizationContext.Current is not WindowsFormsSynchronizationContext
+        if (!_onUiThread()
             || !SuspendProjection || !SuspendAutomaticParking || !SupportsMoveOnlyDesktopHandoff()) return null;
 
         var plan = PlanDesktopHandoff();

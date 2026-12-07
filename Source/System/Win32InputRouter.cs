@@ -29,6 +29,7 @@ internal sealed class Win32InputRouter : IInputRouter, IDisposable
     private readonly MessageWindow _msgWindow;
     private readonly Win32EventRouter _winEvents;
     private bool _disposed;
+    private readonly IPlatformLog _log;
     private readonly TaskbarSelectionIntent _taskbarSelection = new() { Enabled = true };
     private readonly AltTabSelectionIntent _altTabSelection = new();
     private ShellSelectionInputHook? _shellSelection;
@@ -99,8 +100,9 @@ internal sealed class Win32InputRouter : IInputRouter, IDisposable
         _taskbarSelection.Cancel();
     }
 
-    public Win32InputRouter(IAppConfig config)
+    public Win32InputRouter(IAppConfig config, IPlatformLog? log = null)
     {
+        _log = log ?? PlatformLog.Default;
         try
         {
             _mouse = new RawMouseInput(config, OnInputFrame);
@@ -127,14 +129,14 @@ internal sealed class Win32InputRouter : IInputRouter, IDisposable
             var context = SynchronizationContext.Current ?? new System.Windows.Forms.WindowsFormsSynchronizationContext();
             _shellSelection = new(_taskbarSelection, _altTabSelection,
                 () => context.Post(_ => { if (!_disposed) _winEvents.BeginKeyboardSwitch(); }, null),
-                generation => context.Post(_ => ScheduleSwitchCompletion(generation), null));
+                generation => context.Post(_ => ScheduleSwitchCompletion(generation), null), _log);
 
             _mouse.Install();
         }
         catch
         {
             try { Dispose(); }
-            catch (Exception ex) { TrayApp.Log("Input startup rollback failed: " + ex); }
+            catch (Exception ex) { _log.Write("Input startup rollback failed: " + ex); }
             throw;
         }
     }

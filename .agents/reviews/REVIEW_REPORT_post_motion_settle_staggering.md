@@ -6,7 +6,7 @@
 - **Verdict**: `APPROVED`
 
 ## Summary
-The implementation of Post-Motion Settle Staggering has been audited against the architectural blueprint ([`.agents/specs/ARCHITECTURE_PLAN_post_motion_settle_staggering.md`](file:///G:/Coding/Projects/Canvas/CanvasWindowComposer/.agents/specs/ARCHITECTURE_PLAN_post_motion_settle_staggering.md)).
+The implementation of Post-Motion Settle Staggering has been audited against the architectural blueprint ([`.agents/specs/ARCHITECTURE_PLAN_post_motion_settle_staggering.md`](../specs/archive/ARCHITECTURE_PLAN_post_motion_settle_staggering.md)).
 All components adhere to repository coding invariants, threading safety, and performance constraints.
 
 ## Findings

@@ -274,7 +274,7 @@ During rapid mouse wheel bursts between distant overviews (5%) and close inspect
 - **Live Card Demotion:**
   When cards transition into Live mode (`OverviewCardMode.Live`) in [`OverviewCardTransitions.cs`](file:///Source/Overlays/Overview/OverviewCardTransitions.cs) or [`OverviewManager.Zones.cs`](file:///Source/Overlays/Overview/OverviewManager.Zones.cs), their cache entry is demoted via `Demote(cardId)` to the eviction head (tail of the LRU queue), ensuring occluded bitmaps are reclaimed first under memory pressure.
 - **Icon Deduplication (`PlaceholderArtworkCache`):**
-  In [`PlaceholderArtworkCache.cs`](file:///Source/Workspace/PlaceholderArtworkCache.cs), application and folder artwork is shared across all cards and drawer entries ([`DrawerAppIcon.cs`](file:///Source/Overlays/Temporary/DrawerAppIcon.cs)), reducing icon memory by >85% and maintaining GDI handle counts safely under 200.
+  In [`PlaceholderArtworkCache.cs`](file:///Source/Artwork/PlaceholderArtworkCache.cs), application and folder artwork is shared across all cards and drawer entries ([`DrawerAppIcon.cs`](file:///Source/Overlays/Temporary/DrawerAppIcon.cs)), reducing icon memory by >85% and maintaining GDI handle counts safely under 200.
 - **Rapid Zoom Request Superseding & LOD Pruning:**
   In [`OverviewCardImageQueue.cs`](file:///Source/Overlays/Overview/OverviewCardImageQueue.cs), incoming requests for higher zoom dimensions replace pending intermediate requests in-place. If the camera accelerates into wireframe LOD or Live mode, obsolete requests are immediately pruned at frame end. During active camera motion, image queue processing is throttled to 1 item per frame to preserve 60–144 FPS responsiveness.
 - **Hardened $O(1)$ `WindowPreviewCache`:**

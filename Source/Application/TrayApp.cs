@@ -47,6 +47,9 @@ internal sealed class TrayApp : ApplicationContext
 
     public TrayApp(IClock? clock = null, IScreens? screens = null)
     {
+        // Platform services (input hooks, diagnostics) log through this seam instead
+        // of reaching up into the app shell.
+        PlatformLog.Install(new PlatformLogSink());
         try
         {
             _dispatcher = _lifecycle.Own(new Control(), ShutdownPhase.ReleaseUi, "UI dispatcher");
@@ -500,6 +503,12 @@ internal sealed class TrayApp : ApplicationContext
 
     internal static void Log(string msg)
         => TryLog(msg);
+
+    /// <summary>The platform layer's diagnostics writer, installed once at construction.</summary>
+    private sealed class PlatformLogSink : IPlatformLog
+    {
+        public void Write(string message) => Log(message);
+    }
 
     internal static bool TryLog(string msg)
     {

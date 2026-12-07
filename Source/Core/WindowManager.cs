@@ -140,7 +140,7 @@ internal sealed partial class WindowManager : IDisposable
         if (_visibility.Get(hWnd)?.CanPark != true || _visibility.GetToken(hWnd) is not { } key) return false;
         var rect = _win32.GetWindowRect(hWnd);
         Previews.InvalidateImage(hWnd);
-        return Previews.RequestCapture(key, new System.Drawing.Size(rect.w, rect.h));
+        return Previews.RequestCapture(key, rect.w, rect.h);
     }
     public bool HasCachedPreview(IntPtr hWnd)
         => _visibility.GetToken(hWnd) is { } key && Previews.HasImage(key);
@@ -282,7 +282,8 @@ internal sealed partial class WindowManager : IDisposable
         IVirtualDesktops? vds = null,
         bool useAsyncProjection = false,
         Func<uint, WorkspaceProcessIdentity?>? inspectProcess = null,
-        WindowPreviewCache? previews = null)
+        WindowPreviewCache? previews = null,
+        Func<bool>? onUiThread = null)
     {
         _canvas = canvas;
         _win32 = win32;
@@ -292,6 +293,7 @@ internal sealed partial class WindowManager : IDisposable
         _input = input;
         _inspectProcess = inspectProcess ?? new WorkspaceIdentity().InspectProcess;
         Previews = previews ?? new WindowPreviewCache();
+        _onUiThread = onUiThread ?? new Func<bool>(() => System.Threading.SynchronizationContext.Current is not null);
         _projection = useAsyncProjection ? new ProjectionWorker(win32) : null;
 
         canvas.Committed += OnCommitted;

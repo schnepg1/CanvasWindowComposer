@@ -13,17 +13,20 @@ internal sealed class WindowDiagnosticsRecorder : IDisposable
     private readonly Func<object> _capture;
     private readonly Action<string> _completed;
     private readonly int _durationMilliseconds;
+    private readonly IPlatformLog _log;
     private StreamWriter? _writer;
     private string? _path;
     private long _until, _generation;
     private bool _capturing;
     private static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
 
-    public WindowDiagnosticsRecorder(Func<object> capture, Action<string> completed, int durationMilliseconds = 15000)
+    public WindowDiagnosticsRecorder(Func<object> capture, Action<string> completed, int durationMilliseconds = 15000,
+        IPlatformLog? log = null)
     {
         if (durationMilliseconds is <= 0 or > 60000) throw new ArgumentOutOfRangeException(nameof(durationMilliseconds));
         _durationMilliseconds = durationMilliseconds;
         _capture = capture; _completed = completed;
+        _log = log ?? PlatformLog.Default;
         _timer.Tick += (_, _) => Capture();
     }
 
@@ -58,7 +61,7 @@ internal sealed class WindowDiagnosticsRecorder : IDisposable
             Stop();
             _completed(_path!);
         }
-        catch (Exception ex) { Stop(); TrayApp.Log("Window diagnostics recording failed: " + ex.Message); }
+        catch (Exception ex) { Stop(); _log.Write("Window diagnostics recording failed: " + ex.Message); }
         finally { _capturing = false; }
     }
 

@@ -14,7 +14,7 @@ Developer and release tooling. Read [../AGENTS.md](../AGENTS.md) first.
 | `Tools/Deployment/Test-Launcher.ps1` | Exercises the launcher in an ephemeral profile. |
 | `Tools/Deployment/Test-InstallUpgrade.ps1` | Installer upgrade smoke test. |
 | `Tools/PerformanceHarness/` | Presentation/performance comparison harness. |
-| `Tools/ZonePreview/` | Standalone zone preview app (not in the solution). |
+| `Tools/ZonePreview/` | Standalone zone preview and offscreen render harness; part of `CanvasDesktop.slnx`, so it must keep compiling. |
 
 The root `Start-Canvas.cmd` only translates `--flag` arguments and calls
 `Tools/Start-Canvas.ps1`. Keep both sides of that contract in sync, and keep the

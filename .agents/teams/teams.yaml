@@ -31,8 +31,9 @@ telemetry:
   test_command_pattern: "Run-Tests|dotnet test"
 
   # Active Canvas Visualization Language (CVL) template path.
-  # Relative to workspace root or absolute path. Defaults to .agents/teams/team_architecture_cvl.json
-  cvl_template: ".agents/teams/team_architecture_cvl.json"
+  # Relative to workspace root or absolute path. The template ships inside the product
+  # (Modules/CanvasView/Assets, compiled in as CanvasDesktop.TeamPod.json).
+  cvl_template: "Modules/CanvasView/Assets/team_architecture_cvl.json"
 
 # ------------------------------------------------------------------------------
 # 1. Modular Role Definitions

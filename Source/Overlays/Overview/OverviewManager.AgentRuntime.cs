@@ -66,9 +66,9 @@ internal sealed partial class OverviewManager
             && builder.All(pair => _agentRuntimeViews.TryGetValue(pair.Key, out var previous) && previous == pair.Value)) return;
 
         _agentRuntimeViews = builder.ToImmutable();
-        if (_terminalCard is { } inspected)
+        if (_missionWindows.TerminalCard is { } inspected)
         {
-            if (_agentRuntimeViews.TryGetValue(inspected, out var view)) _missionControl?.UpdateAgentRuntime(view);
+            if (_agentRuntimeViews.TryGetValue(inspected, out var view)) _missionWindows.Window?.UpdateAgentRuntime(view);
             else CloseMissionControl();
         }
         _visualFrames.Request();
@@ -80,32 +80,32 @@ internal sealed partial class OverviewManager
         foreach (var id in _agentRuntimeViews.Keys.Where(id => !active.Contains(id)))
         {
             _agentRuntime.Forget(id);
-            _missionTerminals.Remove(id);
+            _missionStatus.Remove(id);
         }
         bool firstCard = _agentRuntimeViews.Count == 0 && active.Count != 0;
         UpdateAgentRuntimeViews();
-        if (firstCard) RefreshMissionTerminals();
+        if (firstCard) _missionStatus.Refresh();
     }
 
     private void ResetAgentRuntime()
     {
         _agentRuntime.Reset();
-        _missionTerminals.Clear();
+        _missionStatus.Clear();
         _lastContextResendClick = null;
         _contextResendHover = null;
         UpdateAgentRuntimeViews();
-        RefreshMissionTerminals();
+        _missionStatus.Refresh();
     }
 
     private void ObserveMissionTerminals(bool connected)
     {
         if (_annotationDocument == null) return;
         foreach (var card in RuntimeCards())
-            _agentRuntime.Observe(card.Id, _missionTerminals.GetValueOrDefault(card.Id),
+            _agentRuntime.Observe(card.Id, _missionStatus.TerminalFor(card.Id),
                 AgentPromptContext.Resolve(_annotationDocument, card, ResolveRuntimeSkills(card)), connected);
         UpdateAgentRuntimeViews();
-        if (_terminalCard is { } id)
-            _missionControl?.UpdateObservedTerminal(_missionTerminals.GetValueOrDefault(id), connected);
+        if (_missionWindows.TerminalCard is { } id)
+            _missionWindows.Window?.UpdateObservedTerminal(_missionStatus.TerminalFor(id), connected);
         _visualFrames.Request();
     }
 
@@ -166,13 +166,12 @@ internal sealed partial class OverviewManager
                 return new AgentRuntimeResult(new(AgentDeliveryStatus.Cancelled));
             if (result.Terminal is { } terminal)
             {
-                _missionTerminals[cardId] = terminal;
-                _herdrDisconnected = false;
-                if (result.Started && _activeTerminalOverlays.TryGetValue(cardId, out var overlay))
+                _missionStatus.Observe(cardId, terminal);
+                if (result.Started && _terminalOverlays.TryGet(cardId, out var overlay))
                     _ = overlay.Attach(observe: false);
             }
             if (result.Delivery.Status is not (AgentDeliveryStatus.Busy or AgentDeliveryStatus.ConfirmationRequired))
-                RefreshMissionTerminals();
+                _missionStatus.Refresh();
             NotifyAgentSessionsChanged();
             _visualFrames.Request();
             return result;
@@ -212,7 +211,7 @@ internal sealed partial class OverviewManager
     private IReadOnlyDictionary<Guid, System.Drawing.Rectangle> GetTerminalOverlayBounds()
     {
         var bounds = new Dictionary<Guid, System.Drawing.Rectangle>();
-        foreach (var (id, overlay) in _activeTerminalOverlays)
+        foreach (var (id, overlay) in _terminalOverlays.Open)
         {
             if (overlay.IsDisposed || overlay.IsClosing || !overlay.IsVisible) continue;
             var handle = (HWND)new WindowInteropHelper(overlay).Handle;
