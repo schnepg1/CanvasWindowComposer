@@ -1,14 +1,66 @@
 # OverviewManager Decomposition Plan
 
+## Task board
+
+- **Task ID:** `overview_manager_staged_decomposition`
+- **Status:** `PLAN_READY` — remaining stages are not started.
+- **Target branch:** `main`
+- **Planning baseline:** `c599bc2` (recheck the current branch and work in flight before each stage).
+- **Next stage:** S0, ownership and verification map.
+- **Scope:** improve maintainability by extracting cohesive state and behavior; preserve existing user-visible behavior.
+- **Native tests:** assess for each stage; UI, window lifecycle, input, rendering or native interop changes require the applicable serialized native coverage and a desktop check.
+
+| ID | Stage | Status | Depends on | Completion evidence |
+| :--- | :--- | :--- | :--- | :--- |
+| S0 | Map current ownership and choose the first narrow slice | NOT_STARTED | — | — |
+| S1 | Extract a cohesive annotation slice | NOT_STARTED | S0 | — |
+| S2 | Resolve occupied tray and docked-editor ownership | NOT_STARTED | S1 | — |
+| S3 | Extract a cohesive agent-plug state slice | NOT_STARTED | S0, S2 | — |
+| S4 | Simplify remaining mission orchestration where justified | NOT_STARTED | S0 | — |
+| S5 | Final boundary and regression assessment | NOT_STARTED | S1–S4 | — |
+
+### How the orchestrator tracks work
+
+- Treat this table as the single progress record for this task. Update a stage to `IN_PROGRESS`, `BLOCKED`, `DONE` or `SKIPPED` as appropriate; record the owner, branch, blocker or reason, implementation/review/merge commits, test results and outstanding risks in a dated entry below. `SKIPPED` requires an evidence-based reason and independent review.
+- Reconcile against current `main` and active work before claiming a stage. Complete one reviewable slice at a time; split a stage into smaller tracked entries if its boundary is still too broad. Do not mark a stage done until its acceptance checks, independent review and integration are recorded.
+- Follow repository `AGENTS.md` for worktrees, role handoffs, builds and serialized tests. Do not run desktop/native suites concurrently. Record existing failures separately from new regressions; a failed check is not a pass.
+
+### Stage acceptance criteria
+
+**S0 — Ownership map.** Reinspect the current code and tests, including the already extracted mission hosts and `AgentTrayDropSession`. List the owner and lifecycle of candidate state, callers, dependencies, thread/dispatcher affinity, event subscriptions, disposal, and the behavior and tests at risk. Pick a small annotation slice for S1; document its proposed interface and why it reduces dependencies. Identify overlapping in-flight work before implementation.
+
+**S1 — Annotation slice.** Extract one cohesive annotation responsibility with its state and behavior together. Keep shared document, editing, rendering and tool ownership explicit. Add or adapt meaningful unit tests and relevant integration coverage for the chosen behavior, including cancellation, persistence or undo where affected. No manager-shaped dependency or duplicated source of truth.
+
+**S2 — Docked editor.** Revisit the deferred occupied-tray/docked-editor flow after S1. Assign one owner for editor generation, selection, placement and cleanup; retain correct dock/eject, cancellation and re-anchoring behavior. Cover the affected tray and annotation integration paths. If no useful boundary exists, record why and skip with review.
+
+**S3 — Agent plugs.** Identify a stateful plug/animation or interaction slice with a narrow contract, including its frame inputs and output snapshots. Preserve drag arbitration, hover, tray behavior and the existing shared render pump. Test state transitions and affected input/render integration. Avoid moving the entire partial mechanically.
+
+**S4 — Missions.** Build on `MissionStatusMonitor`, `MissionWindowHost` and `AgentTerminalOverlayHost`; do not recreate those hosts. Extract remaining mission behavior only if S0 identifies a coherent owner and a measurable reduction in coupling. Preserve current session resolution, mission CRUD and window lifecycle. Cover affected mission and terminal paths, or record a reviewed rationale for skipping.
+
+**S5 — Final assessment.** Confirm ownership, lifecycle and dependencies are clear, remove obsolete forwarding or duplicate state, and update this plan with the final boundaries and remaining limitations. Run the relevant regression suite and record results. Close the task only when all prior stages are done or explicitly skipped with rationale.
+
+### Verification and handoff for each implementation stage
+
+1. Establish a baseline; run locked restore and Release build, then focused tests for the changed behavior. Add tests for substantive boundary or lifecycle behavior rather than implementation details.
+2. Run the applicable non-native and serialized native suites through `Tools/Run-Tests.ps1` in accordance with `Tests/AGENTS.md`. For window, input or rendering changes, record a desktop check of the affected flow, or explicitly record why it could not be performed.
+3. Obtain an independent review covering behavior parity, state ownership, UI-thread affinity, event unsubscription, disposal, native handles, and rendering/input invariants. Resolve findings before integration.
+4. Record commands, pass/fail counts, baseline comparison, review verdict, commits and any unresolved limitations in the progress log. Do not claim unrun tests or manual checks passed.
+
+### Progress log
+
+- 2026-12-07 — Plan prepared against `c599bc2`; S0–S5 remain pending. Earlier increments below are historical implementation notes, not additional completed stages in this board.
+
+## Earlier increments and design notes
+
 Status: increments 1-3 landed (`MissionStatusMonitor`, `MissionWindowHost`,
 `AgentTerminalOverlayHost`), and increment 4a landed (`AgentTrayDropSession` behind one `ITrayDropHost` seam).
 `OverviewManager.Missions.cs` is 525 LOC, down from 782, and owns no window, timer or
 overlay state. Increment 4b (occupied tray / docked editor) is deferred to the annotations
 increment.
 
-## Current shape
+## Historical baseline
 
-`OverviewManager` is one `internal sealed partial class` across 39 files
+At the earlier measurement, `OverviewManager` was one `internal sealed partial class` across 39 files
 (`Source/Overlays/Overview/OverviewManager*.cs`), 10,135 LOC, sharing every private
 field. Any partial can reach all state of the others, so no file has a reviewable
 interface.
