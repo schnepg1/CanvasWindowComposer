@@ -6,8 +6,10 @@ namespace CanvasDesktop.Platform;
 
 internal sealed class Win32WindowInteractionApi : IWindowInteractionApi
 {
+    private readonly Action<string>? _log;
+    public Win32WindowInteractionApi(Action<string>? log = null) => _log = log;
     private volatile WindowInteractionInputGuard? _input;
-    public bool PrepareInput(IntPtr window) => (_input ??= new()).Protect(window);
+    public bool PrepareInput(IntPtr window) => (_input ??= new(log: _log)).Protect(window);
     public bool InputHealthy => _input?.IsHealthy == true;
     public void ReleaseInput() { _input?.Dispose(); _input = null; }
 

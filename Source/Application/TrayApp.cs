@@ -60,13 +60,13 @@ internal sealed class TrayApp : ApplicationContext
             var winApi = new Win32WindowApi(_screens);
             _vds = _lifecycle.Own(new VirtualDesktopService(), ShutdownPhase.StopServices, "Virtual desktop poller");
             _canvas = new Canvas();
-            _input = _lifecycle.Own(new Win32InputRouter(_config), ShutdownPhase.StopServices, "Input hooks");
+            _input = _lifecycle.Own(new Win32InputRouter(_config, Log), ShutdownPhase.StopServices, "Input hooks");
             _lifecycle.Register(ShutdownPhase.Quiesce, "Disable input", () => _input.Enabled = false);
             _wm = new WindowManager(_canvas, winApi, _config, _input, _clock, _vds, useAsyncProjection: true);
             _lifecycle.Register(ShutdownPhase.RecoverWindows, "Restore desktop windows", _wm.RestoreDesktopViewport);
             _lifecycle.Register(ShutdownPhase.ReleaseUi, "Window manager fallback disposal", _wm.Dispose);
             _overview = new OverviewManager(_canvas, _wm, winApi, _input, _config, _screens,
-                requestDesktopPlacement: RequestDesktopPlacement);
+                requestDesktopPlacement: RequestDesktopPlacement, log: Log);
             _lifecycle.Register(ShutdownPhase.FinalizeLayout, "Close overview", () => _overview.TransitionTo(OverviewMode.Hidden));
             _lifecycle.Register(ShutdownPhase.FinalizeLayout, "Overview resources", _overview.Dispose);
             _overview.Warmup();
@@ -162,7 +162,7 @@ internal sealed class TrayApp : ApplicationContext
                 "CanvasWindowComposer", "Logs");
             var windowHistory = _lifecycle.Own(new RollingWindowDiagnostics(new WindowDiagnosticHistoryStore(
                 Path.Combine(diagnosticLogs, "WindowHistory"), diagnosticLogs), CaptureWindowDiagnostics,
-                cameraMoving: () => _overview.DeferPeriodicMaintenance),
+                cameraMoving: () => _overview.DeferPeriodicMaintenance, log: Log),
                 ShutdownPhase.Quiesce, "Rolling window diagnostics");
             var preserveHistory = new ToolStripMenuItem("Save diagnostic history");
             foreach (int minutes in new[] { 1, 5, 10, 15, 30 })
@@ -183,7 +183,7 @@ internal sealed class TrayApp : ApplicationContext
             }
             menu.Items.Add(preserveHistory);
             var windowDiagnostics = _lifecycle.Own(new WindowDiagnosticsRecorder(CaptureWindowDiagnostics,
-                path => _trayIcon?.ShowBalloonTip(7000, "Window diagnostics saved", path, ToolTipIcon.Info)),
+                path => _trayIcon?.ShowBalloonTip(7000, "Window diagnostics saved", path, ToolTipIcon.Info), log: Log),
                 ShutdownPhase.Quiesce, "Window diagnostics recorder");
             menu.Items.Add(new ToolStripMenuItem("Record window diagnostics (15 seconds)", null, (_, _) =>
             {

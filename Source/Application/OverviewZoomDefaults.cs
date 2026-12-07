@@ -6,10 +6,10 @@ internal static class OverviewZoomDefaults
     public const double DefaultShortcutFlightDuration = 1.0;
     public const double MinimumShortcutFlightDuration = 0.2;
     public const double MaximumShortcutFlightDuration = 5.0;
-    public const double CardEnter = 0.40;
-    public const double CardExit = 0.45;
-    public const double SimpleCardEnter = 0.10;
-    public const double SimpleCardExit = 0.13;
+    public const double CardEnter = CanvasZoomThresholds.CardEnter;
+    public const double CardExit = CanvasZoomThresholds.CardExit;
+    public const double SimpleCardEnter = CanvasZoomThresholds.SimpleCardEnter;
+    public const double SimpleCardExit = CanvasZoomThresholds.SimpleCardExit;
     public const double MaximumZoom = 1.0;
     public const double MagnifierMin = 1.0;
     public const double MagnifierMax = 5.0;

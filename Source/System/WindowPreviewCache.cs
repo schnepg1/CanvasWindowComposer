@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Threading;
 
-namespace CanvasDesktop.Core;
+namespace CanvasDesktop.Platform;
 
 /// <summary>
 /// UI-thread-owned LRU cache. One background capture maximum, no queued jobs.
@@ -70,6 +70,9 @@ internal sealed class WindowPreviewCache : IDisposable
 
     public bool HasImage(AutomaticParkingToken key)
         => !_disposed && _entries.TryGetValue(key.Identity.Handle, out var node) && node.Value.Key == key;
+
+    public bool RequestCapture(AutomaticParkingToken key, int width, int height)
+        => RequestCapture(key, new Size(width, height));
 
     public bool RequestCapture(AutomaticParkingToken key, Size sourceSize)
     {

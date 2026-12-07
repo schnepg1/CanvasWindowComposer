@@ -24,14 +24,18 @@ internal enum CanvasInputHostExitCode
 /// <summary>Owns native mouse filters in the receiving GUI threads, across process bitness.</summary>
 internal sealed class WindowInteractionInputGuard : IDisposable
 {
+    private readonly Action<string>? _log;
     private readonly Dictionary<uint, Process> _hosts = new();
     private readonly object _gate = new();
     private readonly Func<ProcessStartInfo, Process?> _startHost;
     private volatile bool _disposed;
     private volatile Process[] _snapshot = [];
 
-    internal WindowInteractionInputGuard(Func<ProcessStartInfo, Process?>? startHost = null)
-        => _startHost = startHost ?? Process.Start;
+    internal WindowInteractionInputGuard(Func<ProcessStartInfo, Process?>? startHost = null, Action<string>? log = null)
+    {
+        _startHost = startHost ?? Process.Start;
+        _log = log;
+    }
 
     internal bool IsHealthy
     {
@@ -103,7 +107,7 @@ internal sealed class WindowInteractionInputGuard : IDisposable
                 string exitDetail = host is { HasExited: true } && !ex.Message.Contains("exitCode=")
                     ? $" ({FormatExitCode(host.ExitCode)})"
                     : string.Empty;
-                TrayApp.Log($"Window interaction native input could not start: {ex.Message}{exitDetail}");
+                DiagnosticLog.Write(_log, $"Window interaction native input could not start: {ex.Message}{exitDetail}");
                 if (host != null) Stop(host);
                 return false;
             }
@@ -125,7 +129,7 @@ internal sealed class WindowInteractionInputGuard : IDisposable
     private static string FormatExitCode(int exitCode) =>
         $"exitCode={exitCode} ({(Enum.IsDefined(typeof(CanvasInputHostExitCode), exitCode) ? (CanvasInputHostExitCode)exitCode : "Unknown")})";
 
-    private static void Stop(Process host)
+    private void Stop(Process host)
     {
         try
         {
@@ -136,11 +140,11 @@ internal sealed class WindowInteractionInputGuard : IDisposable
                 // Only this guard's own child is terminated. Windows removes
                 // hooks owned by an exiting process, even if the helper hung.
                 host.Kill();
-                if (!host.WaitForExit(1000)) TrayApp.Log("Native input host did not exit after termination.");
+                if (!host.WaitForExit(1000)) DiagnosticLog.Write(_log, "Native input host did not exit after termination.");
             }
         }
         catch (InvalidOperationException) { /* The helper has already exited. */ }
-        catch (System.ComponentModel.Win32Exception ex) { TrayApp.Log("Native input cleanup failed: " + ex.Message); }
+        catch (System.ComponentModel.Win32Exception ex) { DiagnosticLog.Write(_log, "Native input cleanup failed: " + ex.Message); }
         finally { host.Dispose(); }
     }
 
