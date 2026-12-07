@@ -15,7 +15,7 @@
 
 ## 1. Summary
 
-The implementation in commit `7fc9fba` fulfills all architectural mandates and acceptance criteria defined in [Architecture Plan §4.6 & §10](ARCHITECTURE_PLAN_agent_card_plugs.md#46-phase-6-agent-runtime-integration--live-nachsenden) and approved in the [Phase 6 Architect Review](ARCHITECT_REVIEW_phase_6.md).
+The implementation in commit `7fc9fba` fulfills all architectural mandates and acceptance criteria defined in [Architecture Plan §4.6 & §10](../specs/ARCHITECTURE_PLAN_agent_card_plugs.md#46-phase-6-agent-runtime-integration--live-nachsenden) and approved in the [Phase 6 Architect Review](../specs/ARCHITECT_REVIEW_phase_6.md).
 
 Key achievements:
 - **Deterministic Prompt Assembly**: `AgentPromptAssembler` implements exact section ordering (`## [ROLE]`, `## [RULES & PROHIBITIONS]`, `## [CONTEXT NOTES]`, `## [CANVAS SPATIAL CONTEXT JSON]`, `## [TASK]`), Markdown blockquote normalization (`> ` on every line), dynamic fence length exceeding any inner backticks, and omission of empty sections. Context notes precede spatial snapshot with the exact conflict precedence text, and live context updates carry the required replacement header while cleanly omitting `[TASK]`.
@@ -117,7 +117,7 @@ From full Release run `TestResults\run-20261120-192949-58116`:
    - `WindowInteractionNativeTests.NativeInputFilterProtectsExternalCaptureAndReleasesItOnDisposal(x86 & x64)`
    - `WindowInteractionNativeTests.MouseHookMovesCursorButDoesNotLeakUnscaledMovesToCapturingApp`
    - `WindowStateSnapshotTests.TrayRecordingWritesNativeAndCanvasStateAndStopsAfterItsBoundedDuration`
-   *Note: These four tests require interactive foreground window activation (`api.Activate(window)` and low-level mouse hooks); when executed in a background session without foreground desktop activation, they fail identically as documented in [PHASE_3_NATIVE_VERIFICATION.md](PHASE_3_NATIVE_VERIFICATION.md#five-additional-failures-from-the-review-run). Phase 6 touched none of the window interaction or snapshot hooking logic.*
+   *Note: These four tests require interactive foreground window activation (`api.Activate(window)` and low-level mouse hooks); when executed in a background session without foreground desktop activation, they fail identically as documented in [PHASE_3_NATIVE_VERIFICATION.md](../specs/PHASE_3_NATIVE_VERIFICATION.md#five-additional-failures-from-the-review-run). Phase 6 touched none of the window interaction or snapshot hooking logic.*
 
 ---
 

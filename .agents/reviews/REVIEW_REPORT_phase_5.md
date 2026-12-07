@@ -12,7 +12,7 @@
 
 ## Summary
 
-Commit `0ef794e` resolves both major findings from iteration 1. Enter held before opening the radius editor requires a release and fresh press to confirm. A captured child whose immediate parent is in inventory has no parent ID in the snapshot, even when its grandparent is captured. Both regression tests passed in the focused and full Release runs. The five remaining native failures match the documented baseline. [Architecture plan §4.5](ARCHITECTURE_PLAN_agent_card_plugs.md#45-phase-5-kontext-radius-modal-lupe--gefrorener-json-kontext-snapshot) · [Programmer checklist §9](ARCHITECTURE_PLAN_agent_card_plugs.md#9-programmer-checkliste-für-phase-5) · [Phase 5 Architect planning approval](ARCHITECT_REVIEW_phase_5.md)
+Commit `0ef794e` resolves both major findings from iteration 1. Enter held before opening the radius editor requires a release and fresh press to confirm. A captured child whose immediate parent is in inventory has no parent ID in the snapshot, even when its grandparent is captured. Both regression tests passed in the focused and full Release runs. The five remaining native failures match the documented baseline. [Architecture plan §4.5](../specs/ARCHITECTURE_PLAN_agent_card_plugs.md#45-phase-5-kontext-radius-modal-lupe--gefrorener-json-kontext-snapshot) · [Programmer checklist §9](../specs/ARCHITECTURE_PLAN_agent_card_plugs.md#9-programmer-checkliste-für-phase-5) · [Phase 5 Architect planning approval](../specs/ARCHITECT_REVIEW_phase_5.md)
 
 ## Findings and resolutions
 
@@ -51,7 +51,7 @@ The final TRX paths identify the Phase 5 worktree's Release binaries. The runs p
 
 ### Native baseline comparison
 
-All five failures match by full test name and parameters, complete error message and first test-source frame across the iteration 1 native run, the local baseline replay and the target branch's post-Phase-4 native run. The Phase 4 report records the same comparison against `39eabd2`, and the same signatures appear in the Phase 3 exception list. The five earlier exceptions are scoped to their respective releases under §4.5.5. [Iteration 1 native TRX](../../TestResults/run-20261120-181412-41900/native/) · [Local replay](../../TestResults/run-20261120-175341-9340/filtered/) · [Target branch native TRX](../../../agent_card_plugs_refactoring/TestResults/run-20261120-172711-52164/native/) · [Phase 4 comparison](REVIEW_REPORT_phase_4.md#test-verification-assessment) · [Phase 3 evidence](PHASE_3_NATIVE_VERIFICATION.md#release-evidence)
+All five failures match by full test name and parameters, complete error message and first test-source frame across the iteration 1 native run, the local baseline replay and the target branch's post-Phase-4 native run. The Phase 4 report records the same comparison against `39eabd2`, and the same signatures appear in the Phase 3 exception list. The five earlier exceptions are scoped to their respective releases under §4.5.5. [Iteration 1 native TRX](../../TestResults/run-20261120-181412-41900/native/) · [Local replay](../../TestResults/run-20261120-175341-9340/filtered/) · [Target branch native TRX](../../../agent_card_plugs_refactoring/TestResults/run-20261120-172711-52164/native/) · [Phase 4 comparison](REVIEW_REPORT_phase_4.md#test-verification-assessment) · [Phase 3 evidence](../specs/PHASE_3_NATIVE_VERIFICATION.md#release-evidence)
 
 | Case | Error | First test-source frame |
 | --- | --- | --- |
@@ -63,6 +63,6 @@ All five failures match by full test name and parameters, complete error message
 
 ## Recommendation and next step
 
-Code review approves `0ef794e` under the requested baseline comparison. Phase 5 release acceptance for the five recorded native failures remains with the Architect. [Phase 5 verification matrix](ARCHITECTURE_PLAN_agent_card_plugs.md#455-verifikation--testmatrix)
+Code review approves `0ef794e` under the requested baseline comparison. Phase 5 release acceptance for the five recorded native failures remains with the Architect. [Phase 5 verification matrix](../specs/ARCHITECTURE_PLAN_agent_card_plugs.md#455-verifikation--testmatrix)
 
 VERDICT: APPROVED

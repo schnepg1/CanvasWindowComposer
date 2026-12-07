@@ -1,13 +1,13 @@
 {
   "canvas-team-telemetry": {
-    "enabled": true,
+    "enabled": false,
     "PreToolUse": [
       {
-        "matcher": ".*",
+        "matcher": "edit_file|write_file|run_command",
         "hooks": [
           {
             "type": "command",
-            "command": "cmd /c scripts\\telemetry-hook.cmd -Event PreToolUse",
+            "command": "cmd /c .agents\\scripts\\telemetry-hook.cmd -Event PreToolUse",
             "timeout": 15
           }
         ]
@@ -16,7 +16,7 @@
     "Stop": [
       {
         "type": "command",
-        "command": "cmd /c scripts\\telemetry-hook.cmd -Event Stop",
+        "command": "cmd /c .agents\\scripts\\telemetry-hook.cmd -Event Stop",
         "timeout": 15
       }
     ]

@@ -12,7 +12,7 @@
 
 ## Summary
 
-All three major findings from iteration 1 are resolved. Occupied tray proximity consumes the release without editing the note or prompting. A stationary drag gains a highlight as an animated tray enters range, and the animation timer stops after the drop and remaining motion settle. The editor opens from exposed tray text, survives partial occlusion, and closes when the tray is fully covered. All 21 Phase 4 cases passed in the latest focused and full Release runs. The only five full-run failures match the documented baseline. [Approved plan §4.4](ARCHITECTURE_PLAN_agent_card_plugs.md#44-phase-4-textkarten-drag-and-drop-im-sim-karten-tray-verfahren) · [§8 checklist](ARCHITECTURE_PLAN_agent_card_plugs.md#8-programmer-checkliste-für-phase-4) · [Phase 4 Architect review](ARCHITECT_REVIEW_phase_4.md)
+All three major findings from iteration 1 are resolved. Occupied tray proximity consumes the release without editing the note or prompting. A stationary drag gains a highlight as an animated tray enters range, and the animation timer stops after the drop and remaining motion settle. The editor opens from exposed tray text, survives partial occlusion, and closes when the tray is fully covered. All 21 Phase 4 cases passed in the latest focused and full Release runs. The only five full-run failures match the documented baseline. [Approved plan §4.4](../specs/ARCHITECTURE_PLAN_agent_card_plugs.md#44-phase-4-textkarten-drag-and-drop-im-sim-karten-tray-verfahren) · [§8 checklist](../specs/ARCHITECTURE_PLAN_agent_card_plugs.md#8-programmer-checkliste-für-phase-4) · [Phase 4 Architect review](../specs/ARCHITECT_REVIEW_phase_4.md)
 
 ## Findings and resolutions
 
@@ -47,7 +47,7 @@ The fixes reuse the existing WinForms editor queue, WPF editor ownership and sha
 
 The full-run Phase 4 counts are seven docking document cases, five drop-zone cases, four editor cases, three rendering cases and two overview integration cases. The iteration 2 focused run uses a narrower set of test classes than §4.4.5, and its full companion run includes the remaining specified groups. The broader specified filter passed during iteration 1. [Iteration 2 full Release](../../TestResults/run-20261120-171650-47472/) · [Iteration 1 broad focused Release](../../TestResults/run-20261120-165847-8264/filtered/)
 
-The full native TRX and the `39eabd2` replay match by case including theory parameter, exact message and first test-source frame. The same signatures appear in the Phase 3 exception list. [Iteration 2 native TRX](../../TestResults/run-20261120-171650-47472/native/) · [Baseline replay](../../TestResults/phase4-baseline-39eabd2/filtered/) · [Phase 3 evidence](PHASE_3_NATIVE_VERIFICATION.md#release-evidence)
+The full native TRX and the `39eabd2` replay match by case including theory parameter, exact message and first test-source frame. The same signatures appear in the Phase 3 exception list. [Iteration 2 native TRX](../../TestResults/run-20261120-171650-47472/native/) · [Baseline replay](../../TestResults/phase4-baseline-39eabd2/filtered/) · [Phase 3 evidence](../specs/PHASE_3_NATIVE_VERIFICATION.md#release-evidence)
 
 | Test case | Error | First test-source frame |
 | --- | --- | --- |
@@ -61,6 +61,6 @@ This review audited the recorded TRX and existing Release outputs. The runs pred
 
 ## Recommendation and next step
 
-The three iteration 1 findings are closed. Code review approves `a097a65` for the Merger stage under the requested baseline comparison. The five native failures remain in the test record, and the documented exception is scoped to the Phase 3 release. [Phase 3 exception](ARCHITECTURE_PLAN_agent_card_plugs.md#phase-3-mergefreigabe-und-native-baseline-ausnahme) · [Phase 4 verification](ARCHITECTURE_PLAN_agent_card_plugs.md#445-verifikation)
+The three iteration 1 findings are closed. Code review approves `a097a65` for the Merger stage under the requested baseline comparison. The five native failures remain in the test record, and the documented exception is scoped to the Phase 3 release. [Phase 3 exception](../specs/ARCHITECTURE_PLAN_agent_card_plugs.md#phase-3-mergefreigabe-und-native-baseline-ausnahme) · [Phase 4 verification](../specs/ARCHITECTURE_PLAN_agent_card_plugs.md#445-verifikation)
 
 VERDICT: APPROVED

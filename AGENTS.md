@@ -12,11 +12,15 @@ rules live in the subsystem guides below; read the one for the area you touch.
 | Area | Guide | Scope |
 | :--- | :--- | :--- |
 | `Source/Application/` | [Source/Application/AGENTS.md](Source/Application/AGENTS.md) | App shell, lifecycle, settings, updates, launch security. |
+| `Source/Core/` | [Source/Core/AGENTS.md](Source/Core/AGENTS.md) | Virtual canvas model, window manager, placement planning, preview cache. |
 | `Source/Workspace/` | [Source/Workspace/AGENTS.md](Source/Workspace/AGENTS.md) | Saved workspace, placeholders, zones, web resources, persistence. |
 | `Source/Overlays/` | [Source/Overlays/AGENTS.md](Source/Overlays/AGENTS.md) | Overview, minimap, search, temporary areas, D3D/DWM presentation. |
+| `Source/Backgrounds/` | [Source/Backgrounds/AGENTS.md](Source/Backgrounds/AGENTS.md) | Desktop backgrounds, atomic persistence, per-desktop undo/redo. |
 | `Source/System/` | [Source/System/AGENTS.md](Source/System/AGENTS.md) | Win32 interop, input hooks, diagnostics, desktop/screen services. |
+| `Source/Ai/` | [Source/Ai/AGENTS.md](Source/Ai/AGENTS.md) | Herdr agent sessions, CLI named-pipe IPC, skill library, DPAPI token store. |
 | `Modules/CanvasView/` | [Modules/CanvasView/AGENTS.md](Modules/CanvasView/AGENTS.md) | UI-free canvas model, geometry, annotations, zones. |
 | `Modules/Ai/` | [Modules/Ai/AGENTS.md](Modules/Ai/AGENTS.md) | UI-free agent/session/model contracts. |
+| `Modules/Dictation/` | [Modules/Dictation/AGENTS.md](Modules/Dictation/AGENTS.md) | UI-free dictation state machine, SSE client, server bootstrapper. |
 | `Native/` | [Native/AGENTS.md](Native/AGENTS.md) | C++ mouse filter and input host. |
 | `Tests/` | [Tests/AGENTS.md](Tests/AGENTS.md) | Test layout, categories, serialized runner, fixtures. |
 | `Tools/` | [Tools/AGENTS.md](Tools/AGENTS.md) | Launcher, test runner, performance harness, release scripts. |

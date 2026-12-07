@@ -61,7 +61,7 @@ All roles are formally defined in [`.agents/teams/teams.yaml`](./teams/teams.yam
 | **1. Architect** | System Architect & Planner | Analyzes system architecture, inspects codebase, writes `ARCHITECTURE_PLAN.md` with atomic checklists. | `inherit` (read-only) | `read_file`, `search_files`, `codebase_explorer` |
 | **2. Programmer** | Worktree Production Developer | Implements code in an isolated worktree, compiles with locked dependencies, runs serialized tests under named mutex. | `isolated-worktree` (`..\CanvasWindowComposer-<task>`) | `edit_file`, `write_file`, `run_command`, `git_cli`, `dotnet_cli` |
 | **3. Reviewer** | Code Quality & Invariants Reviewer | Audits diffs, checks WPF dispatcher safety, unmanaged Win32/D3D resource disposal, and issues `APPROVED` or `CHANGES_REQUESTED`. | `inherit` (read-only diff) | `git_diff`, `read_file`, `write_artifact` |
-| **4. Merger** | Automated Branch Merger | Synchronizes target branch, validates reviewer approval, runs tests under named mutex, and executes clean merge. | `target-checkout` (`window_linking_workflows`) | `git_cli`, `test_runner` |
+| **4. Merger** | Automated Branch Merger | Synchronizes target branch, validates reviewer approval, runs tests under named mutex, and executes clean merge. | `target-checkout` (e.g. `main`) | `git_cli`, `test_runner` |
 | **5. Conflict Resolver** | Merge Conflict Resolving Specialist | Resolves three-way merge markers intelligently, reconciles conflicting logic, rebuilds, tests under mutex, and completes commit. | `merge-workspace` | `edit_file`, `git_cli`, `dotnet_cli`, `test_runner` |
 | **6. Branch Cleaner** | Worktree & Branch Cleaner | Checks for running `CanvasDesktop` or `dotnet` processes, removes git worktree cleanly, and prunes merged branch. | `inherit` (repository root) | `process_query`, `git_cli`, `filesystem_tools` |
 
@@ -160,14 +160,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .agents\scripts\setup-agent-
 ## 6. Tool Integration Runbooks
 
 ### A. Google Antigravity
-1. **Teamwork Mode**:
-   Type `/teamwork` in chat to trigger multi-agent pair programming. Specify the desired constellation:
-   > "Using the feature-lifecycle-team constellation, implement the window linking workflow per .agents/teams/workflow.yaml."
+1. **Multi-Agent Orchestration (`[TRIAGE: MULTI-AGENT]`)**:
+   Follow the Phase 0 triage rules in [`AGENTS.md`](../AGENTS.md) and delegate specialist stages through `invoke_subagent` using the constellation templates in `.agents/teams/workflow.yaml`.
 2. **Subagent Delegation**:
-   Antigravity discovers skills automatically via `.agents/skills/`. The parent agent can invoke specialized subagents using the skills as operational guides:
-   - Architect creates `.agents/specs/ARCHITECTURE_PLAN.md`.
+   Antigravity discovers skills automatically via `.agents/skills/`. The parent agent invokes specialized subagents with their role `SKILL.md`:
+   - Architect creates `.agents/specs/ARCHITECTURE_PLAN_<task>.md`.
    - Programmer runs in `..\CanvasWindowComposer-<task>`.
-   - Reviewer is invoked with the diff and returns `APPROVED` or `CHANGES_REQUESTED`.
+   - Reviewer is invoked with the diff, saves `.agents/reviews/REVIEW_REPORT_<task>.md`, and returns `APPROVED` or `CHANGES_REQUESTED`.
    - Merger executes integration.
    - Cleaner deprovisions the worktree.
 
@@ -196,7 +195,13 @@ With junctions established via `setup-agent-links.ps1`:
 ```text
 .agents/
 ├── README.md                           # This architecture and operations guide
+├── hooks.json                          # Opt-in team telemetry hooks (disabled by default)
+├── reviews/                            # Completed code review reports (REVIEW_REPORT_*.md)
+├── specs/                              # Architecture plans and design reviews
 ├── scripts/
+│   ├── Set-TeamTelemetry.ps1           # Mutex-locked team telemetry state writer
+│   ├── telemetry-hook.cmd              # Hook launcher wrapper for telemetry-hook.ps1
+│   ├── telemetry-hook.ps1              # PreToolUse / Stop telemetry hook handler
 │   ├── setup-agent-links.ps1           # PowerShell NTFS junction configurator
 │   └── setup-agent-links.cmd           # Command prompt launcher wrapper
 ├── skills/
@@ -213,6 +218,7 @@ With junctions established via `setup-agent-links.ps1`:
 │   └── worktree-cleaner/
 │       └── SKILL.md                    # Role 6: Process-safe worktree & branch cleanup
 └── teams/
+    ├── team_architecture_cvl.json      # Default team pod CVL layout (embedded by CanvasView)
     ├── teams.yaml                      # Role catalog & constellation templates
     └── workflow.yaml                   # State-machine workflows & transition logic
 ```

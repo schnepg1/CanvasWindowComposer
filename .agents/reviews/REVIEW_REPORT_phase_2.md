@@ -8,7 +8,7 @@
 | Review iteration | 2 |
 | Verdict | **APPROVED** |
 
-Iteration 2 resolves all three findings. The full reviewed range meets the five Phase 2 acceptance steps. The recorded Release runs contain 179 focused passes, 2,073 non-native passes, and 303 native passes with the five approved native failure signatures. [Architecture plan](ARCHITECTURE_PLAN_agent_card_plugs.md) · [Phase 2 architect approval](ARCHITECT_REVIEW_phase_2.md)
+Iteration 2 resolves all three findings. The full reviewed range meets the five Phase 2 acceptance steps. The recorded Release runs contain 179 focused passes, 2,073 non-native passes, and 303 native passes with the five approved native failure signatures. [Architecture plan](../specs/ARCHITECTURE_PLAN_agent_card_plugs.md) · [Phase 2 architect approval](../specs/ARCHITECT_REVIEW_phase_2.md)
 
 ## Iteration 2 findings and disposition
 
@@ -53,7 +53,7 @@ Iteration 2 resolves all three findings. The full reviewed range meets the five 
 | [`run-20261120-075423-30456/unit`](../../TestResults/run-20261120-075423-30456/unit/) | 2,073 | 0 | TRX totals 1,926 + 105 + 42. Includes 31 Phase 2 managed plug cases. |
 | [`run-20261120-075423-30456/native`](../../TestResults/run-20261120-075423-30456/native/) | 303 | 5 | 308 executed. All four native plug cases passed. |
 
-All three Iteration 2 regression tests passed in the focused run and in their respective full-run phases. The five native failures match §1.5 and the Iteration 1 TRX by case name, exact failure message, and first test-source stack frame. [Approved exception list](ARCHITECTURE_PLAN_agent_card_plugs.md#15-implementierungsfreigabe-und-native-baseline-ausnahme) · [Iteration 2 native TRX](../../TestResults/run-20261120-075423-30456/native/ESCEHA_DESKTOP-MROPOJ2_2026-11-20_07_55_08_net10.0.trx)
+All three Iteration 2 regression tests passed in the focused run and in their respective full-run phases. The five native failures match §1.5 and the Iteration 1 TRX by case name, exact failure message, and first test-source stack frame. [Approved exception list](../specs/ARCHITECTURE_PLAN_agent_card_plugs.md#15-implementierungsfreigabe-und-native-baseline-ausnahme) · [Iteration 2 native TRX](../../TestResults/run-20261120-075423-30456/native/ESCEHA_DESKTOP-MROPOJ2_2026-11-20_07_55_08_net10.0.trx)
 
 | Approved native case | Observed signature | First test-source frame |
 | --- | --- | --- |

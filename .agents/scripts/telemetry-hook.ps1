@@ -5,6 +5,13 @@ param(
     [string]$Role = 'programmer'
 )
 
+# Skip telemetry writes when neither a task id nor an explicit state path is configured
+if ([string]::IsNullOrWhiteSpace($TaskId) -and [string]::IsNullOrWhiteSpace($env:CANVAS_TEAM_STATE_PATH)) {
+    if ($Event -eq 'PreToolUse') { [Console]::Out.Write('{"decision":"allow"}') }
+    else { [Console]::Out.Write('{}') }
+    exit 0
+}
+
 # Parse telemetry block from teams.yaml
 function Get-TelemetryConfigFromYaml([string]$yamlPath) {
     $config = @{
