@@ -9,6 +9,7 @@ namespace CanvasDesktop.Platform;
 /// <summary>A bounded recording started explicitly from the tray, before restarting anything.</summary>
 internal sealed class WindowDiagnosticsRecorder : IDisposable
 {
+    private readonly Action<string>? _log;
     private readonly Timer _timer = new() { Interval = 500 };
     private readonly Func<object> _capture;
     private readonly Action<string> _completed;
@@ -19,9 +20,10 @@ internal sealed class WindowDiagnosticsRecorder : IDisposable
     private bool _capturing;
     private static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
 
-    public WindowDiagnosticsRecorder(Func<object> capture, Action<string> completed, int durationMilliseconds = 15000)
+    public WindowDiagnosticsRecorder(Func<object> capture, Action<string> completed, int durationMilliseconds = 15000, Action<string>? log = null)
     {
         if (durationMilliseconds is <= 0 or > 60000) throw new ArgumentOutOfRangeException(nameof(durationMilliseconds));
+        _log = log;
         _durationMilliseconds = durationMilliseconds;
         _capture = capture; _completed = completed;
         _timer.Tick += (_, _) => Capture();
@@ -58,7 +60,7 @@ internal sealed class WindowDiagnosticsRecorder : IDisposable
             Stop();
             _completed(_path!);
         }
-        catch (Exception ex) { Stop(); TrayApp.Log("Window diagnostics recording failed: " + ex.Message); }
+        catch (Exception ex) { Stop(); DiagnosticLog.Write(_log, "Window diagnostics recording failed: " + ex.Message); }
         finally { _capturing = false; }
     }
 

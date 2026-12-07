@@ -17,7 +17,7 @@ and every unqualified `System.*` reference would fail.
 | `IWindowApi.cs`, `Win32WindowApi.cs`, `IWindowApiBatchTests` consumers | Replaceable window API seam. |
 | `IInputRouter.cs`, `Win32InputRouter.cs`, `RawMouseInput.cs`, `MouseEventRingBuffer.cs` | Input plumbing. |
 | `IScreens.cs`, `CachedScreens.cs`, `IVirtualDesktops.cs`, `VirtualDesktopService.cs` | Display and desktop topology. |
-| `DwmThumbnailApi.cs`, `WindowPreviewCapture.cs` | Preview capture. |
+| `DwmThumbnailApi.cs`, `WindowPreviewCapture.cs`, `WindowPreviewCache.cs`, `CachedPreviewWindow.cs` | Preview capture and native preview surfaces. |
 | `ProcessPrivileges.cs`, `Win32EventRouter.cs`, `MessageWindow.cs` | Process, event and message-window infrastructure. |
 | `PerformanceDiagnostics.cs`, `WindowDiagnosticHistoryStore.cs`, `DiagnosticPowerHistory.cs` | Diagnostics and telemetry counters. |
 

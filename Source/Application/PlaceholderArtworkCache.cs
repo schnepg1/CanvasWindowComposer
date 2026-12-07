@@ -2,7 +2,7 @@ using System;
 using System.Drawing;
 using System.Windows.Media.Imaging;
 
-namespace CanvasDesktop.Workspace;
+namespace CanvasDesktop.Hosting;
 
 /// <summary>
 /// Cached GDI symbol and frozen WPF overview logo for a distinct application or folder.

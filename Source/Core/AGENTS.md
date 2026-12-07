@@ -11,7 +11,7 @@ pan/zoom inertia trackers. Read [../../AGENTS.md](../../AGENTS.md) first.
 | `Canvas.cs` | Pure camera + world map + screen/world projections (`ZoomMin`, `ZoomMax`, `AbsoluteZoomMax`, `ZoomStep`). |
 | `WindowManager*.cs` | Coordinates enumeration, positioning, reconciliation, automatic parking, deferred events, and desktop handoff via `IWindowApi`. |
 | `WindowPlacementPlanner.cs` | Pure placement decision policy (`CanvasCamera`, `WindowPlacementPlan`); no HWNDs or Win32 calls. |
-| `WindowPreviewCache.cs`, `LruMemoryCache.cs` | Bounded LRU thumbnail/preview caching. |
+| `LruMemoryCache.cs` | Bounded LRU caching; platform owns the window preview cache. |
 | `InertiaTracker.cs`, `SmoothZoomTracker.cs`, `DesktopViewport.cs` | Camera motion physics and viewport helpers. |
 | `WindowVisibilityTracker.cs`, `WindowSearchService.cs`, `CanvasWindowPlacement.cs` | Visibility tracking, search indexing, and placement structs. |
 

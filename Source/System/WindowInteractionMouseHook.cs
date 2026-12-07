@@ -16,6 +16,7 @@ internal readonly record struct InteractionMouseEvent(Point Screen, MouseButtons
 /// </summary>
 internal sealed class WindowInteractionMouseHook : IDisposable
 {
+    private readonly Action<string>? _log;
     private readonly Func<Point, bool> _isSurface;
     private readonly Action<InteractionMouseEvent> _enqueue;
     private readonly Action _outside;
@@ -38,8 +39,9 @@ internal sealed class WindowInteractionMouseHook : IDisposable
     };
 
     public WindowInteractionMouseHook(Func<Point, bool> isSurface, Action<InteractionMouseEvent> enqueue, Action outside,
-        Func<bool>? inputHealthy = null, MouseButtons initiallyHeld = MouseButtons.None)
+        Func<bool>? inputHealthy = null, MouseButtons initiallyHeld = MouseButtons.None, Action<string>? log = null)
     {
+        _log = log;
         _held = initiallyHeld;
         _isSurface = isSurface; _enqueue = enqueue; _outside = outside;
         _inputHealthy = inputHealthy ?? (() => true);
@@ -62,7 +64,7 @@ internal sealed class WindowInteractionMouseHook : IDisposable
             catch (Exception ex)
             {
                 if (!reported) { failure = ex; ready.Set(); }
-                else { TrayApp.Log("Window interaction input stopped: " + ex.Message); _outside(); }
+                else { DiagnosticLog.Write(_log, "Window interaction input stopped: " + ex.Message); _outside(); }
             }
             finally { _hook?.Dispose(); _dispatcher = null; }
         }) { IsBackground = true, Name = "Canvas window interaction mouse" };

@@ -4,7 +4,7 @@ using System.Drawing;
 using System.IO;
 using System.Threading.Tasks;
 
-namespace CanvasDesktop.Workspace;
+namespace CanvasDesktop.Hosting;
 
 /// <summary>
 /// Asynchronously coordinates multi-tiered web application logo resolution and badging

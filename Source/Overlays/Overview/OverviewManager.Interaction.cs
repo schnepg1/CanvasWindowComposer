@@ -75,6 +75,7 @@ internal sealed partial class OverviewManager
     }
 
     private OverviewOverlay? _interactionCapture;
+    private readonly Action<string>? _log;
     private WindowInteractionMouseHook? _interactionMouseHook;
     private readonly Queue<InteractionMouseEvent> _interactionEvents = new();
     private readonly object _interactionEventGate = new();
@@ -132,7 +133,7 @@ internal sealed partial class OverviewManager
                         else EndWindowInteraction();
                     }),
                     () => _windowInteraction.InputHealthy,
-                    initiallyHeld: _peekConsumeUp ? MouseButtons.Left : MouseButtons.None);
+                    initiallyHeld: _peekConsumeUp ? MouseButtons.Left : MouseButtons.None, log: _log);
             }
         }
         catch (Exception ex)

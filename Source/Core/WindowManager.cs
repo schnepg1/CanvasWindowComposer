@@ -23,9 +23,9 @@ internal sealed partial class WindowManager : IDisposable
     private readonly WindowVisibilityTracker _visibility = new();
     private CanvasCamera? _overviewViewport;
     private IReadOnlyList<(int x, int y, int w, int h)>? _overviewScreens;
-    internal const double OverviewLivePreviewZoom = OverviewZoomDefaults.CardEnter;
-    internal const double OverviewCardEnterZoom = OverviewZoomDefaults.CardEnter, OverviewCardExitZoom = OverviewZoomDefaults.CardExit;
-    internal const double OverviewSimpleCardEnterZoom = OverviewZoomDefaults.SimpleCardEnter, OverviewSimpleCardExitZoom = OverviewZoomDefaults.SimpleCardExit;
+    internal const double OverviewLivePreviewZoom = CanvasZoomThresholds.CardEnter;
+    internal const double OverviewCardEnterZoom = CanvasZoomThresholds.CardEnter, OverviewCardExitZoom = CanvasZoomThresholds.CardExit;
+    internal const double OverviewSimpleCardEnterZoom = CanvasZoomThresholds.SimpleCardEnter, OverviewSimpleCardExitZoom = CanvasZoomThresholds.SimpleCardExit;
     private bool _overviewUsesInfoCards;
     public bool OverviewUsesInfoCards => _overviewUsesInfoCards;
     private bool _overviewUsesSimpleCards;
@@ -140,7 +140,7 @@ internal sealed partial class WindowManager : IDisposable
         if (_visibility.Get(hWnd)?.CanPark != true || _visibility.GetToken(hWnd) is not { } key) return false;
         var rect = _win32.GetWindowRect(hWnd);
         Previews.InvalidateImage(hWnd);
-        return Previews.RequestCapture(key, new System.Drawing.Size(rect.w, rect.h));
+        return Previews.RequestCapture(key, rect.w, rect.h);
     }
     public bool HasCachedPreview(IntPtr hWnd)
         => _visibility.GetToken(hWnd) is { } key && Previews.HasImage(key);

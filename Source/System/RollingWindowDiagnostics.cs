@@ -8,6 +8,7 @@ namespace CanvasDesktop.Platform;
 /// <summary>Automatic history; capture UI state on its thread and inspect/write native state on a worker.</summary>
 internal sealed class RollingWindowDiagnostics : IDisposable
 {
+    private readonly Action<string>? _log;
     private readonly Timer _timer;
     private readonly WindowDiagnosticHistoryStore _store;
     private readonly Func<object> _capture, _native;
@@ -25,8 +26,9 @@ internal sealed class RollingWindowDiagnostics : IDisposable
 
     public RollingWindowDiagnostics(WindowDiagnosticHistoryStore store, Func<object> capture,
         int intervalMilliseconds = 5000, Func<object>? native = null, Func<DateTime>? utcNow = null,
-        Func<bool>? cameraMoving = null)
+        Func<bool>? cameraMoving = null, Action<string>? log = null)
     {
+        _log = log;
         _store = store; _capture = capture; _native = native ?? (() => WindowStateSnapshot.Capture());
         _utcNow = utcNow ?? (() => DateTime.UtcNow);
         _cameraMoving = cameraMoving;
@@ -110,7 +112,7 @@ internal sealed class RollingWindowDiagnostics : IDisposable
     {
         lock (_statusGate)
         {
-            if (_lastError == null) TrayApp.Log("Rolling window diagnostics failed: " + error.Message);
+            if (_lastError == null) DiagnosticLog.Write(_log, "Rolling window diagnostics failed: " + error.Message);
             _lastError = error.Message;
         }
     }

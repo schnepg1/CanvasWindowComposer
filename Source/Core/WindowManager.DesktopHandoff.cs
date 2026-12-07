@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Windows.Forms;
 
 namespace CanvasDesktop.Core;
 
@@ -36,7 +35,7 @@ internal sealed partial class WindowManager
     internal Task<bool>? TryStartDesktopHandoffPlacement()
     {
         // The placement reservation and model reconciliation belong to the UI owner.
-        if (SynchronizationContext.Current is not WindowsFormsSynchronizationContext
+        if (!UiThreadContext.IsCurrentOwnerContext
             || !SuspendProjection || !SuspendAutomaticParking || !SupportsMoveOnlyDesktopHandoff()) return null;
 
         var plan = PlanDesktopHandoff();

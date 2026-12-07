@@ -15,6 +15,7 @@ internal sealed record ShellClickObservation(DateTime CapturedUtc, uint NativeTi
 // A dedicated message loop keeps native mouse callbacks independent of rendering.
 internal sealed class ShellSelectionInputHook : IDisposable
 {
+    private readonly Action<string>? _log;
     private readonly TaskbarSelectionIntent _intent;
     private readonly AltTabSelectionIntent _altTab;
     private readonly Action _beginSwitch;
@@ -51,8 +52,9 @@ internal sealed class ShellSelectionInputHook : IDisposable
     }
 
     public ShellSelectionInputHook(TaskbarSelectionIntent intent, AltTabSelectionIntent altTab,
-        Action beginSwitch, Action<long> endSwitch)
+        Action beginSwitch, Action<long> endSwitch, Action<string>? log = null)
     {
+        _log = log;
         _intent = intent; _callback = OnMouse;
         _altTab = altTab; _beginSwitch = beginSwitch; _endSwitch = endSwitch; _keyboardCallback = OnKeyboard;
         Exception? failure = null;
@@ -82,7 +84,7 @@ internal sealed class ShellSelectionInputHook : IDisposable
             catch (Exception ex)
             {
                 if (!reported) { failure = ex; ready.Set(); }
-                else { _intent.Enabled = false; TrayApp.Log("Taskbar navigation input stopped: " + ex.Message); }
+                else { _intent.Enabled = false; DiagnosticLog.Write(_log, "Taskbar navigation input stopped: " + ex.Message); }
             }
             finally { _hook?.Dispose(); _keyboardHook?.Dispose(); _dispatcher = null; }
         }) { IsBackground = true, Name = "Canvas shell selection" };
