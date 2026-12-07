@@ -105,7 +105,7 @@ internal sealed class ProjectBoardWindow : Window
         {
             Name = "BoardColumns",
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
             Padding = new Thickness(14, 16, 14, 18),
             Content = _columns
         };
@@ -174,19 +174,22 @@ internal sealed class ProjectBoardWindow : Window
             BorderBrush = ZoneTheme.Brush("#304158"),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(9),
-            VerticalAlignment = VerticalAlignment.Top
+            VerticalAlignment = VerticalAlignment.Stretch
         };
         System.Windows.Automation.AutomationProperties.SetName(border, status + " column");
-        var content = new StackPanel();
-        content.Children.Add(new TextBlock
+        var content = new DockPanel();
+        var heading = new TextBlock
         {
             Text = $"{status} · {columnTasks.Length}",
             FontWeight = FontWeights.SemiBold,
             FontSize = 15,
             Margin = new Thickness(2, 0, 2, 10)
-        });
+        };
+        DockPanel.SetDock(heading, Dock.Top);
+        content.Children.Add(heading);
+        var cards = new StackPanel();
         if (columnTasks.Length == 0)
-            content.Children.Add(new TextBlock
+            cards.Children.Add(new TextBlock
             {
                 Text = status == KanbanTaskStatus.Running
                     ? "Reserved for agent execution in a later phase."
@@ -195,7 +198,13 @@ internal sealed class ProjectBoardWindow : Window
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(2, 4, 2, 12)
             });
-        foreach (var task in columnTasks) content.Children.Add(BuildCard(task));
+        foreach (var task in columnTasks) cards.Children.Add(BuildCard(task));
+        content.Children.Add(new ScrollViewer
+        {
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Content = cards
+        });
         border.Child = content;
         return border;
     }
