@@ -117,4 +117,44 @@ public class WorkspaceTargetTests
         }
         finally { Directory.Delete(directory, recursive: true); }
     }
+    [Fact]
+    public void SeparateLauncherPreservesWindowIdentityAndRoundTrips()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "canvas-launch-override-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var helper = Path.Combine(directory, "helper.exe");
+            var launcher = Path.Combine(directory, "launcher.exe");
+            File.WriteAllText(helper, "helper"); File.WriteAllText(launcher, "launcher");
+            var item = new WorkspaceItem { ExecutablePath = helper, LaunchExecutablePath = launcher,
+                Bounds = new WorldRect { W = 800, H = 600 } };
+            var store = new WorkspaceStore(Path.Combine(directory, "workspace.json"));
+            store.Save(new() { Items = new() { item } });
+            var saved = Assert.Single(store.Load(out _).Items);
+            var info = WorkspaceIdentity.LaunchInfo(saved);
+            Assert.Equal(launcher, info.FileName);
+            Assert.Equal(helper, saved.ExecutablePath);
+            Assert.Empty(info.ArgumentList);
+            saved.LaunchExecutablePath = "";
+            Assert.Equal(helper, WorkspaceIdentity.LaunchInfo(saved).FileName);
+            saved.LaunchExecutablePath = Path.Combine(directory, "missing.exe");
+            Assert.Throws<IOException>(() => WorkspaceIdentity.LaunchInfo(saved));
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    [Fact]
+    public void SelectingLauncherClearsTheSameExecutableAsAnOldFileTarget()
+    {
+        var launcher = Environment.ProcessPath!;
+        var item = new WorkspaceItem { ExecutablePath = @"C:\Apps\helper.exe", Target = launcher,
+            Bounds = new WorldRect { W = 800, H = 600 } };
+        using var rig = new WorkspaceHarness(new() { Items = new() { item } });
+        rig.Workspace.SetLaunchExecutable(item.Id, launcher);
+        Assert.Equal(launcher, item.LaunchExecutablePath);
+        Assert.Equal("", item.Target);
+        Assert.Equal(@"C:\Apps\helper.exe", item.ExecutablePath);
+    }
+
 }

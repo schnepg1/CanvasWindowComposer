@@ -77,7 +77,7 @@ internal sealed class WorkspaceStore : IWorkspaceStore
         {
             if (i == null || !Enum.IsDefined(i.Placement) || i.Id == Guid.Empty || !ids.Add(i.Id) || i.Title == null
                 || i.Name == null || i.Name.Length > 200
-                || i.ExecutablePath == null || i.Target == null || !WorkspaceGeometry.ValidBounds(i.Bounds)
+                || i.ExecutablePath == null || i.LaunchExecutablePath == null || i.Target == null || !WorkspaceGeometry.ValidBounds(i.Bounds)
                 || !ChromeProfiles.ValidPath(i.ChromeProfilePath)
                 || !BrowserSupport.ValidResource(i.ExecutablePath, i.WebResource)
                 || (i.WebResource != null && (i.IsFolder || i.Target.Length > 0 || i.ChromeProfilePath.Length > 0 || i.CaptureChromeProfile))

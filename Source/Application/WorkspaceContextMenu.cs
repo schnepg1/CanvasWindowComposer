@@ -6,7 +6,7 @@ namespace CanvasDesktop.Hosting;
 /// <summary>One menu for native previews, detailed cards and distant title rectangles.</summary>
 internal sealed class WorkspaceContextMenu : ContextMenuStrip
 {
-    private readonly ToolStripMenuItem _auto, _excludeMinimize, _profile, _web, _file, _folder, _advanced, _keep, _forget, _duplicate, _main;
+    private readonly ToolStripMenuItem _launchApp, _resetLaunchApp, _auto, _excludeMinimize, _profile, _web, _file, _folder, _advanced, _keep, _forget, _duplicate, _main;
 
     public WorkspaceContextMenu(IWorkspaceCommands workspace, Guid id, Action<Guid>? exportWorkflow = null)
     {
@@ -29,6 +29,8 @@ internal sealed class WorkspaceContextMenu : ContextMenuStrip
         _file = new ToolStripMenuItem("Choose file to reopen…", null, (_, _) => WorkspaceDialogs.ChooseTarget(Owner(), workspace, id, false)); Items.Add(_file);
         _folder = new ToolStripMenuItem("Choose folder to reopen…", null, (_, _) => WorkspaceDialogs.ChooseTarget(Owner(), workspace, id, true)); Items.Add(_folder);
         _advanced = new ToolStripMenuItem("Advanced launch settings"); Items.Add(_advanced);
+        _launchApp = new ToolStripMenuItem("Choose application to launch…", null, (_, _) => WorkspaceDialogs.ChooseLaunchExecutable(Owner(), workspace, id)); Items.Add(_launchApp);
+        _resetLaunchApp = new ToolStripMenuItem("Use detected application to launch", null, (_, _) => workspace.SetLaunchExecutable(id, "")); Items.Add(_resetLaunchApp);
         if (exportWorkflow != null)
         {
             Items.Add(new ToolStripSeparator());
@@ -46,6 +48,8 @@ internal sealed class WorkspaceContextMenu : ContextMenuStrip
 
     public void UpdateItem(WorkspaceItemView item)
     {
+        _launchApp.Visible = _resetLaunchApp.Visible = !item.IsFolder && item.WebResource == null;
+        _launchApp.Enabled = _resetLaunchApp.Enabled = item.State is not "Opening…" and not "Queued";
         _duplicate.Visible = !item.Temporary;
         _main.Visible = item.CopyGroupId != Guid.Empty;
         _main.Enabled = !item.IsMainCopy;

@@ -17,6 +17,7 @@ internal sealed class WorkspaceItem
     public string Title { get; set; } = "";
     public string Name { get; set; } = ""; // Optional user label; never overwritten by a changing window title.
     public string ExecutablePath { get; set; } = "";
+    public string LaunchExecutablePath { get; set; } = ""; // Optional launcher; ExecutablePath remains the window identity.
     public string Target { get; set; } = "";
     public bool AutoDetectedTarget { get; set; } // Manual choices (including older saved targets) take precedence.
     public string ChromeProfilePath { get; set; } = "";

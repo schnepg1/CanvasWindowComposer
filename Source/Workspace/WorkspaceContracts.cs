@@ -40,6 +40,7 @@ internal interface IWorkspaceCommands : IWorkspaceNavigationCommands
     void SetAutoOpen(Guid id, bool value);
     void SetAutomaticMinimizationExcluded(Guid id, bool value);
     void SetTarget(Guid id, string selected, bool folder);
+    void SetLaunchExecutable(Guid id, string selected) { }
     void SetName(Guid id, string name);
     bool SetChromeProfile(Guid id, string profilePath);
     bool SaveWebResource(Guid? id, string executable, string name, WebResource resource, WorldRect? bounds = null);

@@ -21,6 +21,7 @@ internal static class WorkspaceCopies
     {
         target.Title = source.Title;
         target.ExecutablePath = source.ExecutablePath;
+        target.LaunchExecutablePath = source.LaunchExecutablePath;
         target.Target = source.Target;
         target.AutoDetectedTarget = source.AutoDetectedTarget;
         target.ChromeProfilePath = source.ChromeProfilePath;

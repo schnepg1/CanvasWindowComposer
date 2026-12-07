@@ -107,16 +107,18 @@ internal sealed class WorkspaceIdentity : IWorkspaceIdentity
             info.ArgumentList.Add(item.Target);
             return info;
         }
-        if (!Path.IsPathFullyQualified(item.ExecutablePath)
-            || !string.Equals(Path.GetExtension(item.ExecutablePath), ".exe", StringComparison.OrdinalIgnoreCase))
-            throw new IOException("The saved application is unavailable: " + item.ExecutablePath);
+        string launchPath = string.IsNullOrEmpty(item.LaunchExecutablePath) ? item.ExecutablePath : item.LaunchExecutablePath;
+        if (!Path.IsPathFullyQualified(launchPath)
+            || !string.Equals(Path.GetExtension(launchPath), ".exe", StringComparison.OrdinalIgnoreCase))
+            throw new IOException("The saved application is unavailable: " + launchPath);
         // A self-updating program replaced its versioned folder. Start the build
         // that is installed now and keep the saved place on that executable.
-        string executable = File.Exists(item.ExecutablePath) ? item.ExecutablePath
-            : WorkspaceAppIdentity.CurrentBuild(item.ExecutablePath) ?? item.ExecutablePath;
+        string executable = File.Exists(launchPath) ? launchPath
+            : WorkspaceAppIdentity.CurrentBuild(launchPath) ?? launchPath;
         if (!File.Exists(executable))
-            throw new IOException("The saved application is unavailable: " + item.ExecutablePath);
-        item.ExecutablePath = executable;
+            throw new IOException("The saved application is unavailable: " + launchPath);
+        if (string.IsNullOrEmpty(item.LaunchExecutablePath)) item.ExecutablePath = executable;
+        else item.LaunchExecutablePath = executable;
         if (item.WebResource is { } resource)
         {
             var browser = new ProcessStartInfo(executable)

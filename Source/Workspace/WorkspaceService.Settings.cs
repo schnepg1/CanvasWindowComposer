@@ -66,6 +66,21 @@ internal sealed partial class WorkspaceService
         return true;
     }
 
+    public void SetLaunchExecutable(Guid id, string selected)
+    {
+        if (FindMain(id) is not { } item || item.IsFolder || item.WebResource != null || selected == null
+            || _launching.ContainsKey(item.Id) || _queued.Contains(item.Id)) return;
+        if (selected.Length > 0 && (!Path.IsPathFullyQualified(selected) || !File.Exists(selected)
+            || !string.Equals(Path.GetExtension(selected), ".exe", StringComparison.OrdinalIgnoreCase))) return;
+        item.LaunchExecutablePath = selected.Length == 0 ? "" : Path.GetFullPath(selected);
+        // A previous attempt to configure the launcher via the file picker stored
+        // the executable as an argument; do not pass it to itself.
+        if (selected.Length > 0 && string.Equals(item.Target, item.LaunchExecutablePath, StringComparison.OrdinalIgnoreCase))
+        { item.Target = ""; item.AutoDetectedTarget = false; }
+        SynchronizeCopyTargets();
+        Save(); Changed?.Invoke();
+    }
+
     public void SetTarget(Guid id, string selected, bool folder)
     {
         if (Find(id) is not { } item || item.WebResource != null || string.IsNullOrWhiteSpace(selected)) return;

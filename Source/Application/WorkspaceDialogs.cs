@@ -11,6 +11,12 @@ internal static class WorkspaceDialogs
     public static void LinkWindow(IWin32Window owner, IWorkspaceCommands workspace, Guid id)
         => WorkspaceInteractionDialogs.LinkWindow(owner.Handle, workspace, id);
 
+    public static void ChooseLaunchExecutable(IWin32Window owner, IWorkspaceCommands workspace, Guid id)
+    {
+        using var dialog = new OpenFileDialog { Title = "Choose application to launch", Filter = "Applications (*.exe)|*.exe" };
+        if (dialog.ShowDialog(owner) == DialogResult.OK) workspace.SetLaunchExecutable(id, dialog.FileName);
+    }
+
     public static void ChooseTarget(IWin32Window owner, IWorkspaceCommands workspace, Guid id, bool folder)
     {
         if (folder)
