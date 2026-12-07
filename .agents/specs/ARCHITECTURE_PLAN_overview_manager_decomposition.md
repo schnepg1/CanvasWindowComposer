@@ -3,16 +3,16 @@
 ## Task board
 
 - **Task ID:** `overview_manager_staged_decomposition`
-- **Status:** `IN_PROGRESS` — S0 is underway; S1–S5 are not started.
+- **Status:** `IN_PROGRESS` — S0 is done; S1–S5 are not started.
 - **Target branch:** `main`
 - **Planning baseline:** `c599bc2` (recheck the current branch and work in flight before each stage).
-- **Next stage:** S0, ownership and verification map.
+- **Next stage:** S1, extract a cohesive annotation slice after reconciling overlapping work.
 - **Scope:** improve maintainability by extracting cohesive state and behavior; preserve existing user-visible behavior.
 - **Native tests:** assess for each stage; UI, window lifecycle, input, rendering or native interop changes require the applicable serialized native coverage and a desktop check.
 
 | ID | Stage | Status | Depends on | Completion evidence |
 | :--- | :--- | :--- | :--- | :--- |
-| S0 | Map current ownership and choose the first narrow slice | IN_PROGRESS | — | See progress log |
+| S0 | Map current ownership and choose the first narrow slice | DONE | — | Review and integration recorded below |
 | S1 | Extract a cohesive annotation slice | NOT_STARTED | S0 | — |
 | S2 | Resolve occupied tray and docked-editor ownership | NOT_STARTED | S1 | — |
 | S3 | Extract a cohesive agent-plug state slice | NOT_STARTED | S0, S2 | — |
@@ -48,6 +48,7 @@
 
 ### Progress log
 
+- 2026-12-07 — S0 completed: ownership map committed as `6f016c3`, independently reviewed `APPROVED` after correcting the guard description, and integrated into `main` by merge `26a6978`. `git diff --check` passed; no build, automated tests or desktop check were run for this documentation-only stage. Before S1, reconcile the unmerged retained-annotation and telemetry branches noted below; their activity status is unknown.
 - 2026-12-07 — S0 claimed by the current orchestrator on `agent/overview-ownership-map`, based on `d922031`. Independent agents are mapping ownership and risks; review and integration are pending.
 - 2026-12-07 — Plan prepared against `c599bc2`; S0–S5 remain pending. Earlier increments below are historical implementation notes, not additional completed stages in this board.
 
