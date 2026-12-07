@@ -188,7 +188,7 @@ internal static partial class WorkspaceInteractionDialogs
                 Children =
                 {
                     new TextBlock { Text = "Delete zone border only", FontWeight = FontWeights.Medium, Foreground = ZoneTheme.Brush("#F1F5F9") },
-                    new TextBlock { Text = "Keep all windows, folder placeholders, and notes in place on the canvas.", FontSize = 12, Foreground = ZoneTheme.Brush("#94A3B8"), Margin = new Thickness(0, 2, 0, 0), TextWrapping = TextWrapping.Wrap }
+                    new TextBlock { Text = "Delete the project board and all its tasks. Keep all windows, folder placeholders, and notes in place on the canvas.", FontSize = 12, Foreground = ZoneTheme.Brush("#FCA5A5"), Margin = new Thickness(0, 2, 0, 0), TextWrapping = TextWrapping.Wrap }
                 }
             },
             GroupName = "DeleteOption",
@@ -204,7 +204,7 @@ internal static partial class WorkspaceInteractionDialogs
                 Children =
                 {
                     new TextBlock { Text = "Delete everything in the zone", FontWeight = FontWeights.Medium, Foreground = ZoneTheme.Brush("#F1F5F9") },
-                    new TextBlock { Text = "Delete the area border and all windows, files, and notes inside this zone.", FontSize = 12, Foreground = ZoneTheme.Brush("#FCA5A5"), Margin = new Thickness(0, 2, 0, 0), TextWrapping = TextWrapping.Wrap }
+                    new TextBlock { Text = "Delete the area border, project board and all its tasks, and all windows, files, and notes inside this zone.", FontSize = 12, Foreground = ZoneTheme.Brush("#FCA5A5"), Margin = new Thickness(0, 2, 0, 0), TextWrapping = TextWrapping.Wrap }
                 }
             },
             GroupName = "DeleteOption",

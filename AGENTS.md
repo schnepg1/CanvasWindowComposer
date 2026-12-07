@@ -16,6 +16,7 @@ rules live in the subsystem guides below; read the one for the area you touch.
 | `Source/Overlays/` | [Source/Overlays/AGENTS.md](Source/Overlays/AGENTS.md) | Overview, minimap, search, temporary areas, D3D/DWM presentation. |
 | `Source/System/` | [Source/System/AGENTS.md](Source/System/AGENTS.md) | Win32 interop, input hooks, diagnostics, desktop/screen services. |
 | `Modules/CanvasView/` | [Modules/CanvasView/AGENTS.md](Modules/CanvasView/AGENTS.md) | UI-free canvas model, geometry, annotations, zones. |
+| `Modules/Kanban/` | [Modules/Kanban/AGENTS.md](Modules/Kanban/AGENTS.md) | UI-free project boards, dependency rules and task lifecycle. |
 | `Modules/Ai/` | [Modules/Ai/AGENTS.md](Modules/Ai/AGENTS.md) | UI-free agent/session/model contracts. |
 | `Native/` | [Native/AGENTS.md](Native/AGENTS.md) | C++ mouse filter and input host. |
 | `Tests/` | [Tests/AGENTS.md](Tests/AGENTS.md) | Test layout, categories, serialized runner, fixtures. |

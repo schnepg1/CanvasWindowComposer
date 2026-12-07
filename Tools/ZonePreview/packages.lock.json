@@ -51,6 +51,11 @@
           "Microsoft.IdentityModel.Logging": "8.23.0"
         }
       },
+      "Microsoft.Web.WebView2": {
+        "type": "Transitive",
+        "resolved": "1.0.4314.35",
+        "contentHash": "x5MFf2W03xueU1mMNvivXfHSsQ+ODo7vJ36qw/dLtU5Gs+8d7+7N7zzmNNDoT3ffosmcvZNBtUnlzyiDUuBkSQ=="
+      },
       "SharpGen.Runtime": {
         "type": "Transitive",
         "resolved": "2.4.2-beta",
@@ -111,14 +116,31 @@
         "resolved": "2.1.0",
         "contentHash": "KK+SjNSuKdP+zbavekubi+vaeb1Jo4k87ZF6CMkVWjr6RjJwc8peVtmgzXXDIMy4ZC3ZISyk3llY3q65ISOkBQ=="
       },
+      "WPF-UI": {
+        "type": "Transitive",
+        "resolved": "4.3.0",
+        "contentHash": "SIHhc8lIrhEQ/1cLFZN6Dtf8cqsLm4myBULj9obnacd9TyDs2vizhKYzRzTlcPEcnzb3L4EstvPN3M6kcXbJCA==",
+        "dependencies": {
+          "WPF-UI.Abstractions": "4.3.0"
+        }
+      },
+      "WPF-UI.Abstractions": {
+        "type": "Transitive",
+        "resolved": "4.3.0",
+        "contentHash": "7Kj9DmCCo4SOCd1jAiw4+EcMFP2nR8rLLvitAYzVtzbWToTsodkbie24+8x9C4LDLxkopWEUGX62szqqNy7oeg=="
+      },
       "canvasdesktop": {
         "type": "Project",
         "dependencies": {
           "CanvasDesktop.Ai": "[1.0.0, )",
           "CanvasDesktop.CanvasView": "[1.0.0, )",
+          "CanvasDesktop.Dictation": "[1.0.0, )",
+          "CanvasDesktop.Kanban": "[1.0.0, )",
+          "Microsoft.Web.WebView2": "[1.0.4314.35, )",
           "Velopack": "[1.2.161, )",
           "Vortice.D3DCompiler": "[3.8.3, )",
-          "Vortice.Direct3D11": "[3.8.3, )"
+          "Vortice.Direct3D11": "[3.8.3, )",
+          "WPF-UI": "[4.3.0, )"
         }
       },
       "canvasdesktop.ai": {
@@ -129,6 +151,12 @@
         }
       },
       "canvasdesktop.canvasview": {
+        "type": "Project"
+      },
+      "canvasdesktop.dictation": {
+        "type": "Project"
+      },
+      "canvasdesktop.kanban": {
         "type": "Project"
       }
     }

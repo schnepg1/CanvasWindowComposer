@@ -31,6 +31,7 @@ Group files by the subsystem they exercise, not by test kind:
 | `Tests/Application/` | App shell, lifecycle, settings, updates, startup/tutorial, launch security. |
 | `Tests/Backgrounds/` | Desktop background canvas and persistence. |
 | `Tests/CanvasView/` | UI-free canvas model: transforms, annotations, zones, camera math. |
+| `Tests/Kanban/` | UI-free board validation, dependency DAG, lifecycle and aggregate CRUD. |
 | `Tests/Core/` | Window manager, placement, zoom, inertia, projection, frame scheduling. |
 | `Tests/Overlays/` | Overview, minimap, search, temporary areas, drawers, agent card UI. |
 | `Tests/System/` | Win32 interop, input hooks, screens, desktops, diagnostics. |

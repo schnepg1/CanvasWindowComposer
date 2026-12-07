@@ -37,7 +37,7 @@ internal sealed class WorkspaceCamera
 
 internal sealed class WorkspaceDocument
 {
-    public int Version { get; set; } = 1;
+    public int Version { get; set; } = WorkspaceStore.CurrentVersion;
     public bool PlacementPolicyInitialized { get; set; }
     public bool InventoryOpen { get; set; }
     public bool InventoryHelpDismissed { get; set; }
@@ -46,6 +46,7 @@ internal sealed class WorkspaceDocument
     public List<WorkspaceItem> Items { get; set; } = new();
     public Dictionary<Guid, WorkspaceCamera> Cameras { get; set; } = new();
     public List<WorkspaceZone> Zones { get; set; } = new();
+    public List<KanbanBoard> KanbanBoards { get; set; } = new();
     public List<string> DismissedMissionTaskIds { get; set; } = new();
 }
 

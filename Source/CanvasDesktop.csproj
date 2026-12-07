@@ -52,6 +52,7 @@
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
     <PackageReference Include="WPF-UI" Version="4.3.0" />
     <ProjectReference Include="..\Modules\CanvasView\CanvasDesktop.CanvasView.csproj" />
+    <ProjectReference Include="..\Modules\Kanban\CanvasDesktop.Kanban.csproj" />
     <ProjectReference Include="..\Modules\Ai\CanvasDesktop.Ai.csproj" />
     <ProjectReference Include="..\Modules\Dictation\CanvasDesktop.Dictation.csproj" />
     <PackageReference Include="Vortice.D3DCompiler" Version="3.8.3" />

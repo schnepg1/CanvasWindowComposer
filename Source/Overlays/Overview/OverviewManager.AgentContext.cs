@@ -24,7 +24,7 @@ internal sealed partial class OverviewManager
     private (AgentCableKey Key, AgentContextHeader Header, AgentPlugNodeLayout Layout)? PickContextHeader(
         OverviewOverlay pass, CanvasPointer pointer)
     {
-        var point = TrayPointerDip(pointer);
+        var point = AgentTrayDropSession.TrayPointerDip(pointer);
         if (OutsideTrayViewport(pass, pointer.View, point)
             || _agentCardController.HitPlugTarget(pointer, _gestureClock.TickCount64,
                 SampleAgentPlugs, VisualAgentCardBounds) != default) return null;
@@ -127,7 +127,7 @@ internal sealed partial class OverviewManager
     {
         if (_agentContextSession is not { } session || ProjectAgentPlugPointer(pointer) is not { } target) return null;
         var projected = target.Pointer;
-        var point = TrayPointerDip(projected);
+        var point = AgentTrayDropSession.TrayPointerDip(projected);
         var panelHit = target.Pass == _agentContextOpeningPass
             ? ContextPanel(target.Pass, projected.View).Hit(point) : AgentContextPanelHit.None;
         return new(projected.SurfaceId, projected.World, panelHit,
@@ -172,8 +172,8 @@ internal sealed partial class OverviewManager
         ResetPeekHover();
         ClearAgentPlugHover();
         ClearAgentContextHover();
-        ClearTrayDropIntent();
-        _lastTrayClick = null;
+        _trayDrops.Clear();
+        _trayDrops.ClearLastClick();
         RememberContextPress(pass, e);
         _agentContextOpeningPass = target.Pass;
         _agentContextSession = new(hit.Key.CardId, slot.Owner.DesktopId, slot.Slot,

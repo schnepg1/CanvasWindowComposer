@@ -13,7 +13,10 @@ launch security. Read [../../AGENTS.md](../../AGENTS.md) first.
 - `WorkspaceComposition.cs`, `ForegroundCoordinator.cs`, `DesktopStateCache.cs`,
   `OverviewZoomDefaults.cs` — app-level wiring shared by subsystems.
 - **UI dialog and window types** used by the workspace (`WorkspaceDialogs`,
-  `WorkspaceInteractionDialogs`, zone member/skill windows). `Source/Workspace/`
+  `WorkspaceInteractionDialogs`, zone member/skill windows).
+- `ProjectBoardWindow.cs`, `ProjectTaskEditorWindow.cs` — owned modal project
+  board/task chrome over detached Kanban views and `IKanbanCommands`.
+  `Source/Workspace/`
   owns the data and the operations; this folder owns the chrome.
 
 ## Namespace

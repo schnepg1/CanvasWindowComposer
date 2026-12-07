@@ -34,6 +34,7 @@ internal sealed partial class WorkspaceService : IWorkspaceCommands, IDisposable
     private string? _status;
     public WorkspaceDocument Document => _persistence.Document;
     public ZoneService Zones { get; }
+    public KanbanService Kanban { get; }
     // Native window inspection can dispatch removal callbacks while building views.
     public IReadOnlyList<WorkspaceItemView> Items => Document.Items.ToArray().Select(View).ToArray();
     public WorkspaceItemView? GetItemView(Guid id) => Find(id) is { } item ? View(item) : null;
@@ -58,6 +59,7 @@ internal sealed partial class WorkspaceService : IWorkspaceCommands, IDisposable
         _persistence.SaveStateChanged += () => SaveStateChanged?.Invoke();
         _windowInspector = new(api, identity, Document);
         Zones = new ZoneService(Document, () => _desktop, () => Save("zones"));
+        Kanban = new KanbanService(Document, () => _desktop, () => Save("kanban"));
         _wm.IsAutomaticMinimizationExcluded = IsAutomaticMinimizationExcluded;
         _wm.WindowRemoving += OnRemoving;
         _wm.WindowStateChanged += OnWindowStateChanged;
