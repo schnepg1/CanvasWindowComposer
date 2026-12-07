@@ -3,7 +3,7 @@
 ## Task board
 
 - **Task ID:** `overview_manager_staged_decomposition`
-- **Status:** `IN_PROGRESS` — S0 is done; S1–S5 are not started.
+- **Status:** `IN_PROGRESS` — S0 is done; S1 is in progress; S2–S5 are not started.
 - **Target branch:** `main`
 - **Planning baseline:** `c599bc2` (recheck the current branch and work in flight before each stage).
 - **Next stage:** S1, extract a cohesive annotation slice after reconciling overlapping work.
@@ -13,7 +13,7 @@
 | ID | Stage | Status | Depends on | Completion evidence |
 | :--- | :--- | :--- | :--- | :--- |
 | S0 | Map current ownership and choose the first narrow slice | DONE | — | Review and integration recorded below |
-| S1 | Extract a cohesive annotation slice | NOT_STARTED | S0 | — |
+| S1 | Extract a cohesive annotation slice | IN_PROGRESS | S0 | See progress log |
 | S2 | Resolve occupied tray and docked-editor ownership | NOT_STARTED | S1 | — |
 | S3 | Extract a cohesive agent-plug state slice | NOT_STARTED | S0, S2 | — |
 | S4 | Simplify remaining mission orchestration where justified | NOT_STARTED | S0 | — |
@@ -47,6 +47,10 @@
 4. Record commands, pass/fail counts, baseline comparison, review verdict, commits and any unresolved limitations in the progress log. Do not claim unrun tests or manual checks passed.
 
 ### Progress log
+
+- 2026-12-07 — S1 implementation ready for review on `agent/annotation-connector-reconciliation`: extracted connector cleanup/reconciliation with shared reentrancy guard; document and persistence ownership remain with the manager. Locked restore and Release builds passed, with the same pre-existing `WorkspaceLinkCandidateTests.cs:99` xUnit warning on baseline and changed tree. Focused serialized runner passed 52 tests (46 baseline plus six new). Full serialized runner before the last two test-only additions: managed 2201 passed/21 failed, native 327 passed/8 failed (`TestResults/run-20261207-232124-8028`). Comparing earlier preserved evidence: 20 managed and seven native failures had occurred before; the additional workspace settings failure reproduced identically on clean `165bb97` (expected 2, actual 3; `connector-baseline/CanvasWindowComposer/TestResults/run-20261207-232626-29808`), while the additional native drawer test passed when rerun individually (`TestResults/run-20261207-232531-26432`). No manual desktop check was performed. Independent review and integration pending; do not treat the full suite as passing.
+
+- 2026-12-07 — S1 claimed on `agent/annotation-connector-reconciliation`, based on `165bb97`. The unmerged retained-rendering branch changes the annotation layer constructor, outside the connector slice; telemetry has no direct manager-file diff. Both branches remain untouched. Baseline locked restore/build succeeded with one existing xUnit warning; 46 focused baseline tests passed. Review and integration pending.
 
 - 2026-12-07 — S0 completed: ownership map committed as `6f016c3`, independently reviewed `APPROVED` after correcting the guard description, and integrated into `main` by merge `26a6978`. `git diff --check` passed; no build, automated tests or desktop check were run for this documentation-only stage. Before S1, reconcile the unmerged retained-annotation and telemetry branches noted below; their activity status is unknown.
 - 2026-12-07 — S0 claimed by the current orchestrator on `agent/overview-ownership-map`, based on `d922031`. Independent agents are mapping ownership and risks; review and integration are pending.

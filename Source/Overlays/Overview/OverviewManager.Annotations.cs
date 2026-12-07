@@ -41,7 +41,7 @@ internal sealed partial class OverviewManager
     private AnnotationTextEditor? _annotationEditor;
     private AnnotationShapeEditor? _shapeEditor;
     private long _annotationEditGeneration;
-    private bool _reconcilingArrows;
+    private AnnotationConnectorReconciler? _annotationConnectors;
     private string? _annotationError;
     public bool CanvasInputSuspended => _agentContextSession != null || DesktopHandoffPending || BackgroundEditorVisible || CanvasEditorInputSuspended;
     public bool OverviewHotkeySuspended => (CanvasEditorInputSuspended && _composerWindow == null) || _backgroundEditor?.IsChoosingImage == true;
@@ -64,6 +64,7 @@ internal sealed partial class OverviewManager
         _annotationStore=new(path??Path.Combine(AppConfig.ConfigDir,"annotations.json"));
         _cameraBookmarks=new(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path??Path.Combine(AppConfig.ConfigDir,"annotations.json")))!,"camera-bookmarks.json"));
         _annotationDocument=_annotationStore.Document;
+        _annotationConnectors = new(_annotationDocument, () => _annotationDesktop(), SelectionItems, () => _annotationStore?.Save());
         _annotationTool = new(_annotationDocument, _annotationDesktop, item => AnnotationVisual.FitText(item), ResolveArrowEndpoint,
             card => AgentCardContext.ProjectAt(_placeholderWorkspace?.Document.Zones ?? [], card)?.ProjectFolderPath);
         _annotationTool.SetMode(AnnotationMode.Select);
@@ -665,110 +666,12 @@ internal sealed partial class OverviewManager
         if(_shapeEditor is {} shapeEditor) { _shapeEditor=null; shapeEditor.Dispose(); canceled=true; }
         return canceled;
     }
-    internal void CleanOrphanedArrows()
-    {
-        // Without the workspace there are no card items to check against, so every card
-        // connector would look orphaned. Waiting for the workspace is always the safe answer.
-        if (_annotationDocument == null || _placeholderWorkspace == null) return;
-        var validIds = SelectionItems().Select(i => i.Key.Id).ToHashSet();
-        validIds.UnionWith(_annotationDocument.Items.Where(a => a.DesktopId == _annotationDesktop()
-            && _annotationDocument.IsDocked(a.Id)).Select(a => a.Id));
-        var currentDesktop = _annotationDesktop();
-        var arrows = _annotationDocument.Items
-            .Where(a => a.DesktopId == currentDesktop && a.Kind == AnnotationKind.Arrow)
-            .ToList();
-        if (arrows.Count == 0) return;
-
-        var detached = new List<CanvasAnnotation>();
-        var orphaned = new List<Guid>();
-        foreach (var arrow in arrows)
-        {
-            bool sourceInvalid = arrow.SourceId.HasValue && !validIds.Contains(arrow.SourceId.Value);
-            bool targetInvalid = arrow.TargetId.HasValue && !validIds.Contains(arrow.TargetId.Value);
-            if (!sourceInvalid && !targetInvalid) continue;
-            // A live window has no durable identity after a restart. Keep the user's arrow
-            // and its shape instead of deleting the connector along with the window.
-            var kept = arrow;
-            if (sourceInvalid && arrow.SourceEphemeral) { kept = kept with { SourceId = null, SourcePort = ConnectionPort.Auto, SourceEphemeral = false }; sourceInvalid = false; }
-            if (targetInvalid && arrow.TargetEphemeral) { kept = kept with { TargetId = null, TargetPort = ConnectionPort.Auto, TargetEphemeral = false }; targetInvalid = false; }
-            if (sourceInvalid || targetInvalid) orphaned.Add(arrow.Id);
-            else detached.Add(kept);
-        }
-        if (detached.Count == 0 && orphaned.Count == 0) return;
-        // Losing a window is not an edit: the detach follows from it and must not leave
-        // phantom entries on the undo stack that the user never made.
-        if (detached.Count > 0)
-        {
-            _reconcilingArrows = true;
-            try { _annotationDocument.ApplyDerivedChange(currentDesktop, detached); }
-            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { }
-            finally { _reconcilingArrows = false; }
-        }
-        // A connector to a deleted note or card is gone for good, so that stays undoable.
-        foreach (var id in orphaned) _annotationDocument.Delete(currentDesktop, id);
-        _annotationStore?.Save();
-    }
+    internal void CleanOrphanedArrows() => _annotationConnectors?.CleanOrphanedArrows(_placeholderWorkspace != null);
 
     private CanvasAnnotation ResolveArrowEndpoint(CanvasAnnotation arrow, bool sourceEndpoint, double zoom)
         => ConnectionRetarget.Resolve(arrow, sourceEndpoint, sourceEndpoint ? arrow.A : arrow.B, SelectionItems(), zoom);
 
-    internal void ReconcileConnectedArrows()
-    {
-        if (_annotationDocument == null || _reconcilingArrows) return;
-        var currentDesktop = _annotationDesktop();
-        var connectedArrows = _annotationDocument.Items
-            .Where(a => a.DesktopId == currentDesktop && a.Kind == AnnotationKind.Arrow && !HiddenByPlugDocking(a) && (a.SourceId.HasValue || a.TargetId.HasValue))
-            .ToList();
-        if (connectedArrows.Count == 0) return;
-
-        var boundsById = new Dictionary<Guid, CanvasRect>();
-        foreach (var item in SelectionItems())
-        {
-            boundsById[item.Key.Id] = item.Bounds;
-        }
-
-        var updated = new List<CanvasAnnotation>();
-        foreach (var arrow in connectedArrows)
-        {
-            CanvasRect srcBounds = default;
-            bool hasSrc = arrow.SourceId.HasValue && boundsById.TryGetValue(arrow.SourceId.Value, out srcBounds);
-            CanvasRect tgtBounds = default;
-            bool hasTgt = arrow.TargetId.HasValue && boundsById.TryGetValue(arrow.TargetId.Value, out tgtBounds);
-            if (!hasSrc && !hasTgt) continue;
-
-            CanvasPoint newA, newB;
-            if (hasSrc && hasTgt)
-            {
-                (newA, newB) = AnnotationGeometry.ComputePortAnchors(srcBounds, arrow.SourcePort, tgtBounds, arrow.TargetPort);
-            }
-            else if (hasSrc)
-            {
-                (newA, _) = AnnotationGeometry.ComputePortAnchors(srcBounds, arrow.SourcePort, new CanvasRect(arrow.B.X, arrow.B.Y, 0, 0), ConnectionPort.Auto);
-                newB = arrow.B;
-            }
-            else
-            {
-                (_, newB) = AnnotationGeometry.ComputePortAnchors(new CanvasRect(arrow.A.X, arrow.A.Y, 0, 0), ConnectionPort.Auto, tgtBounds, arrow.TargetPort);
-                newA = arrow.A;
-            }
-
-            if (Math.Abs(newA.X - arrow.A.X) > 0.5 || Math.Abs(newA.Y - arrow.A.Y) > 0.5 ||
-                Math.Abs(newB.X - arrow.B.X) > 0.5 || Math.Abs(newB.Y - arrow.B.Y) > 0.5)
-            {
-                updated.Add(arrow with { A = newA, B = newB });
-            }
-        }
-
-        if (updated.Count == 0) return;
-        // A consequence of the edit it follows, so it adds no history step of its own; the
-        // change it raises is ignored by the reentrancy guard, keeping undo to one step.
-        _reconcilingArrows = true;
-        try { _annotationDocument.ApplyDerivedChange(currentDesktop, updated); }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
-        { /* Degenerate connector geometry keeps its last valid anchors. */ }
-        finally { _reconcilingArrows = false; }
-        _annotationStore?.Save();
-    }
+    internal void ReconcileConnectedArrows() => _annotationConnectors?.ReconcileConnectedArrows();
 
     internal void ExportCurrentWorkflowToClipboard(Guid? contextEntityId = null)
     {
@@ -884,6 +787,7 @@ internal sealed partial class OverviewManager
         if (_annotationDesktopState != null) _annotationDesktopState.AfterStateLoaded -= OnAnnotationDesktopChanged;
         if(_annotationDesktops!=null) _annotationDesktops.DesktopChanged-=OnAnnotationDesktopChanged;
         if(_annotationDocument!=null) _annotationDocument.Changed-=OnAnnotationsChanged;
+        _annotationConnectors = null;
         _unifiedDock?.Dispose(); _unifiedDock=null;
         _controlsPopup?.Dispose(); _controlsPopup=null;
         _dissolutionLayer?.Clear();
