@@ -15,7 +15,7 @@ namespace CanvasDesktop.Overlays;
 /// </summary>
 internal sealed class MissionStatusMonitor : IDisposable
 {
-    private readonly IAgentSessionManager _sessions;
+    private readonly Func<IAgentSessionManager> _sessions;
     private readonly Dispatcher _dispatcher;
     private readonly Func<bool> _needsStatus;
     private readonly Func<bool> _timerEnabled;
@@ -29,7 +29,7 @@ internal sealed class MissionStatusMonitor : IDisposable
     private bool _disconnected;
     private bool _disposed;
 
-    internal MissionStatusMonitor(IAgentSessionManager sessions,
+    internal MissionStatusMonitor(Func<IAgentSessionManager> sessions,
         Dispatcher dispatcher,
         Func<bool> needsStatus,
         Func<bool> timerEnabled,
@@ -96,7 +96,7 @@ internal sealed class MissionStatusMonitor : IDisposable
         try
         {
             request.Token.ThrowIfCancellationRequested();
-            var sessions = _sessions;
+            var sessions = _sessions();
             observed = await Task.Run(() => sessions.Snapshot(request.Token), request.Token);
         }
         catch (OperationCanceledException) { return; }

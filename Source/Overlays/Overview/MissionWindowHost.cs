@@ -14,7 +14,7 @@ namespace CanvasDesktop.Overlays;
 internal sealed class MissionWindowHost
 {
     private readonly Func<IntPtr> _owner;
-    private readonly IAgentSessionManager _sessions;
+    private readonly Func<IAgentSessionManager> _sessions;
     private readonly Func<IEnumerable<MissionAgentCard>> _cards;
     private readonly Func<IReadOnlyList<OverviewOverlay>> _passes;
     private readonly Func<ScreenRect> _primaryWorkingArea;
@@ -27,7 +27,7 @@ internal sealed class MissionWindowHost
     private bool _terminalWasAnchored;
 
     internal MissionWindowHost(Func<IntPtr> owner,
-        IAgentSessionManager sessions,
+        Func<IAgentSessionManager> sessions,
         Func<IEnumerable<MissionAgentCard>> cards,
         Func<IReadOnlyList<OverviewOverlay>> passes,
         Func<ScreenRect> primaryWorkingArea,
@@ -58,7 +58,7 @@ internal sealed class MissionWindowHost
     internal MissionControlWindow Create()
     {
         Close();
-        var window = new MissionControlWindow(_owner(), _sessions);
+        var window = new MissionControlWindow(_owner(), _sessions());
         CanvasZOrder.AttachWpfClampHook(window, _clampBelowTaskbar);
         Window = window;
         _aiTeamsActiveChanged(true);

@@ -363,16 +363,16 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
         _agentRuntime.Changed += UpdateAgentRuntimeViews;
         _agentCardController = new(() => _annotationDocument, () => _annotationDesktop(), () => CurrentMode,
             () => IsStartupIntroActive, GetPlacementObstacles, GetContainerZoneForCard, () => HerdrSessions);
-        _missionStatus = new(HerdrSessions, _agentRuntimeDispatcher,
+        _missionStatus = new(() => HerdrSessions, _agentRuntimeDispatcher,
             () => _missionWindows?.TerminalCard is not null || (CurrentMode == OverviewMode.Zooming && MissionCards().Any()),
             () => CurrentMode == OverviewMode.Zooming || _missionWindows?.TerminalCard is not null,
             () => _agentRuntime.Generation, () => _disposed, ObserveMissionTerminals);
-        _missionWindows = new(() => CanvasPanelOwner, HerdrSessions, MissionCards,
+        _missionWindows = new(() => CanvasPanelOwner, () => HerdrSessions, MissionCards,
             () => _passes, () => _screens.PrimaryWorkingArea,
             () => ShouldClampCanvasPanelsBelowTaskbar, SetAiTeamsActive,
             () => TransitionTo(OverviewMode.Hidden, syncCameraOnClose: false), camera => NavigateToCamera(camera),
             () => { if (CurrentMode != OverviewMode.Zooming) _missionStatus.StopTimer(); });
-        _terminalOverlays = new(HerdrSessions, _layerCoordinator,
+        _terminalOverlays = new(() => HerdrSessions, _layerCoordinator,
             id => _annotationDocument?.Items.FirstOrDefault(item => item.Id == id),
             () => _passes, () => new CanvasCamera(_camera.X, _camera.Y, _camera.Zoom),
             () => ShouldClampCanvasPanelsBelowTaskbar,

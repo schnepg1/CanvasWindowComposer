@@ -535,7 +535,7 @@ internal sealed partial class OverviewManager
                     // Connectors are restyled in the dock shelf; the text editor only fits notes.
                     if (note.Kind == AnnotationKind.Text)
                         QueueAnnotationTextEdit(note,new Point(e.X+pass.OriginX,e.Y+pass.OriginY));
-                    else
+                    else if (note.Kind is AnnotationKind.Rectangle or AnnotationKind.Ellipse)
                         QueueAnnotationShapeEdit(note);
                     return;
                 }

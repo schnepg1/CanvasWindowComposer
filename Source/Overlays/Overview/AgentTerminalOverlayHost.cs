@@ -13,7 +13,7 @@ namespace CanvasDesktop.Overlays;
 /// </summary>
 internal sealed class AgentTerminalOverlayHost
 {
-    private readonly IAgentSessionManager _sessions;
+    private readonly Func<IAgentSessionManager> _sessions;
     private readonly CanvasLayerCoordinator _layers;
     private readonly Func<Guid, CanvasAnnotation?> _card;
     private readonly Func<IReadOnlyList<OverviewOverlay>> _passes;
@@ -24,7 +24,7 @@ internal sealed class AgentTerminalOverlayHost
 
     private readonly Dictionary<Guid, AgentTerminalOverlayWindow> _open = new();
 
-    internal AgentTerminalOverlayHost(IAgentSessionManager sessions,
+    internal AgentTerminalOverlayHost(Func<IAgentSessionManager> sessions,
         CanvasLayerCoordinator layers,
         Func<Guid, CanvasAnnotation?> card,
         Func<IReadOnlyList<OverviewOverlay>> passes,
@@ -63,8 +63,9 @@ internal sealed class AgentTerminalOverlayHost
             return existing;
         }
 
-        var profile = _sessions.FindAgent(card.AgentRole);
-        var overlay = new AgentTerminalOverlayWindow(_sessions, cardId, profile, onCollapse: () => _collapse(cardId))
+        var sessions = _sessions();
+        var profile = sessions.FindAgent(card.AgentRole);
+        var overlay = new AgentTerminalOverlayWindow(sessions, cardId, profile, onCollapse: () => _collapse(cardId))
         {
             ClampBelowTaskbar = _clampBelowTaskbar
         };
