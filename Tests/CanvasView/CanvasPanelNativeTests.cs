@@ -24,6 +24,7 @@ public class CanvasPanelNativeTests
             rig.Workspace.Start();
             using var overview = new OverviewManager(rig.Canvas, rig.Wm, rig.Api, rig.Input, config);
             overview.AttachPlaceholderWorkspace(rig.Workspace);
+            Assert.Null(overview.TemporaryDrawer);
             overview.TransitionTo(OverviewMode.Zooming);
             var bag = overview.InventoryView!;
             var drawer = overview.TemporaryDrawer!;
@@ -57,8 +58,11 @@ public class CanvasPanelNativeTests
                 overview.TransitionTo(OverviewMode.Hidden);
                 Assert.DoesNotContain(new WindowInteropHelper(bag).Owner, overview.MonitorHandles);
                 Assert.DoesNotContain(new WindowInteropHelper(drawer).Owner, overview.MonitorHandles);
-                Assert.True(drawer.IsVisible);
+                Assert.False(drawer.IsVisible);
+                rig.Workspace.EnsureTemporaryArea(); // Workspace refreshes must not show it on the desktop.
+                Assert.False(drawer.IsVisible);
                 overview.TransitionTo(OverviewMode.Zooming);
+                Assert.True(drawer.IsVisible);
             }
         });
 

@@ -62,6 +62,8 @@ internal sealed class UnifiedDockControl : UserControl
     private Wpf.Ui.Controls.Button _sizeButton = null!;
     private Wpf.Ui.Controls.Button _styleButton = null!;
     private Wpf.Ui.Controls.Button _fillButton = null!;
+    private Wpf.Ui.Controls.Button _routingButton = null!;
+    private Wpf.Ui.Controls.Button _defaultStyleButton = null!;
 
     // State tracking
     private bool _interactMode;
@@ -86,6 +88,8 @@ internal sealed class UnifiedDockControl : UserControl
     public event Action<string>? ColorRequested;
     public event Action<double>? StrokeRequested;
     public event Action<double>? FontSizeRequested;
+    public event Action<ConnectorRouting>? RoutingRequested;
+    public event Action? DefaultStyleRequested;
     public event Action<AnnotationTextAlign>? TextAlignRequested;
     public event Action<AnnotationTextEmphasis>? EmphasisRequested;
     public event Action<AnnotationCardFill>? CardFillRequested;
@@ -106,12 +110,17 @@ internal sealed class UnifiedDockControl : UserControl
     internal ContextMenu? OpenSizeMenu() { ShowSizeMenu(); return _openMenu; }
     internal ContextMenu? OpenStyleMenu() { ShowStyleMenu(); return _openMenu; }
     internal ContextMenu? OpenFillMenu() { ShowFillMenu(); return _openMenu; }
+    internal ContextMenu? OpenRoutingMenu() { ShowRoutingMenu(); return _openMenu; }
     internal StackPanel CreationToolsPanel => _creationToolsPanel;
     internal StackPanel InteractHudPanel => _interactHudPanel;
     internal Border PropertiesShelf => _propertiesShelf;
     internal StackPanel ColorSwatchesPanel => _colorSwatchesPanel;
     internal Wpf.Ui.Controls.Button StrokeButton => _strokeButton;
     internal Wpf.Ui.Controls.Button SizeButton => _sizeButton;
+    internal Wpf.Ui.Controls.Button RoutingButton => _routingButton;
+    internal Wpf.Ui.Controls.Button DefaultStyleButton => _defaultStyleButton;
+    internal Wpf.Ui.Controls.Button StyleButton => _styleButton;
+    internal Wpf.Ui.Controls.Button FillButton => _fillButton;
     internal Wpf.Ui.Controls.Button UndoButton => _undoButton;
     internal Wpf.Ui.Controls.Button RedoButton => _redoButton;
 
@@ -119,7 +128,19 @@ internal sealed class UnifiedDockControl : UserControl
     {
         if (Application.Current == null)
         {
-            try { _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown }; } catch { }
+            try
+            {
+                var application = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                // WPF ends the whole process when a dispatcher callback throws, and the WinForms
+                // crash path never sees it: the app vanishes without a dialog or a log entry.
+                // Record the failure and keep the canvas alive instead.
+                application.DispatcherUnhandledException += (_, args) =>
+                {
+                    TrayApp.Log("WPF dispatcher exception: " + args.Exception);
+                    args.Handled = true;
+                };
+            }
+            catch { }
         }
 
         Resources.MergedDictionaries.Add(new ThemesDictionary { Theme = ApplicationTheme.Dark });
@@ -343,6 +364,16 @@ internal sealed class UnifiedDockControl : UserControl
         // Stroke dropdown
         _strokeButton = CreatePropertyMenuButton("Stroke", ShowStrokeMenu);
         _propertiesRow.Children.Add(_strokeButton);
+
+        // Connector routing dropdown, shown for arrows instead of the text controls.
+        _routingButton = CreatePropertyMenuButton("Routing: Curved", ShowRoutingMenu);
+        _routingButton.ToolTip = "Connector routing";
+        _propertiesRow.Children.Add(_routingButton);
+
+        // Adopts the selected connector's look as the standard for new connectors.
+        _defaultStyleButton = CreatePropertyMenuButton("Use as default", () => DefaultStyleRequested?.Invoke());
+        _defaultStyleButton.ToolTip = "Use this connector's color, width and routing for new connectors";
+        _propertiesRow.Children.Add(_defaultStyleButton);
 
         // Size dropdown
         _sizeButton = CreatePropertyMenuButton("Size", ShowSizeMenu);
@@ -587,6 +618,10 @@ internal sealed class UnifiedDockControl : UserControl
         _strokeButton.Content = $"{(state.Selected?.Stroke ?? state.Stroke):0.#} px";
         double size = state.Selected?.FontSize ?? state.FontSize;
         _sizeButton.Content = $"Size {size:0}";
+        var routing = state.Selected is { Kind: AnnotationKind.Arrow } connector ? connector.Routing : state.Routing;
+        _routingButton.Content = $"Routing: {routing}";
+        _defaultStyleButton.IsEnabled = state.Selected?.Kind == AnnotationKind.Arrow;
+        _defaultStyleButton.Opacity = _defaultStyleButton.IsEnabled ? 1.0 : 0.4;
         UpdateActiveColorSwatch(state.Selected?.Color ?? state.Color);
 
         UpdatePropertiesVisibility();
@@ -611,16 +646,20 @@ internal sealed class UnifiedDockControl : UserControl
             return;
         }
 
-        bool shape = _currentMode is AnnotationMode.Rectangle or AnnotationMode.Ellipse or AnnotationMode.Arrow;
+        bool connector = _currentMode == AnnotationMode.Arrow || _state?.Selected?.Kind == AnnotationKind.Arrow;
+        bool shape = _currentMode is AnnotationMode.Rectangle or AnnotationMode.Ellipse;
         bool text = _currentMode == AnnotationMode.Text || (_currentMode == AnnotationMode.Select && _state?.Selected?.Kind == AnnotationKind.Text);
         bool hasSelection = _state?.Selected != null;
 
-        bool showProperties = shape || text || hasSelection;
+        bool showProperties = connector || shape || text || hasSelection;
         _propertiesShelf.Visibility = showProperties ? Visibility.Visible : Visibility.Collapsed;
 
         _strokeButton.Visibility = showProperties ? Visibility.Visible : Visibility.Collapsed;
-        _sizeButton.Visibility = text || (_currentMode == AnnotationMode.Arrow) ? Visibility.Visible : Visibility.Collapsed;
-        _styleButton.Visibility = text || (_currentMode == AnnotationMode.Arrow) ? Visibility.Visible : Visibility.Collapsed;
+        // Connectors use routing and a default action; text size and text emphasis never affect them.
+        _routingButton.Visibility = connector ? Visibility.Visible : Visibility.Collapsed;
+        _defaultStyleButton.Visibility = _state?.Selected?.Kind == AnnotationKind.Arrow ? Visibility.Visible : Visibility.Collapsed;
+        _sizeButton.Visibility = text ? Visibility.Visible : Visibility.Collapsed;
+        _styleButton.Visibility = text ? Visibility.Visible : Visibility.Collapsed;
         _fillButton.Visibility = text || (_state?.Selected?.Kind is AnnotationKind.Rectangle or AnnotationKind.Ellipse) ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -652,7 +691,8 @@ internal sealed class UnifiedDockControl : UserControl
         CloseDropDowns();
         var menu = new ContextMenu();
         var edit = AddMenuItem(menu, "Edit annotation", SymbolRegular.Edit20, () => EditRequested?.Invoke(), "Enter");
-        edit.IsEnabled = _state?.Selected?.Kind is AnnotationKind.Text or AnnotationKind.Rectangle or AnnotationKind.Ellipse or AnnotationKind.Arrow;
+        // Connectors are styled directly in the shelf, so the text/shape editor never opens for them.
+        edit.IsEnabled = _state?.Selected?.Kind is AnnotationKind.Text or AnnotationKind.Rectangle or AnnotationKind.Ellipse;
 
         var cut = AddMenuItem(menu, "Cut annotation", SymbolRegular.Cut20, () => CutRequested?.Invoke(), "Ctrl+X");
         cut.IsEnabled = _state?.CanCut ?? (_state?.HasSelectedAnnotations == true || _state?.Selected != null);
@@ -723,6 +763,21 @@ internal sealed class UnifiedDockControl : UserControl
         AddMenuItem(menu, "Align center", () => TextAlignRequested?.Invoke(AnnotationTextAlign.Center));
         AddMenuItem(menu, "Align right", () => TextAlignRequested?.Invoke(AnnotationTextAlign.Right));
         OpenMenu(menu, _styleButton);
+    }
+
+    private void ShowRoutingMenu()
+    {
+        CloseDropDowns();
+        var menu = new ContextMenu();
+        var current = _state?.Selected is { Kind: AnnotationKind.Arrow } connector ? connector.Routing : _state?.Routing ?? ConnectorRouting.Curved;
+        foreach (var routing in new[] { ConnectorRouting.Curved, ConnectorRouting.Straight, ConnectorRouting.Orthogonal })
+        {
+            var selected = routing;
+            var item = AddMenuItem(menu, routing.ToString(), () => RoutingRequested?.Invoke(selected));
+            item.IsCheckable = true;
+            item.IsChecked = routing == current;
+        }
+        OpenMenu(menu, _routingButton);
     }
 
     private void ShowFillMenu()

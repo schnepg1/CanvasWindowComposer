@@ -6,7 +6,7 @@
 - **Verdict**: `APPROVED`
 
 ## Summary
-The implementation of Phase 4: "Precision Touchpad & Trackpad Pinch Parity, with Opt-Out Zoom Acceleration Setting" has been audited against the architectural blueprint ([`.agents/specs/ARCHITECTURE_PLAN_touchpad_pinch_and_zoom_acceleration_opt_out.md`](file:///G:/Coding/Projects/Canvas/CanvasWindowComposer/.agents/specs/ARCHITECTURE_PLAN_touchpad_pinch_and_zoom_acceleration_opt_out.md)) and repository guidelines ([`AGENTS.md`](file:///AGENTS.md)).
+The implementation of Phase 4: "Precision Touchpad & Trackpad Pinch Parity, with Opt-Out Zoom Acceleration Setting" has been audited against the architectural blueprint ([`.agents/specs/ARCHITECTURE_PLAN_touchpad_pinch_and_zoom_acceleration_opt_out.md`](../specs/archive/ARCHITECTURE_PLAN_touchpad_pinch_and_zoom_acceleration_opt_out.md)) and repository guidelines ([`AGENTS.md`](file:///AGENTS.md)).
 
 All 8 atomic tasks are fully implemented with high architectural fidelity, robust resource management, and strict thread/STA safety.
 

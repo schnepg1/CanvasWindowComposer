@@ -107,7 +107,7 @@ internal sealed partial class OverviewManager
         cancelled |= CancelWebResourcePlacement();
         cancelled |= CancelAnnotationEdit();
         cancelled |= _tools.Cancel(); // Clear owner before releasing native capture.
-        ClearTrayDropIntent();
+        _trayDrops.Clear();
         _dragIndex = -1;
         _resizeIndex = -1;
         _resizeEdge = WindowResizeEdge.None;

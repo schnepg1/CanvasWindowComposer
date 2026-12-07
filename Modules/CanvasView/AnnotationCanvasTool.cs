@@ -14,6 +14,7 @@ public sealed class AnnotationCanvasTool(AnnotationDocument document, Func<Guid>
     public string Color { get; private set; } = "#FBBF24";
     public double Stroke { get; private set; } = 3;
     public double FontSize { get; private set; } = AnnotationDocument.DefaultFontSize;
+    public ConnectorRouting Routing { get; private set; } = ConnectorRouting.Curved;
     public AnnotationTextAlign TextAlign { get; private set; } = AnnotationTextAlign.Left;
     public AnnotationTextEmphasis Emphasis { get; private set; } = AnnotationTextEmphasis.Normal;
     public AnnotationCardFill CardFill { get; private set; } = AnnotationCardFill.Solid;
@@ -45,6 +46,20 @@ public sealed class AnnotationCanvasTool(AnnotationDocument document, Func<Guid>
         Cancel(); Color=color;
         if (ResolveTargets(targets).Length == 0) Stroke=stroke;
         ApplyToTargets(targets, item => item with { Color=color,Stroke=stroke });
+    }
+    public void SetRouting(ConnectorRouting routing, IReadOnlyCollection<Guid>? targets = null)
+    {
+        if (!Enum.IsDefined(routing)) throw new ArgumentException("Invalid connector routing.");
+        Cancel(); Routing=routing;
+        ApplyToTargets(targets, item => item.Kind == AnnotationKind.Arrow ? item with { Routing=routing } : item);
+    }
+    /// <summary>Adopts a connector's look as the standard for later arrows without touching the document.</summary>
+    public void SetConnectorDefault(string color, double stroke, ConnectorRouting routing)
+    {
+        if (!AnnotationDocument.ValidColor(color) || !double.IsFinite(stroke) || stroke < AnnotationDocument.MinimumStroke || stroke > AnnotationDocument.MaximumStroke)
+            throw new ArgumentException("Invalid connector style.");
+        if (!Enum.IsDefined(routing)) throw new ArgumentException("Invalid connector routing.");
+        Cancel(); Color=color; Stroke=stroke; Routing=routing;
     }
     public void SetFontSize(double fontSize, IReadOnlyCollection<Guid>? targets = null)
     {
@@ -102,7 +117,7 @@ public sealed class AnnotationCanvasTool(AnnotationDocument document, Func<Guid>
         var kind=Mode switch { AnnotationMode.Arrow=>AnnotationKind.Arrow,AnnotationMode.Rectangle=>AnnotationKind.Rectangle,AnnotationMode.Ellipse=>AnnotationKind.Ellipse,_=>AnnotationKind.Text };
         var fill=kind==AnnotationKind.Text?CardFill:AnnotationCardFill.None;
         Preview=new(Guid.NewGuid(),_gestureDesktop,kind,_start,_start,Color,Stroke,FontSize:FontSize,
-            TextAlign:TextAlign,Emphasis:Emphasis,CardFill:fill);
+            TextAlign:TextAlign,Emphasis:Emphasis,CardFill:fill,Routing:Routing);
         return true;
     }
     public void PointerMove(CanvasPointer p)

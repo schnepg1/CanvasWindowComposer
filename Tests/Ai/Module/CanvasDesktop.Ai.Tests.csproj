@@ -7,14 +7,12 @@
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../../Source/Workspace/WindowsNativeTelemetryProvider.cs" Link="Telemetry/WindowsNativeTelemetryProvider.cs" />
-    <Compile Include="../../../Source/Workspace/TeamTelemetryConfig.cs" Link="Telemetry/TeamTelemetryConfig.cs" />
     <PackageReference Include="coverlet.collector" Version="10.1.0" PrivateAssets="all" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.10.1" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.1" PrivateAssets="all" />
     <Using Include="Xunit" />
-    <Using Include="CanvasDesktop.Workspace" />
     <ProjectReference Include="../../../Modules/Ai/CanvasDesktop.Ai.csproj" />
+    <ProjectReference Include="../../../Modules/CanvasView/CanvasDesktop.CanvasView.csproj" />
   </ItemGroup>
 </Project>

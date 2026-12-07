@@ -230,7 +230,7 @@ telemetry:
   # Custom or universal test runner regex
   test_command_pattern: "Run-Tests|dotnet test|pytest|npm test|cargo test|go test|mvn test"
   # Active CVL visualization template
-  cvl_template: ".agents/teams/team_architecture_cvl.json"
+  cvl_template: "Modules/CanvasView/Assets/team_architecture_cvl.json"
 ```
 * **Desktop Repos**: Polls the named mutex every 300ms to detect hardware test runs.
 * **Web / Python / Rust Repos**: When `mutex_name` is omitted or null, `_pollTimer` is **completely null**, creating **zero background thread wakeups and zero polling overhead**.
@@ -245,7 +245,7 @@ telemetry:
 * **.NET**: `dotnet test`, `Run-Tests.ps1`
 
 ### C. Zero NuGet Dependencies
-Configuration reading is implemented in `TeamTelemetryConfig.cs` using pure BCL regex line parsing. It introduces zero NuGet dependencies and preserves `packages.lock.json` locked-mode compilation in CI.
+The configuration model and the native provider live in `Modules/CanvasView` (`TeamTelemetryConfig.cs`, `WindowsNativeTelemetryProvider.cs`), and the CVL template ships there as `Assets/team_architecture_cvl.json`, compiled in as `CanvasDesktop.TeamPod.json`. The app therefore builds and loads its template without reading the `.agents/` rig directory. The provider still discovers agent-written `state.json` files at runtime; that file, not the rig, is the telemetry input. Configuration reading is implemented using pure BCL regex line parsing. It introduces zero NuGet dependencies and preserves `packages.lock.json` locked-mode compilation in CI.
 
 ---
 

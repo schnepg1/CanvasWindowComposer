@@ -13,7 +13,7 @@ internal sealed partial class OverviewManager
 
     private void RefreshTemporaryDrawer()
     {
-        if (_disposed || _placeholderWorkspace == null) return;
+        if (_disposed || _placeholderWorkspace == null || CurrentMode == OverviewMode.Hidden) return;
         if (_temporaryDrawer == null)
         {
             _temporaryDrawer = new(_screens.PrimaryWorkingArea) { ClampBelowTaskbar = () => ShouldClampCanvasPanelsBelowTaskbar };

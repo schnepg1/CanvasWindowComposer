@@ -124,20 +124,13 @@ internal sealed class AgentTerminalOverlayHost
     {
         if (_isDisposed() || _open.Count == 0) return;
 
-        var camera = _camera();
-        var pass = PrimaryPass();
-        double dpiX = (pass?.DeviceDpi ?? 96.0) / 96.0;
-        double dpiY = (pass?.DeviceDpi ?? 96.0) / 96.0;
-        var monitorBounds = pass != null ? pass.Screen.Bounds : new System.Drawing.Rectangle(0, 0, 1920, 1080);
-        var workingArea = pass != null ? pass.Screen.WorkingArea : monitorBounds;
-        var transform = new CanvasViewTransform(camera.X, camera.Y, camera.Zoom,
-            new CanvasRect(monitorBounds.X, monitorBounds.Y, monitorBounds.Width, monitorBounds.Height), dpiX, dpiY);
+        var transform = ViewTransform(out double dpiX, out double dpiY, out var workingArea);
 
         List<Guid>? toRemove = null;
         foreach (var (cardId, overlay) in _open.ToArray())
         {
             var card = _card(cardId);
-            if (card == null || Math.Abs(card.B.Y - card.A.Y) < 180)
+            if (card == null || TerminalPlacement.CardTooShortToDraw(card.A.Y, card.B.Y))
             {
                 (toRemove ??= new()).Add(cardId);
                 continue;
@@ -157,16 +150,22 @@ internal sealed class AgentTerminalOverlayHost
 
     private void Place(AgentTerminalOverlayWindow overlay, CanvasAnnotation card)
     {
-        var camera = _camera();
-        var pass = PrimaryPass();
-        double dpiX = (pass?.DeviceDpi ?? 96.0) / 96.0;
-        double dpiY = (pass?.DeviceDpi ?? 96.0) / 96.0;
-        var monitorBounds = pass != null ? pass.Screen.Bounds : new System.Drawing.Rectangle(0, 0, 1920, 1080);
-        var workingArea = pass != null ? pass.Screen.WorkingArea : monitorBounds;
-        var transform = new CanvasViewTransform(camera.X, camera.Y, camera.Zoom,
-            new CanvasRect(monitorBounds.X, monitorBounds.Y, monitorBounds.Width, monitorBounds.Height), dpiX, dpiY);
-
+        var transform = ViewTransform(out double dpiX, out double dpiY, out var workingArea);
         overlay.UpdatePlacement(transform, card.Bounds, dpiX, dpiY, workingArea);
+    }
+
+    /// <summary>The camera-to-monitor transform every drawer is placed through.</summary>
+    private CanvasViewTransform ViewTransform(out double dpiX, out double dpiY, out System.Drawing.Rectangle workingArea)
+    {
+        var camera = _camera();
+        var monitor = TerminalPlacement.PrimaryPlacement(
+            _passes().Select(TerminalPlacement.FromPass).ToList());
+        dpiX = monitor.DeviceDpi / 96.0;
+        dpiY = dpiX;
+        workingArea = new System.Drawing.Rectangle(monitor.WorkingArea.X, monitor.WorkingArea.Y,
+            monitor.WorkingArea.Width, monitor.WorkingArea.Height);
+        return new CanvasViewTransform(camera.X, camera.Y, camera.Zoom,
+            new CanvasRect(monitor.Bounds.X, monitor.Bounds.Y, monitor.Bounds.Width, monitor.Bounds.Height), dpiX, dpiY);
     }
 
     private static string LayerName(Guid cardId) => $"AgentTerminal:{cardId:N}";

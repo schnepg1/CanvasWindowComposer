@@ -20,6 +20,7 @@ and every unqualified `System.*` reference would fail.
 | `DwmThumbnailApi.cs`, `WindowPreviewCapture.cs` | Preview capture. |
 | `ProcessPrivileges.cs`, `Win32EventRouter.cs`, `MessageWindow.cs` | Process, event and message-window infrastructure. |
 | `PerformanceDiagnostics.cs`, `WindowDiagnosticHistoryStore.cs`, `DiagnosticPowerHistory.cs` | Diagnostics and telemetry counters. |
+| `IPlatformLog.cs` | Diagnostic sink seam (`IPlatformLog`, `PlatformLog`). |
 
 ## Rules
 
@@ -34,6 +35,10 @@ and every unqualified `System.*` reference would fail.
   desktop: no blocking, no allocation storms, no exceptions escaping the callback.
 - **Marshalling is explicit.** Cross-thread work goes through the app's
   dispatcher/queue; never touch UI state from a hook or worker thread.
+- **Diagnostics go through `IPlatformLog`.** A service takes an optional
+  `IPlatformLog` (default `PlatformLog.Default`, installed by the app shell at
+  startup) and never calls `TrayApp.Log` or names an app-shell type.
+  `Tests/Workspace/SubsystemLayeringTests.cs` fails the build on a regression.
 
 ## Verification
 

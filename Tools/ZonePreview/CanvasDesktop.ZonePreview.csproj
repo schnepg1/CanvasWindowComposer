@@ -9,6 +9,7 @@
   <ItemGroup>
     <Using Include="CanvasDesktop.Core" />
     <Using Include="CanvasDesktop.Workspace" />
+    <Using Include="CanvasDesktop.Artwork" />
     <Using Include="CanvasDesktop.Overlays" />
     <Using Include="CanvasDesktop.Backgrounds" />
     <Using Include="CanvasDesktop.Platform" />

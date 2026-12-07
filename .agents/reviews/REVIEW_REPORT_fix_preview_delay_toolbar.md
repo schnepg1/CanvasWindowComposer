@@ -6,7 +6,7 @@
 - **Verdict**: `APPROVED`
 
 ## Summary
-The implementation for fixing the pop-out window preview streaming delay and toolbar flicker over the preview has been audited against the architectural blueprint ([`.agents/specs/ARCHITECTURE_PLAN_fix_preview_delay_toolbar.md`](.agents/specs/ARCHITECTURE_PLAN_fix_preview_delay_toolbar.md)).
+The implementation for fixing the pop-out window preview streaming delay and toolbar flicker over the preview has been audited against the architectural blueprint ([`.agents/specs/ARCHITECTURE_PLAN_fix_preview_delay_toolbar.md`](../specs/archive/ARCHITECTURE_PLAN_fix_preview_delay_toolbar.md)).
 All components adhere to repository coding invariants, threading safety, and Win32 / DWM interaction constraints.
 
 ## Findings

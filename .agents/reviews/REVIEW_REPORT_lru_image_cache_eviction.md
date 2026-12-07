@@ -6,7 +6,7 @@
 - **Verdict**: `APPROVED`
 
 ## Summary
-The implementation of Phase 3: "LRU Image Cache Eviction for Rapid Zoom Flicks" has been audited against the architectural blueprint ([`.agents/specs/ARCHITECTURE_PLAN_lru_image_cache_eviction.md`](file:///G:/Coding/Projects/Canvas/CanvasWindowComposer/.agents/specs/ARCHITECTURE_PLAN_lru_image_cache_eviction.md)) and repository guidelines ([`AGENTS.md`](file:///AGENTS.md)).
+The implementation of Phase 3: "LRU Image Cache Eviction for Rapid Zoom Flicks" has been audited against the architectural blueprint ([`.agents/specs/ARCHITECTURE_PLAN_lru_image_cache_eviction.md`](../specs/archive/ARCHITECTURE_PLAN_lru_image_cache_eviction.md)) and repository guidelines ([`AGENTS.md`](file:///AGENTS.md)).
 All 8 atomic tasks are fully implemented with high architectural fidelity, robust resource management, and strict thread/STA safety.
 
 ## Findings

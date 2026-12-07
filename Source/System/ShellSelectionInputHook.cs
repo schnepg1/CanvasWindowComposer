@@ -16,6 +16,7 @@ internal sealed record ShellClickObservation(DateTime CapturedUtc, uint NativeTi
 internal sealed class ShellSelectionInputHook : IDisposable
 {
     private readonly TaskbarSelectionIntent _intent;
+    private readonly IPlatformLog _log;
     private readonly AltTabSelectionIntent _altTab;
     private readonly Action _beginSwitch;
     private readonly Action<long> _endSwitch;
@@ -51,10 +52,11 @@ internal sealed class ShellSelectionInputHook : IDisposable
     }
 
     public ShellSelectionInputHook(TaskbarSelectionIntent intent, AltTabSelectionIntent altTab,
-        Action beginSwitch, Action<long> endSwitch)
+        Action beginSwitch, Action<long> endSwitch, IPlatformLog? log = null)
     {
         _intent = intent; _callback = OnMouse;
         _altTab = altTab; _beginSwitch = beginSwitch; _endSwitch = endSwitch; _keyboardCallback = OnKeyboard;
+        _log = log ?? PlatformLog.Default;
         Exception? failure = null;
         using var ready = new ManualResetEventSlim();
         _thread = new Thread(() =>
@@ -82,7 +84,7 @@ internal sealed class ShellSelectionInputHook : IDisposable
             catch (Exception ex)
             {
                 if (!reported) { failure = ex; ready.Set(); }
-                else { _intent.Enabled = false; TrayApp.Log("Taskbar navigation input stopped: " + ex.Message); }
+                else { _intent.Enabled = false; _log.Write("Taskbar navigation input stopped: " + ex.Message); }
             }
             finally { _hook?.Dispose(); _keyboardHook?.Dispose(); _dispatcher = null; }
         }) { IsBackground = true, Name = "Canvas shell selection" };

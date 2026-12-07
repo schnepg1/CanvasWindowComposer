@@ -11,6 +11,24 @@ This rig coordinates specialized AI agent roles across isolated git worktrees, e
 
 ---
 
+## 0. Triage Gate (`[TRIAGE: SOLO]` vs `[TRIAGE: MULTI-AGENT]`)
+
+Root [`AGENTS.md` §1](../AGENTS.md) is authoritative. Every task runs Phase 0 reconnaissance and
+the dynamic blast-radius assessment first, and that verdict — not this rig — decides how the work
+is executed.
+
+| Verdict | Condition | Execution path |
+| :--- | :--- | :--- |
+| `[TRIAGE: SOLO]` | All four blast-radius questions answered **NO** | One agent in one isolated worktree: implement → test → review → merge → clean. Do **not** open a constellation and do **not** use `/teamwork`. |
+| `[TRIAGE: MULTI-AGENT]` | **Any** question answered **YES** | Mission Orchestrator protocol (sections 1–6): Architect → Programmer ↔ Reviewer → Merger (or Conflict Resolver) → Branch Cleaner, delegated per role. |
+
+Record the verdict in the work log before the first worktree, build or code change. `/teamwork` is
+an Antigravity chat command that opens this rig; typing it never substitutes for the triage
+decision, and `[TRIAGE: SOLO]` work must not be routed through the role catalog. Single-agent
+platforms follow the sequential fallback in root `AGENTS.md` §2 instead of role delegation.
+
+---
+
 ## 1. Architecture Overview
 
 Modern AI pair programming and multi-agent coordination requires strict isolation, deterministic role contracts, and robust state management. This rig decouples role capabilities from vendor-specific agent platforms (Google Antigravity, Gemini CLI, OpenAI Codex, OpenCode, Claude Code), providing a unified schema:
@@ -160,12 +178,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .agents\scripts\setup-agent-
 ## 6. Tool Integration Runbooks
 
 ### A. Google Antigravity
-1. **Teamwork Mode**:
+1. **Teamwork Mode** (only after a `[TRIAGE: MULTI-AGENT]` verdict):
    Type `/teamwork` in chat to trigger multi-agent pair programming. Specify the desired constellation:
    > "Using the feature-lifecycle-team constellation, implement the window linking workflow per .agents/teams/workflow.yaml."
 2. **Subagent Delegation**:
    Antigravity discovers skills automatically via `.agents/skills/`. The parent agent can invoke specialized subagents using the skills as operational guides:
-   - Architect creates `.agents/specs/ARCHITECTURE_PLAN.md`.
+   - Architect creates `.agents/specs/ARCHITECTURE_PLAN_<task>.md` and the Reviewer records `.agents/reviews/REVIEW_REPORT_<task>.md`.
    - Programmer runs in `..\CanvasWindowComposer-<task>`.
    - Reviewer is invoked with the diff and returns `APPROVED` or `CHANGES_REQUESTED`.
    - Merger executes integration.
@@ -196,6 +214,7 @@ With junctions established via `setup-agent-links.ps1`:
 ```text
 .agents/
 ├── README.md                           # This architecture and operations guide
+├── hooks.json                          # Pod telemetry hooks (PreToolUse narrowed to command/edit tools)
 ├── scripts/
 │   ├── setup-agent-links.ps1           # PowerShell NTFS junction configurator
 │   └── setup-agent-links.cmd           # Command prompt launcher wrapper
@@ -212,7 +231,26 @@ With junctions established via `setup-agent-links.ps1`:
 │   │   └── SKILL.md                    # Role 5: Three-way merge conflict resolution
 │   └── worktree-cleaner/
 │       └── SKILL.md                    # Role 6: Process-safe worktree & branch cleanup
+├── reviews/
+│   └── REVIEW_REPORT_<task>.md         # Code-review verdicts, one file per task
+├── specs/
+│   ├── ARCHITECTURE_PLAN_<task>.md      # Active plan for work in flight
+│   └── archive/                        # Merged or superseded plans and architect reviews
 └── teams/
     ├── teams.yaml                      # Role catalog & constellation templates
     └── workflow.yaml                   # State-machine workflows & transition logic
 ```
+
+New plans go directly into `.agents/specs/`. Review reports always go into `.agents/reviews/`;
+never leave a `REVIEW_REPORT_*.md` in `specs/`. When a plan and its reviews have merged and the
+work is closed, move the plan and the Architect's review into `.agents/specs/archive/` and fix any
+relative links (`../../reviews/...` from the archive, `../specs/archive/...` from `reviews/`).
+
+### Telemetry hooks (`.agents/hooks.json`)
+
+`PreToolUse` matches only command and edit tools (`Bash`, `run_terminal_command`, `Edit`, `Write`
+and their equivalents), so read/search calls never spawn `cmd`/PowerShell. `telemetry-hook.ps1`
+also exits immediately unless `CANVAS_TASK_ID`, `CANVAS_TASK_NAME` or `CANVAS_TEAM_STATE_PATH`
+identifies a registered pod, which keeps hook overhead at zero outside an active team run. Widen
+the matcher only while actually driving a pod through
+[`Set-TeamTelemetry.ps1`](scripts/Set-TeamTelemetry.ps1), and narrow it again afterwards.

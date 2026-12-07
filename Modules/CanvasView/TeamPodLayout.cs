@@ -12,7 +12,7 @@ public sealed record TeamPodLayout(Guid ZoneId, CanvasRect Bounds, IReadOnlyList
     /// <summary>Use the shipped CVL template; give every instance its own persisted identities.</summary>
     public static TeamPodLayout Create(Guid desktop, string taskId, CanvasPoint anchor)
     {
-        using var stream = typeof(TeamPodLayout).Assembly.GetManifestResourceStream("CanvasDesktop.TeamPod.json")!;
+        using var stream = typeof(TeamPodLayout).Assembly.GetManifestResourceStream(TeamTelemetryConfig.TeamPodResourceName)!;
         var plan = JsonSerializer.Deserialize<ComposerPlan>(stream, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
         var preview = CanvasComposer.Prepare(new(desktop, 0, anchor, [], []), plan);
         var idMap = preview.Items.Select((a, i) => (a.Id, Stable: StableId(desktop, taskId, "item-" + i)))

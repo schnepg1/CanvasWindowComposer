@@ -210,8 +210,8 @@ internal sealed partial class OverviewManager
     {
         if (_annotationDocument == null || Selection.Desktop != _annotationDesktop()) return;
         var desktop=_annotationDesktop();
-        var trayDrop = RouteTrayRelease(move);
-        ClearTrayDropIntent();
+        var trayDrop = _trayDrops.RouteRelease(move);
+        _trayDrops.Clear();
         if (trayDrop.Kind is AgentTrayDropKind.Tray or AgentTrayDropKind.Blocked) return;
         if (trayDrop.Kind != AgentTrayDropKind.PassiveNode
             && move.Before.Count == 1 && move.Before[0].Key.Kind == CanvasItemKind.Annotation)

@@ -12,4 +12,5 @@ internal sealed record CanvasDockState(
     AnnotationTextAlign TextAlign = AnnotationTextAlign.Left, AnnotationTextEmphasis Emphasis = AnnotationTextEmphasis.Normal,
     AnnotationCardFill CardFill = AnnotationCardFill.Solid, bool CanUndo = false, bool CanRedo = false,
     bool HasSelectedAnnotations = false, bool AnimateFeedback = true,
-    bool CanCopy = false, bool CanCut = false, bool CanPaste = true);
+    bool CanCopy = false, bool CanCut = false, bool CanPaste = true,
+    ConnectorRouting Routing = ConnectorRouting.Curved);

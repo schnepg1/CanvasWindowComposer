@@ -13,7 +13,7 @@ first.
 | `WorkspaceService*.cs` | Command surface used by the UI and the tray. |
 | `WorkspaceMatcher.cs`, `WorkspaceTargetIdentity.cs`, `WorkspaceWindowInspector.cs` | Re-identifying windows across restarts. |
 | `ZoneService.cs`, `ZoneHierarchy.cs`, `ZoneLayoutPlanner.cs` | Areas, membership, layout. |
-| `WebDestinationParser.cs`, `WebLogo*.cs`, `ChromeProfiles.cs` | Web resource targets. |
+| `WebDestinationParser.cs`, `ChromeProfiles.cs` | Web resource targets. |
 
 ## Hard invariants
 
@@ -34,7 +34,9 @@ first.
 ## Boundaries
 
 `Source/Workspace/` owns state and operations. Dialog and window chrome belongs in
-`Source/Application/`; rendering belongs in `Source/Overlays/`. When a new
+`Source/Application/`; rendering belongs in `Source/Overlays/`; card and logo artwork
+(and anything needing `System.Drawing` or WinForms) belongs in `Source/Artwork/`.
+Workspace files carry no UI-toolkit imports, and `SubsystemLayeringTests` enforces it. When a new
 operation needs a dialog, add an interface method or callback here and implement
 the window in `Source/Application/`.
 

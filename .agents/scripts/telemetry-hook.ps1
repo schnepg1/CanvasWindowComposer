@@ -5,6 +5,13 @@ param(
     [string]$Role = 'programmer'
 )
 
+# Fast path: this hook only publishes pod telemetry. Without a registered pod there is nothing
+# to report, so skip the stdin read, the teams.yaml parse and the state writes.
+if (-not $TaskId -and -not $TaskName -and -not $env:CANVAS_TEAM_STATE_PATH) {
+    if ($Event -eq 'PreToolUse') { [Console]::Out.Write('{"decision":"allow"}') } else { [Console]::Out.Write('{}') }
+    exit 0
+}
+
 # Parse telemetry block from teams.yaml
 function Get-TelemetryConfigFromYaml([string]$yamlPath) {
     $config = @{

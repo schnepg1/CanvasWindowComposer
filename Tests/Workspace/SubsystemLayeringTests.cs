@@ -2,14 +2,17 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text.RegularExpressions;
+using CanvasDesktop.Platform;
 using Xunit;
 
 namespace CanvasDesktop.Tests;
 
 // Overlays render the workspace; the workspace must not reach back into overlays.
+// The platform layer sits under the app shell, and Core models own no UI toolkit.
 // Source/GlobalUsings.cs imports every subsystem, so these checks are what keep
-// the boundary honest.
+// the boundaries honest.
 public class SubsystemLayeringTests
 {
     private const string Modifiers = "(?:(?:sealed|abstract|static|partial|readonly|unsafe|new)[ ]+)*";
@@ -22,6 +25,24 @@ public class SubsystemLayeringTests
     private static readonly Regex NestedType = new(
         $"^[ ]+(?:public|internal)[ ]+{Modifiers}{Kinds}[ ]+([A-Za-z_][A-Za-z0-9_]*)",
         RegexOptions.Compiled);
+
+    // Matches both `using System.Drawing;` and a fully qualified `System.Drawing.Size`.
+    private static readonly Regex UiFramework = new(
+        @"(?<![A-Za-z0-9_])(?:System[.]Drawing|System[.]Windows[.]Forms)(?![A-Za-z0-9_])",
+        RegexOptions.Compiled);
+
+    private static readonly Regex TrayAppReference = new(
+        @"(?<![A-Za-z0-9_])TrayApp(?![A-Za-z0-9_])",
+        RegexOptions.Compiled);
+
+    private static readonly Regex HigherSubsystemNamespace = new(
+        @"(?<![A-Za-z0-9_])CanvasDesktop[.](?:Overlays|Workspace|Backgrounds|Application|Artwork)(?![A-Za-z0-9_])",
+        RegexOptions.Compiled);
+
+    // WindowPreviewCache owns GDI preview surfaces handed to DWM and parking tokens owned
+    // by Core. Extracting it means redesigning that seam, so it keeps its imaging types
+    // here; every other Core file must stay UI-toolkit free.
+    private static readonly string[] CoreUiFrameworkExemptions = { "Source/Core/WindowPreviewCache.cs" };
 
     private static string SourceRoot => Path.GetFullPath(
         Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Source"));
@@ -43,14 +64,7 @@ public class SubsystemLayeringTests
         var offenders = new List<string>();
         foreach (string file in workspace)
         {
-            int lineNumber = 0;
-            foreach (string line in File.ReadLines(file))
-            {
-                lineNumber++;
-                if (line.TrimStart().StartsWith("//", StringComparison.Ordinal)) continue;
-                Match match = overlayType.Match(line);
-                if (match.Success) offenders.Add($"{Relative(file)}:{lineNumber}: {match.Value}");
-            }
+            offenders.AddRange(MatchingLines(file, overlayType));
         }
 
         Assert.True(offenders.Count == 0,
@@ -72,6 +86,99 @@ public class SubsystemLayeringTests
         Assert.Empty(offenders);
     }
 
+    [Fact]
+    public void WorkspaceModelsUseNoUiFramework()
+    {
+        string[] offenders = FilesUnder("Workspace").SelectMany(file => MatchingLines(file, UiFramework)).ToArray();
+
+        Assert.True(offenders.Length == 0,
+            "Source/Workspace models may not use WinForms or System.Drawing; put artwork in Source/Artwork:"
+            + Environment.NewLine + string.Join(Environment.NewLine, offenders));
+    }
+
+    [Fact]
+    public void CoreModelsUseNoUiFramework()
+    {
+        string[] offenders = FilesUnder("Core")
+            .Where(file => !CoreUiFrameworkExemptions.Contains(Relative(file), StringComparer.OrdinalIgnoreCase))
+            .SelectMany(file => MatchingLines(file, UiFramework))
+            .ToArray();
+
+        Assert.True(offenders.Length == 0,
+            "Source/Core models may not use WinForms or System.Drawing; use a seam in Source/System or Source/Artwork:"
+            + Environment.NewLine + string.Join(Environment.NewLine, offenders));
+    }
+
+    // The platform layer must not reach up into the app shell or into higher subsystems.
+    // Diagnostics go through the injected IPlatformLog seam instead of TrayApp.Log.
+    [Fact]
+    public void PlatformLayerStaysBelowTheAppShell()
+    {
+        string[] platform = FilesUnder("System").ToArray();
+        Assert.NotEmpty(platform);
+        var offenders = new List<string>();
+        foreach (string file in platform)
+        {
+            offenders.AddRange(MatchingLines(file, TrayAppReference));
+            offenders.AddRange(MatchingLines(file, HigherSubsystemNamespace));
+        }
+
+        Assert.True(offenders.Count == 0,
+            "Source/System must log through IPlatformLog and must not reference the app shell or higher subsystems:"
+            + Environment.NewLine + string.Join(Environment.NewLine, offenders));
+    }
+
+    // A new platform service that logs directly would pass the scan above only by accident,
+    // so the seam itself is asserted for the services that write diagnostics.
+    [Fact]
+    public void PlatformServicesAcceptAnInjectedLog()
+    {
+        Type[] services =
+        [
+            typeof(RollingWindowDiagnostics),
+            typeof(ShellSelectionInputHook),
+            typeof(Win32InputRouter),
+            typeof(WindowDiagnosticsRecorder),
+            typeof(WindowInteractionInputGuard),
+            typeof(WindowInteractionMouseHook)
+        ];
+
+        foreach (Type service in services)
+        {
+            bool injectable = service
+                .GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
+                .Any(ctor => ctor.GetParameters().Any(parameter => parameter.ParameterType == typeof(IPlatformLog)));
+            Assert.True(injectable, service.Name + " must accept an IPlatformLog instead of calling TrayApp.Log.");
+        }
+    }
+
+    [Fact]
+    public void PlatformLogRoutesThroughTheInstalledSink()
+    {
+        var messages = new List<string>();
+        try
+        {
+            PlatformLog.Install(new CapturingLog(messages));
+            PlatformLog.Default.Write("probe");
+
+            // Other tests may share the process-wide sink, so assert the probe arrived
+            // rather than assuming it is the only message.
+            Assert.Contains("probe", messages);
+        }
+        finally
+        {
+            PlatformLog.Install(null);
+        }
+
+        // The fallback sink must swallow messages rather than throw on a hot path.
+        PlatformLog.Default.Write("dropped");
+    }
+
+    private sealed class CapturingLog(List<string> messages) : IPlatformLog
+    {
+        public void Write(string message) => messages.Add(message);
+    }
+
     // Nested types are only reachable as Outer.Nested from another file, and a
     // bare name would also match unrelated workspace types such as Point or State.
     private static IEnumerable<string> OverlayTypeReferences(string file)
@@ -91,6 +198,18 @@ public class SubsystemLayeringTests
             if (!nested.Success) continue;
             string name = nested.Groups[1].Value;
             yield return outer is null ? name : outer + "[ ]*[.][ ]*" + name;
+        }
+    }
+
+    private static IEnumerable<string> MatchingLines(string file, Regex pattern)
+    {
+        int lineNumber = 0;
+        foreach (string line in File.ReadLines(file))
+        {
+            lineNumber++;
+            if (line.TrimStart().StartsWith("//", StringComparison.Ordinal)) continue;
+            Match match = pattern.Match(line);
+            if (match.Success) yield return $"{Relative(file)}:{lineNumber}: {match.Value}";
         }
     }
 

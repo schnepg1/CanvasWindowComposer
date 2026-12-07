@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using CanvasDesktop.Ai.Guidian;
 using CanvasDesktop.Dictation;
 
 namespace CanvasDesktop.Hosting;
@@ -67,6 +68,8 @@ internal interface IAppConfig
     long OverviewCardImageBudgetBytes => OverviewZoomDefaults.DefaultCardImageBudgetBytes;
     int OverviewCardImageMaxCount => OverviewZoomDefaults.DefaultCardImageMaxCount;
     string DictationServerUrl => DictationDefaults.DefaultBaseUrl;
+    string GuidianIssuerBase => GuidianOptions.DevelopmentIssuer;
+    bool GuidianShowFocusedTask => true;
     string SkillLibraryPath => AppConfig.DefaultSkillLibraryPath;
     bool AutoImportExternalSkills => true;
     bool DictationAutoStart => true;
@@ -144,6 +147,8 @@ internal sealed class AppConfig : IAppConfig, IDisposable
     public double OverviewSimpleCardExitZoom { get; private set; } = OverviewZoomDefaults.SimpleCardExit;
     public double MaximumZoom { get; private set; } = OverviewZoomDefaults.MaximumZoom;
     public string DictationServerUrl { get; private set; } = DictationDefaults.DefaultBaseUrl;
+    public string GuidianIssuerBase { get; private set; } = GuidianOptions.DevelopmentIssuer;
+    public bool GuidianShowFocusedTask { get; private set; } = true;
     public string SkillLibraryPath { get; private set; }
     public bool AutoImportExternalSkills { get; private set; } = true;
     public bool DictationAutoStart { get; private set; } = true;
@@ -228,6 +233,10 @@ internal sealed class AppConfig : IAppConfig, IDisposable
             SkillLibraryPath = values.TryGetValue("SkillLibraryPath", out var skillLibPath) && !string.IsNullOrWhiteSpace(skillLibPath)
                 ? Path.GetFullPath(Environment.ExpandEnvironmentVariables(skillLibPath))
                 : _defaultSkillLibraryPath;
+            GuidianIssuerBase = values.TryGetValue("GuidianIssuerBase", out var guidianIssuer)
+                ? GuidianOptions.Normalize(guidianIssuer)
+                : GuidianOptions.DevelopmentIssuer;
+            GuidianShowFocusedTask = GetBool(values, "GuidianShowFocusedTask", defaultValue: true);
             AutoImportExternalSkills = GetBool(values, "AutoImportExternalSkills", defaultValue: true);
             DictationAutoStart = GetBool(values, "DictationAutoStart", defaultValue: true);
             DictationLaunchCommand = values.TryGetValue("DictationLaunchCommand", out var launchCmd) ? launchCmd.Trim() : string.Empty;
@@ -272,6 +281,27 @@ internal sealed class AppConfig : IAppConfig, IDisposable
             ObjectDisposedException.ThrowIf(_disposed, this);
             WriteBool("AutoImportExternalSkills", enabled);
             AutoImportExternalSkills = enabled;
+        }
+    }
+
+    public void SetGuidianIssuerBase(string? issuer)
+    {
+        lock (_watcherGate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            string normalized = GuidianOptions.Normalize(issuer);
+            WriteStrings(new(StringComparer.OrdinalIgnoreCase) { ["GuidianIssuerBase"] = normalized });
+            GuidianIssuerBase = normalized;
+        }
+    }
+
+    public void SetGuidianShowFocusedTask(bool enabled)
+    {
+        lock (_watcherGate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            WriteBool("GuidianShowFocusedTask", enabled);
+            GuidianShowFocusedTask = enabled;
         }
     }
 
@@ -551,6 +581,10 @@ internal sealed class AppConfig : IAppConfig, IDisposable
 ;DictationLaunchCommand=
 ;DictationWorkingDirectory=
 ;DictationBootTimeoutSeconds=60
+
+; Guidian account connection (OAuth + MCP); the read-only focused task card uses it
+;GuidianIssuerBase=https://f00a27a6-8faf-404c-94ae-f73d6848afb1-00-1yxweanxn0wrc.spock.replit.dev
+;GuidianShowFocusedTask=true
 ");
     }
 

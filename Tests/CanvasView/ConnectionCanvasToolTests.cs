@@ -418,6 +418,33 @@ public class ConnectionCanvasToolTests
     }
 
     [Fact]
+    public void PointerUp_UsesTheConfiguredDefaultConnectorStyle()
+    {
+        var doc = new AnnotationDocument();
+        var selection = new CanvasSelection();
+        var w1 = new CanvasSelectionItem(new CanvasItemId(CanvasItemKind.Window, Guid.NewGuid()), new CanvasRect(100, 100, 400, 300));
+        var w2 = new CanvasSelectionItem(new CanvasItemId(CanvasItemKind.Window, Guid.NewGuid()), new CanvasRect(700, 100, 400, 300));
+        var tool = new ConnectionCanvasTool(doc, () => Desktop, () => [w1, w2], selection)
+        {
+            DefaultColor = "#FB7185",
+            DefaultStroke = 6,
+            DefaultRouting = ConnectorRouting.Orthogonal
+        };
+        selection.Replace([w1.Key]);
+
+        CanvasAnnotation? created = null;
+        tool.ConnectionCreated += arrow => created = arrow;
+        tool.PointerDown(Pointer(500, 250, CanvasPointerButton.Left));
+        tool.PointerMove(Pointer(695, 250));
+        tool.PointerUp(Pointer(695, 250, CanvasPointerButton.Left));
+
+        Assert.NotNull(created);
+        Assert.Equal("#FB7185", created!.Color);
+        Assert.Equal(6, created.Stroke);
+        Assert.Equal(ConnectorRouting.Orthogonal, created.Routing);
+    }
+
+    [Fact]
     public void PointerUp_MicroDrag_RejectsAccidentalClick()
     {
         var doc = new AnnotationDocument();

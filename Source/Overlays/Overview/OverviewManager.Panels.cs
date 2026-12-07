@@ -43,6 +43,11 @@ internal sealed partial class OverviewManager
             _agentSessionsDrawer.ClampBelowTaskbar = clamp;
             _agentSessionsDrawer.SetCanvasOwner(CanvasPanelOwner);
         }
+        if (_focusedTaskWindow != null)
+        {
+            _focusedTaskWindow.ClampBelowTaskbar = clamp;
+            _focusedTaskWindow.SetCanvasOwner(CanvasPanelOwner);
+        }
         if (_backgroundEditor != null)
         {
             _backgroundEditor.ClampBelowTaskbar = clamp;
@@ -83,6 +88,10 @@ internal sealed partial class OverviewManager
         _layerCoordinator.Register(CanvasLayerTier.DockAndToolbars, "UnifiedDock",
             () => _unifiedDock?.RaiseWithoutActivation(),
             () => _unifiedDock is { IsAlive: true, IsDockVisible: true });
+
+        _layerCoordinator.Register(CanvasLayerTier.DockAndToolbars, "FocusedTask",
+            () => _focusedTaskWindow?.RaiseWithoutActivation(),
+            () => _focusedTaskWindow is { IsVisible: true });
 
         _layerCoordinator.Register(CanvasLayerTier.PeekPreview, "PeekPreview",
             () => _peekWindow?.RaiseWithoutActivation(),

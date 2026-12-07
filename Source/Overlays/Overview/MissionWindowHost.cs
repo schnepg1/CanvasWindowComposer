@@ -97,15 +97,11 @@ internal sealed class MissionWindowHost
         double top = (bounds.Y - camera.Y) * camera.Zoom;
         double width = bounds.Width * camera.Zoom;
         double height = bounds.Height * camera.Zoom;
-        var pass = _passes().Where(p => p.Visible).Select(p =>
-        {
-            var area = p.Screen.WorkingArea;
-            double intersection = Math.Max(0, Math.Min(left + width, area.Right) - Math.Max(left, area.Left))
-                * Math.Max(0, Math.Min(top + height, area.Bottom) - Math.Max(top, area.Top));
-            return (Pass: p, Area: area, Intersection: intersection);
-        }).OrderByDescending(p => p.Intersection).FirstOrDefault();
-        if (pass.Pass == null) return;
-        if (pass.Intersection == 0)
+        var monitors = _passes().Where(p => p.Visible).Select(TerminalPlacement.FromPass).ToList();
+        int index = TerminalPlacement.MonitorFor(left, top, width, height, monitors);
+        if (index < 0) return;
+        var monitor = monitors[index];
+        if (TerminalPlacement.Overlap(left, top, width, height, monitor.WorkingArea) == 0)
         {
             if (_terminalWasAnchored && !collapse) { Close(); return; }
             if (layoutChanged && !collapse)
@@ -118,15 +114,11 @@ internal sealed class MissionWindowHost
             return;
         }
         _terminalWasAnchored = !collapse;
-        double dpi = pass.Pass.DeviceDpi / 96.0;
-        int w = Math.Min(pass.Area.Width, (int)Math.Round((collapse ? 460 : 760) * dpi));
-        int h = Math.Min(pass.Area.Height, (int)Math.Round((collapse ? 475 : 560) * dpi));
-        int x = (int)Math.Clamp(left, pass.Area.Left, pass.Area.Right - w);
-        int y = (int)Math.Clamp(top, pass.Area.Top, pass.Area.Bottom - h);
+        var target = TerminalPlacement.MissionWindowRect(monitor.WorkingArea, monitor.DeviceDpi, left, top, collapse);
         var hwnd = (HWND)new System.Windows.Interop.WindowInteropHelper(window).Handle;
-        if (PInvoke.GetWindowRect(hwnd, out var current) && current.left == x && current.top == y
-            && current.right == x + w && current.bottom == y + h) return;
-        PInvoke.SetWindowPos(hwnd, default, x, y, w, h,
+        if (PInvoke.GetWindowRect(hwnd, out var current) && current.left == target.X && current.top == target.Y
+            && current.right == target.Right && current.bottom == target.Bottom) return;
+        PInvoke.SetWindowPos(hwnd, default, target.X, target.Y, target.Width, target.Height,
             SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOZORDER);
     }
 }
