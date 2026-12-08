@@ -144,7 +144,9 @@ internal sealed class GuidianConnectionPanel : UserControl, IDisposable
         _disposed = true;
         if (_attached != null) _attached.StateChanged -= OnStateChanged;
         _attached = null;
-        _operation?.Cancel();
+        // The session owns the connection, not this view. Closing Settings while the
+        // browser is open must not close the loopback listener before the callback.
+        // RunAsync still owns and disposes the bounded cancellation source.
         _operation = null;
     }
 }
