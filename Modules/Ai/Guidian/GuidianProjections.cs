@@ -33,7 +33,9 @@ public enum GuidianFocusKind
 }
 
 /// <summary>The server-designated focus: the AI-focus milestone's next open subtask, or the milestone itself.</summary>
-public sealed record GuidianFocus(string Title, GuidianFocusKind Kind, string MilestoneTitle, string RoadmapTitle)
+public sealed record GuidianFocus(string Title, GuidianFocusKind Kind, string MilestoneTitle, string RoadmapTitle,
+    string? RoadmapId = null, string? MilestoneId = null, string? SubtaskId = null,
+    int? CompletedSubtasks = null, int? TotalSubtasks = null)
 {
     public override string ToString() => Title;
 }
@@ -136,8 +138,10 @@ public static class GuidianProjections
             .OrderByDescending(task => task.Position)
             .FirstOrDefault();
         return next != null
-            ? new GuidianFocus(next.Title, GuidianFocusKind.Subtask, milestone.Title, roadmap.Title)
-            : new GuidianFocus(milestone.Title, GuidianFocusKind.Milestone, milestone.Title, roadmap.Title);
+            ? new GuidianFocus(next.Title, GuidianFocusKind.Subtask, milestone.Title, roadmap.Title,
+                roadmap.Id, milestone.Id, next.Id, subtasks.Count(t => t.IsComplete), subtasks.Count)
+            : new GuidianFocus(milestone.Title, GuidianFocusKind.Milestone, milestone.Title, roadmap.Title,
+                roadmap.Id, milestone.Id, null, subtasks.Count(t => t.IsComplete), subtasks.Count);
     }
 
     /// <summary>Unknown completion metadata counts as open; a silently completed task is worse than a stale one.</summary>

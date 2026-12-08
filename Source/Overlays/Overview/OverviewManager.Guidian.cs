@@ -116,6 +116,7 @@ internal sealed partial class OverviewManager
             FocusedTaskWindow window = EnsureFocusedTaskWindow();
             window.SetCanvasOwner(CanvasPanelOwner);
             window.Update(FocusedTaskState.From(snapshot));
+            window.Panel.UpdateDetails(snapshot);
             window.Present(CurrentMode == OverviewMode.Zooming, _screens.PrimaryWorkingArea);
         }
 
@@ -131,6 +132,11 @@ internal sealed partial class OverviewManager
             _focusedTaskWindow = new FocusedTaskWindow(_screens.PrimaryWorkingArea)
             {
                 ClampBelowTaskbar = () => ShouldClampCanvasPanelsBelowTaskbar
+            };
+            _focusedTaskWindow.Panel.OpenGuidian += () =>
+            {
+                try { AiServices.OpenBrowser(new Uri(Guidian.Options.Issuer + "/roadmap")); }
+                catch (Exception ex) { TrayApp.Log("Could not open Guidian: " + ex.GetType().Name); }
             };
         }
         return _focusedTaskWindow;

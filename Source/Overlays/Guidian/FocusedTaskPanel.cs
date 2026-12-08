@@ -2,6 +2,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using System;
+using CanvasDesktop.Ai.Guidian;
 
 namespace CanvasDesktop.Overlays;
 
@@ -21,6 +23,10 @@ internal sealed class FocusedTaskPanel : Border
         FontSize = 11.5, Foreground = Brush("#94A3B8"), TextWrapping = TextWrapping.Wrap,
         TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 0), MaxHeight = 32
     };
+    private readonly StackPanel _details = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 10, 0, 0) };
+    private readonly TextBlock _detailText = new() { Foreground = Brush("#CBD5E1"), TextWrapping = TextWrapping.Wrap, FontSize = 12 };
+    private readonly TextBlock _updated = new() { Foreground = Brush("#94A3B8"), TextWrapping = TextWrapping.Wrap, FontSize = 11, Margin = new Thickness(0, 8, 0, 0) };
+    public event Action? OpenGuidian;
 
     public FocusedTaskPanel()
     {
@@ -38,7 +44,21 @@ internal sealed class FocusedTaskPanel : Border
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         row.Children.Add(_dot);
         row.Children.Add(text);
-        Child = row;
+        row.Children.Add(new TextBlock { Text = " ▾", Foreground = Brush("#94A3B8"), VerticalAlignment = VerticalAlignment.Top });
+        var toggle = new Button { Content = row, Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+            Padding = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Left, Cursor = System.Windows.Input.Cursors.Hand };
+        System.Windows.Automation.AutomationProperties.SetName(toggle, "Show or hide Guidian focus details");
+        toggle.Click += (_, _) => _details.Visibility = _details.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        var open = new Button { Content = "Open in Guidian", Margin = new Thickness(0, 10, 0, 0), Padding = new Thickness(10, 5, 10, 5), HorizontalAlignment = HorizontalAlignment.Left };
+        open.Click += (_, _) => OpenGuidian?.Invoke();
+        _details.Children.Add(new ScrollViewer { Content = _detailText, MaxHeight = 220,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+        _details.Children.Add(_updated);
+        _details.Children.Add(open);
+        var root = new StackPanel();
+        root.Children.Add(toggle);
+        root.Children.Add(_details);
+        Child = root;
     }
 
     public void Update(FocusedTaskState state)
@@ -56,5 +76,17 @@ internal sealed class FocusedTaskPanel : Border
             _ => "#64748B"
         });
         ToolTip = state.Tooltip ?? (string.IsNullOrWhiteSpace(state.Context) ? state.Title : $"{state.Title} · {state.Context}");
+    }
+
+    public void UpdateDetails(GuidianSnapshot snapshot)
+    {
+        var focus = snapshot.Focus;
+        string progress = focus?.TotalSubtasks is > 0 && focus.CompletedSubtasks is { } done
+            ? $"\nProgress: {done} of {focus.TotalSubtasks} subtasks complete" : "";
+        _detailText.Text = focus == null ? "No focused task available."
+            : $"Task: {focus.Title}\nMilestone: {focus.MilestoneTitle}\nRoadmap: {focus.RoadmapTitle}{progress}";
+        string updated = snapshot.RefreshedAt is { } time ? $"Last updated: {time.ToLocalTime():g}" : "Not refreshed yet";
+        _updated.Text = snapshot.IsStale || snapshot.State == GuidianConnectionState.Error
+            ? updated + " · Last known information; refresh failed." : updated;
     }
 }

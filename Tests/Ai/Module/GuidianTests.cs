@@ -38,12 +38,15 @@ public class GuidianTests
     private sealed class FakeMcp(Func<string, string> respond) : IGuidianMcp
     {
         public IReadOnlyDictionary<string, object?>? LastArguments { get; private set; }
+        public IReadOnlyList<string> Tools { get; init; } = [];
+        public List<string> Calls { get; } = [];
         public Task InitializeAsync(CancellationToken cancellationToken) => Task.CompletedTask;
         public Task<IReadOnlyList<string>> ListToolsAsync(CancellationToken cancellationToken)
-            => Task.FromResult<IReadOnlyList<string>>([]);
+            => Task.FromResult(Tools);
         public Task<JsonDocument> CallToolAsync(string name, IReadOnlyDictionary<string, object?> arguments, CancellationToken cancellationToken)
         {
             LastArguments = arguments;
+            Calls.Add(name);
             return Task.FromResult(JsonDocument.Parse(respond(name)));
         }
         public Task EndSessionAsync(CancellationToken cancellationToken) => Task.CompletedTask;
@@ -239,6 +242,30 @@ public class GuidianTests
 
         Assert.Equal("u-1", account.UserId);
         Assert.Equal("pro", account.SubscriptionTier);
+    }
+
+    [Fact]
+    public async Task CurrentFocusToolReturnsAccountAndProgressInOneCall()
+    {
+        var mcp = new FakeMcp(_ => """
+            {"ok":true,"account":{"userId":"u1"},"focus":{"roadmap":{"id":42,"title":"Roadmap"},"milestone":{"id":7,"title":"Milestone"},"nextSubtask":{"id":9,"title":"Task"},"progress":{"completedSubtasks":1,"totalSubtasks":3,"percent":33}}}
+            """) { Tools = ["get_my_current_focus"] };
+        var result = await new GuidianFocusService(mcp).LoadAsync(default);
+        Assert.Equal(new[] { "get_my_current_focus" }, mcp.Calls);
+        Assert.Equal("u1", result.Account.UserId);
+        Assert.Equal("Task", result.Focus!.Title);
+        Assert.Equal("42", result.Focus.RoadmapId);
+        Assert.Equal(1, result.Focus.CompletedSubtasks);
+        Assert.Equal(3, result.Focus.TotalSubtasks);
+    }
+
+    [Fact]
+    public async Task CurrentFocusToolHandlesAnEmptyFocus()
+    {
+        var mcp = new FakeMcp(_ => "{\"account\":{\"userId\":\"u1\"},\"focus\":null}") { Tools = ["get_my_current_focus"] };
+        var result = await new GuidianFocusService(mcp).LoadAsync(default);
+        Assert.Null(result.Focus);
+        Assert.Single(mcp.Calls);
     }
 
     [Fact]
