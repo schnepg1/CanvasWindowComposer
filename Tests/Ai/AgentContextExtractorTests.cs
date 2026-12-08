@@ -9,6 +9,15 @@ public sealed class AgentContextExtractorTests
     private const double Radius = 120;
 
     [Fact]
+    public void GeneratedAgentOutputIsNotImplicitContext()
+    {
+        var note = Note(-300, -300, "reply") with { AgentOutputOwnerId = Guid.NewGuid() };
+        var ordinary = Note(-300, -300, "user note");
+        var capture = Capture([new(note, false), new(ordinary, false)], [], []);
+        Assert.Equal(ordinary.Id, Assert.Single(capture.Notes).Id);
+    }
+
+    [Fact]
     public void CaptureFindsIntersectionsAndBuildsOnlyTheVisibleStoredSubgraph()
     {
         var tangent = Note(-180, -310, "tangent");

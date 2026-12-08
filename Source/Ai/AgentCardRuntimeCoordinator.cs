@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 
 namespace CanvasDesktop.Agent;
 
-internal sealed record AgentRuntimeRequest(Guid CardId, AgentPromptContext Context, AgentProfile Profile, string? Folder, string? Task);
+internal sealed record AgentRuntimeRequest(Guid CardId, AgentPromptContext Context, AgentProfile Profile, string? Folder, string? Task, bool CaptureOutput = false);
 
 internal sealed record AgentRuntimeResult(AgentDeliveryResult Delivery, HerdrSessions.Terminal? Terminal = null, bool Started = false);
 
@@ -156,6 +156,12 @@ internal sealed class AgentCardRuntimeCoordinator(
             env = isolated.EnvironmentVariables;
         }
 
+        if (request.CaptureOutput && request.Profile.Id == "codex" && env != null)
+        {
+            var extended = new Dictionary<string, string>(env, StringComparer.OrdinalIgnoreCase) { ["CANVAS_CODEX_CAPTURE"] = "1" };
+            env = extended;
+        }
+
         string text = AgentPromptAssembler.AssembleTask(request.Context, request.Task);
         try
         {
@@ -215,7 +221,10 @@ internal sealed class AgentCardRuntimeCoordinator(
         var reference = accepted ? context : previous?.Key == identity ? previous?.Reference : new AgentPromptContext();
         bool reachable = result.Delivery.Status != AgentDeliveryStatus.SessionUnavailable
             && (result.Started ? result.Terminal?.SessionKey != null : previous?.Reachable == true);
-        _observations[card] = new(identity, reference, reachable, accepted ? null : result.Delivery);
+        var feedback = accepted && result.Terminal?.OutputCaptureWarning is { } warning
+            ? new AgentDeliveryResult(AgentDeliveryStatus.Accepted, warning)
+            : accepted ? null : result.Delivery;
+        _observations[card] = new(identity, reference, reachable, feedback);
     }
 
     public async Task<AgentRuntimeResult> StopAsync(Guid card, CancellationToken cancellation = default)

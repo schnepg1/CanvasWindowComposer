@@ -118,7 +118,7 @@ internal sealed partial class OverviewManager
             if (folder == null && !System.IO.Directory.Exists(directory))
                 directory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             var request = new AgentRuntimeRequest(card, context, profile ?? HerdrSessions.FindAgent(current.AgentRole),
-                directory, current.AgentPrompt);
+                directory, current.AgentPrompt, current.AgentOutputEnabled);
             return _agentRuntime.StartAsync(request, cancellation);
         });
 
@@ -126,7 +126,7 @@ internal sealed partial class OverviewManager
         RunAgentCardCommand(card, default, (current, context) =>
         {
             var request = new AgentRuntimeRequest(card, context, HerdrSessions.FindAgent(current.AgentRole),
-                ResolveCardFolder(new(current)), task);
+                ResolveCardFolder(new(current)), task, current.AgentOutputEnabled);
             return _agentRuntime.SubmitTaskAsync(request, ConfirmAgentRetry(card));
         });
 

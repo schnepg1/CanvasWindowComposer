@@ -102,7 +102,10 @@ public static class AnnotationClipboard
                 SourceId = sourceId,
                 SourcePort = sourcePort,
                 TargetId = targetId,
-                TargetPort = targetPort
+                TargetPort = targetPort,
+                // A pasted reply is a detached, user-owned snapshot.
+                AgentOutputOwnerId = null,
+                AgentOutputTextHash = null
             };
 
             result.Add(newItem);

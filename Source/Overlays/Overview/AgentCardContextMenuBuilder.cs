@@ -27,7 +27,8 @@ internal static class AgentCardContextMenuBuilder
         Action? onSaveAsTemplate = null,
         IReadOnlyList<AgentTemplate>? templates = null,
         Action<AgentTemplate>? onCreateFromTemplate = null,
-        Action? onRename = null)
+        Action? onRename = null,
+        Action? onToggleOutput = null)
     {
         var menu = new ContextMenuStrip();
         var activeProfile = HerdrSessions.FindAgent(note.AgentRole);
@@ -62,6 +63,12 @@ internal static class AgentCardContextMenuBuilder
         var toggleAgent = new ToolStripMenuItem(isLive ? "Stop Agent" : "Start Agent");
         toggleAgent.Click += (_, _) => onToggleAgent();
         menu.Items.Add(toggleAgent);
+        if (onToggleOutput != null && activeProfile.Id == "codex")
+        {
+            var output = new ToolStripMenuItem("Show completed answers on canvas (restart agent)") { Checked = note.AgentOutputEnabled };
+            output.Click += (_, _) => onToggleOutput();
+            menu.Items.Add(output);
+        }
         if (onInspect != null)
         {
             var inspect = new ToolStripMenuItem("Inspect Agent");

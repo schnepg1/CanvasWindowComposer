@@ -68,6 +68,7 @@ internal sealed partial class HerdrSessions(
         public bool IsUncertain { get; init; }
         public AgentSessionKey? SessionKey { get; init; }
         public AgentDeliveryResult? InitialDelivery { get; init; }
+        public string? OutputCaptureWarning { get; init; }
     }
 
     [GeneratedRegex(@"\At[0-9a-z]+\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
@@ -148,7 +149,9 @@ internal sealed partial class HerdrSessions(
 
         // Profile argv contains no prompt. This also covers cmd/bat wrappers whose literal
         // argument handling cannot be verified. Prompt text travels only in terminal.send.
-        var argv = new[] { executable }.Concat(BuildAgentArgs(agent, executable)).ToArray();
+        var args = BuildAgentArgs(agent, executable);
+        string? outputWarning = agent.Id == "codex" && env?.ContainsKey("CANVAS_CODEX_CAPTURE") == true
+            ? "Output capture unavailable; the existing Codex notifier is unchanged." : null;
         using var launchTimeout = LinkedTimeout(cancellation, TimeSpan.FromSeconds(12));
         using var rpc = OpenRpc();
         var hello = await Handshake(rpc, launchTimeout.Token).ConfigureAwait(false);
@@ -158,6 +161,25 @@ internal sealed partial class HerdrSessions(
         var existing = await List(rpc, hello.CoreId, launchTimeout.Token, card).ConfigureAwait(false);
         if (existing.TryGetValue(card, out var prior) && (prior.IsLive || prior.IsUncertain))
             throw new HerdrException("A terminal is already linked to this card. Refresh its status.");
+        if (agent.Id == "codex" && env?.ContainsKey("CANVAS_CODEX_CAPTURE") == true)
+        {
+            try
+            {
+                var prepared = await CodexOutputNotify.PrepareAsync(executable, folder, card, env, cancellation).ConfigureAwait(false);
+                if (prepared is { } output)
+                {
+                    args.Add("-c"); args.Add(output.Override);
+                    env = output.Env;
+                    outputWarning = null;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or JsonException or OperationCanceledException)
+            {
+                if (cancellation.IsCancellationRequested) throw;
+                // Preserve the original notifier if the effective configuration is uncertain.
+            }
+        }
+        var argv = new[] { executable }.Concat(args).ToArray();
         object runParams = env is { Count: > 0 }
             ? new
             {
@@ -172,6 +194,13 @@ internal sealed partial class HerdrSessions(
             };
         var record = await rpc.Call("terminal.run", runParams, launchTimeout.Token).ConfigureAwait(false);
         var terminal = ReadObservation(record, hello.CoreId, card);
+        if (terminal.IsLive)
+        {
+            try { CodexOutputNotify.Activate(card, env); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            { outputWarning = "Output capture unavailable; the agent terminal is still usable."; }
+        }
+        terminal = terminal with { OutputCaptureWarning = outputWarning };
         if (string.IsNullOrEmpty(prompt)) return terminal;
         if (terminal.SessionKey is not { } key)
             return terminal with { InitialDelivery = NotReady };
@@ -188,7 +217,7 @@ internal sealed partial class HerdrSessions(
                     return terminal with { InitialDelivery = NotReady };
                 if (current.SessionKey != key)
                     return (current.Address == key.Address && !current.IsLive ? current : terminal) with { InitialDelivery = NotReady };
-                terminal = current;
+                terminal = current with { OutputCaptureWarning = outputWarning };
                 if (current.AgentState == "idle") break;
                 // Programs without OSC status reporting need time to start accepting input.
                 if (!current.Reported && current.AgentState == null && startup.Elapsed >= grace) break;
