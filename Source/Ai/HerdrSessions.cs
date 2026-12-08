@@ -170,7 +170,7 @@ internal sealed partial class HerdrSessions(
                 {
                     args.Add("-c"); args.Add(output.Override);
                     env = output.Env;
-                    outputWarning = null;
+                    outputWarning = "For long answers, open /hooks in Codex and trust the Canvas Stop hook. Review it again after restarting the agent.";
                 }
             }
             catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or JsonException or OperationCanceledException)

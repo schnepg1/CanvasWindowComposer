@@ -18,16 +18,39 @@ public sealed class CodexOutputNotifyTests
             await File.WriteAllTextAsync(launcher,
                 "@echo off\r\necho {\"id\":2,\"result\":{\"config\":{\"notify\":[]}}}\r\npowershell -NoProfile -Command Start-Sleep -Seconds 5\r\n");
             string wrapper = Path.Combine(root, "CanvasDesktop.exe");
-            var result = await CodexOutputNotify.PrepareAsync(launcher, root, card, null, default, wrapper);
+            var result = await CodexOutputNotify.PrepareAsync(launcher, root, card,
+                new Dictionary<string, string> { ["CODEX_HOME"] = root }, default, wrapper);
             Assert.NotNull(result);
             Assert.Contains("--codex-notify", result.Value.Override);
             Assert.False(File.Exists(Path.Combine(cardRoot, "current")));
+            using var hook = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(root, "hooks.json")));
+            var handler = hook.RootElement.GetProperty("hooks").GetProperty("Stop")[0].GetProperty("hooks")[0];
+            Assert.Contains("--codex-output-stop", handler.GetProperty("command").GetString());
         }
         finally
         {
             if (Directory.Exists(root)) Directory.Delete(root, true);
             if (Directory.Exists(cardRoot)) Directory.Delete(cardRoot, true);
         }
+    }
+
+    [Fact]
+    public void StopPayloadCapturesLargeUnicodeAsProvisional()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "canvas-stop-" + Guid.NewGuid().ToString("N"));
+        string card = Guid.NewGuid().ToString("N"), session = Guid.NewGuid().ToString("N");
+        string text = string.Concat(Enumerable.Repeat("long Ω answer\n", 12000));
+        try
+        {
+            string cardRoot = Path.Combine(root, card); Directory.CreateDirectory(cardRoot);
+            File.WriteAllText(Path.Combine(cardRoot, "current"), session);
+            string payload = JsonSerializer.Serialize(new { hook_event_name = "Stop", last_assistant_message = text });
+            CodexOutputNotify.Capture(payload, card + "/" + session, root, true);
+            using var data = JsonDocument.Parse(File.ReadAllText(Assert.Single(Directory.GetFiles(Path.Combine(cardRoot, session), "*.json"))));
+            Assert.Equal(text, data.RootElement.GetProperty("text").GetString());
+            Assert.True(data.RootElement.GetProperty("provisional").GetBoolean());
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
     [Fact]
