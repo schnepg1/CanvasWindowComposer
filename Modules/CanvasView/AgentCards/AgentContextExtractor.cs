@@ -18,7 +18,9 @@ public static class AgentContextExtractor
     {
         var visibleAnnotations = annotations.Where(source => !source.HiddenByDocking
             && !source.Item.InInventory && source.Item.DesktopId == desktopId).Select(source => source.Item).ToArray();
-        var freeNotes = visibleAnnotations.Where(note => note.Kind == AnnotationKind.Text && note.AgentTaskId.Length == 0).ToArray();
+        // Generated replies are outputs, not implicit instructions or context for the next turn.
+        var freeNotes = visibleAnnotations.Where(note => note.Kind == AnnotationKind.Text && note.AgentTaskId.Length == 0
+            && note.AgentOutputOwnerId == null).ToArray();
         var visiblePlaces = placeholders.Where(item => item.DesktopId == desktopId && !item.InInventory && !item.PinnedToScreen).ToArray();
         var visibleAreas = zones.Where(source => source.DesktopId == desktopId && !source.InInventory).Select(source => source.Zone).ToArray();
         var notes = freeNotes.Where(note => Intersects(center, radius, new(note.Bounds)))

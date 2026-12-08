@@ -11,6 +11,8 @@ namespace CanvasDesktop.Overlays;
 internal sealed partial class OverviewManager
 {
     private AnnotationPersistence? _annotationStore;
+    private bool _annotationLastSaveSucceeded;
+    private long _annotationSavedRevision = -1;
     private AnnotationDocument? _annotationDocument;
     private AnnotationCanvasTool? _annotationTool;
     private ConnectionCanvasTool? _connectionTool;
@@ -64,6 +66,7 @@ internal sealed partial class OverviewManager
         _annotationStore=new(path??Path.Combine(AppConfig.ConfigDir,"annotations.json"));
         _cameraBookmarks=new(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path??Path.Combine(AppConfig.ConfigDir,"annotations.json")))!,"camera-bookmarks.json"));
         _annotationDocument=_annotationStore.Document;
+        if (_annotationStore.Status == null) _annotationSavedRevision = _annotationDocument.Revision;
         _annotationTool = new(_annotationDocument, _annotationDesktop, item => AnnotationVisual.FitText(item), ResolveArrowEndpoint,
             card => AgentCardContext.ProjectAt(_placeholderWorkspace?.Document.Zones ?? [], card)?.ProjectFolderPath);
         _annotationTool.SetMode(AnnotationMode.Select);
@@ -164,7 +167,8 @@ internal sealed partial class OverviewManager
         if (_dockedTrayEdit is { } docked && DockedEditorPlacement(docked) == null)
             CancelAnnotationEdit();
         ObserveTourNotes();
-        _annotationStore?.Save();
+        _annotationLastSaveSucceeded = _annotationStore?.Save() == true;
+        if (_annotationLastSaveSucceeded) _annotationSavedRevision = _annotationDocument!.Revision;
         if (_annotationDocument!.LastChange==AnnotationChangeKind.Edit) _placeholderWorkspace?.ClearZoneRedoHistory(_annotationDocument.LastChangedDesktop);
         var available=SelectionItems().Select(i=>i.Key).ToHashSet();
         Selection.Replace(Selection.Ids.Where(available.Contains).ToArray());

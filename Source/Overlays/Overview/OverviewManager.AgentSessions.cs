@@ -33,6 +33,7 @@ internal sealed partial class OverviewManager
         // unfolded. Opening the drawer already requests an immediate refresh.
         _agentSessionsTimer.Tick += (_, _) =>
         {
+            RefreshCodexOutputs();
             if (_agentSessionsDrawer?.State.IsOpen == true) RefreshAgentSessions();
         };
     }
@@ -41,6 +42,7 @@ internal sealed partial class OverviewManager
     {
         if (to == OverviewMode.Zooming)
         {
+            RefreshCodexOutputs();
             _agentSessionsTimer?.Start();
             if (_agentSessionsDrawer == null) return;
             _agentSessionsDrawer.Present(true, _screens.PrimaryWorkingArea, ReduceAgentSessionsMotion);
