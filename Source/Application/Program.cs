@@ -18,6 +18,13 @@ internal static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == "--codex-output-stop")
+        {
+            try { CodexOutputNotify.HandleStop(Console.In.ReadToEnd()); }
+            catch { }
+            try { Console.Out.WriteLine("{}"); } catch { }
+            return;
+        }
         if (args.Length == 2 && args[0] == "--codex-notify")
         {
             CodexOutputNotify.Handle(args[1]);

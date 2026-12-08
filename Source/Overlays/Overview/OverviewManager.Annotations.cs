@@ -47,7 +47,7 @@ internal sealed partial class OverviewManager
     private string? _annotationError;
     public bool CanvasInputSuspended => _agentContextSession != null || DesktopHandoffPending || BackgroundEditorVisible || CanvasEditorInputSuspended;
     public bool OverviewHotkeySuspended => (CanvasEditorInputSuspended && _composerWindow == null) || _backgroundEditor?.IsChoosingImage == true;
-    private bool CanvasEditorInputSuspended => _missionWindows.Window?.IsActive == true || PeekWorking || PlacingWebResource || _webResourceDialogOpen || _desktopStopSurface != null || _settingsWindow?.IsVisible == true || _composerWindow != null || _annotationEditor != null || _shapeEditor != null || (_annotationTool?.HasPendingInteraction == true) || (_selectionTool?.HasPendingInteraction == true) || (_connectionTool?.HasPendingInteraction == true);
+    private bool CanvasEditorInputSuspended => _missionWindows.Window?.IsActive == true || PeekWorking || PlacingWebResource || _webResourceDialogOpen || _desktopStopSurface != null || _settingsWindow?.IsVisible == true || _composerWindow != null || _annotationEditor != null || _shapeEditor != null || _fullOutputWindow != null || (_annotationTool?.HasPendingInteraction == true) || (_selectionTool?.HasPendingInteraction == true) || (_connectionTool?.HasPendingInteraction == true);
 
     internal AnnotationDocument? Annotations => _annotationDocument;
     private bool HiddenByPlugDocking(CanvasAnnotation item) => _annotationDocument?.IsHiddenByPlugDocking(item) == true;
@@ -882,6 +882,7 @@ internal sealed partial class OverviewManager
 
     private void DisposeAnnotations()
     {
+        _fullOutputWindow?.Close();
         CancelCanvasComposer();
         CancelAnnotationEdit();
         _wm.WindowRemoving-=OnSelectionWindowRemoving;

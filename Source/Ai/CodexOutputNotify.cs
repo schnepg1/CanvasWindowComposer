@@ -76,6 +76,18 @@ internal static class CodexOutputNotify
                     if (!Directory.EnumerateFileSystemEntries(old).Any()) Directory.Delete(old);
                 if (Directory.EnumerateFiles(cardRoot, "*.json", SearchOption.AllDirectories).Take(500).Count() >= 500) return null;
                 Directory.CreateDirectory(Path.Combine(cardRoot, session));
+                if (environment != null && environment.TryGetValue("CODEX_HOME", out var home))
+                {
+                    // This is a separate, additive user-level hook source. Codex will
+                    // skip it until the operator explicitly trusts it through /hooks.
+                    if (wrapper.IndexOfAny(['%', '!', '"', '\r', '\n']) >= 0) return null;
+                    string hookFile = Path.Combine(home, "hooks.json");
+                    var handler = new { type = "command", command = "\"" + wrapper + "\" --codex-output-stop", timeout = 15 };
+                    var group = new { hooks = new[] { handler } };
+                    var hook = new { hooks = new { Stop = new[] { group } } };
+                    using var hookStream = new FileStream(hookFile, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                    JsonSerializer.Serialize(hookStream, hook);
+                }
                 var env = new Dictionary<string, string>(environment ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase)
                 {
                     [SessionVariable] = card.ToString("N") + "/" + session,
@@ -163,14 +175,25 @@ internal static class CodexOutputNotify
             }
         }
         catch { }
+        Capture(payload, sessionIdentity, root, stopHook: false);
+    }
+
+    internal static void HandleStop(string payload) => Capture(payload,
+        Environment.GetEnvironmentVariable(SessionVariable), Root, stopHook: true);
+
+    internal static void Capture(string payload, string? sessionIdentity, string root, bool stopHook)
+    {
         try
         {
             var identity = (sessionIdentity ?? "").Split('/');
             if (identity.Length != 2 || !Guid.TryParseExact(identity[0], "N", out _) || !Guid.TryParseExact(identity[1], "N", out _)) return;
             using var json = JsonDocument.Parse(payload);
             var obj = json.RootElement;
-            if (!obj.TryGetProperty("type", out var type) || type.GetString() != "agent-turn-complete"
-                || !obj.TryGetProperty("last-assistant-message", out var message) || message.ValueKind != JsonValueKind.String
+            string typeField = stopHook ? "hook_event_name" : "type";
+            string expectedType = stopHook ? "Stop" : "agent-turn-complete";
+            string messageField = stopHook ? "last_assistant_message" : "last-assistant-message";
+            if (!obj.TryGetProperty(typeField, out var type) || type.GetString() != expectedType
+                || !obj.TryGetProperty(messageField, out var message) || message.ValueKind != JsonValueKind.String
                 || string.IsNullOrWhiteSpace(message.GetString())) return;
             string cardRoot = Path.Combine(root, identity[0]);
             if (File.ReadAllText(Path.Combine(cardRoot, "current")) != identity[1]) return;
@@ -189,7 +212,7 @@ internal static class CodexOutputNotify
             long sequence = Process.GetCurrentProcess().StartTime.ToUniversalTime().Ticks;
             string destination = Path.Combine(directory, sequence.ToString("D19") + "-" + Guid.NewGuid().ToString("N") + ".json");
             string temporary = destination + ".tmp";
-            File.WriteAllText(temporary, JsonSerializer.Serialize(new { text = message.GetString(), sequence }));
+            File.WriteAllText(temporary, JsonSerializer.Serialize(new { text = message.GetString(), sequence, provisional = stopHook }));
             File.Move(temporary, destination);
             }
             finally { mutex.ReleaseMutex(); }

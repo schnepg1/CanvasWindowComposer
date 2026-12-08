@@ -39,9 +39,36 @@ public sealed class AgentOutputProjectionTests
     [Fact]
     public void OversizeAnswerIsMarkedAndFitsDocumentLimit()
     {
-        var result = AgentOutputProjection.Project(Owner(), null, new string('x', 11000), 1, false);
+        var result = AgentOutputProjection.Project(Owner(), null, new string('x', 11000), 1, false, new string('A', 64));
         Assert.True(result.Output.Text.Length <= AnnotationDocument.MaximumTextLength);
-        Assert.EndsWith("[Answer truncated on canvas.]", result.Output.Text);
+        Assert.EndsWith("[Preview shortened. Right-click and choose Open full answer.]", result.Output.Text);
+        Assert.Equal(new string('A', 64), result.Output.AgentOutputFullKey);
+    }
+
+    [Fact]
+    public void FullAnswerRoundTripsAndRejectsTamperedOrUnsafeKeys()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "canvas-answer-" + Guid.NewGuid().ToString("N"));
+        var owner = Owner();
+        string text = string.Concat(Enumerable.Repeat("Unicode Ω and line\n", 20000));
+        try
+        {
+            string key = AgentOutputFiles.Store(root, owner.Id, text);
+            Assert.Equal(text, AgentOutputFiles.Read(root, owner.Id, key));
+            Assert.Null(AgentOutputFiles.Read(root, owner.Id, "../answer"));
+            File.WriteAllText(Path.Combine(root, owner.Id.ToString("N"), "answers", key + ".txt"), "tampered");
+            Assert.Null(AgentOutputFiles.Read(root, owner.Id, key));
+            Assert.Equal(key, AgentOutputFiles.Store(root, owner.Id, text));
+            Assert.Equal(text, AgentOutputFiles.Read(root, owner.Id, key));
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public void StopCandidateIsExplicitlyProvisional()
+    {
+        var result = AgentOutputProjection.Project(Owner(), null, "answer", 1, false, provisional: true);
+        Assert.StartsWith("[Provisional answer", result.Output.Text);
     }
 
     [Fact]

@@ -243,6 +243,12 @@ internal sealed partial class OverviewManager
                 else
                 {
                     menu = _annotationContextMenu = new ContextMenuStrip();
+                    if (note.AgentOutputFullCardId != null && note.AgentOutputFullKey != null)
+                    {
+                        var fullAnswer = new ToolStripMenuItem("Open full answer…");
+                        fullAnswer.Click += (_, _) => pass.BeginInvoke(() => ShowFullCodexOutput(note.Id));
+                        menu.Items.Add(fullAnswer);
+                    }
                     var putInBackpack = new ToolStripMenuItem("Put in backpack");
                     putInBackpack.Click += (_, _) => pass.BeginInvoke(() =>
                     {

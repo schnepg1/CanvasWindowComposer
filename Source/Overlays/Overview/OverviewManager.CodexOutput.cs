@@ -10,7 +10,9 @@ namespace CanvasDesktop.Overlays;
 internal sealed partial class OverviewManager
 {
     private bool _readingCodexOutput;
-    internal sealed record CodexOutputItem(Guid Card, string Session, string File, string Text, long Sequence);
+    private System.Windows.Window? _fullOutputWindow;
+    internal sealed record CodexOutputItem(Guid Card, string Session, string File, string Text, long Sequence,
+        string? FullKey = null, bool Provisional = false);
     internal static CodexOutputItem LatestOutput(System.Collections.Generic.IEnumerable<CodexOutputItem> items) =>
         items.OrderByDescending(item => item.Sequence).First();
     internal static bool OutputSequenceSaved(long sequence, long currentSequence, long savedRevision, long revision) =>
@@ -24,6 +26,43 @@ internal sealed partial class OverviewManager
         {
             CodexOutputNotify.Deactivate(id);
         }
+    }
+
+    private async void ShowFullCodexOutput(Guid noteId)
+    {
+        if (_disposed || _fullOutputWindow != null || _annotationDocument?.Items.FirstOrDefault(x => x.Id == noteId) is not { } note
+            || note.AgentOutputFullCardId is not { } card || note.AgentOutputFullKey is not { } key) return;
+        string? text;
+        try { text = await Task.Run(() => AgentOutputFiles.Read(CodexOutputNotify.Root, card, key)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { text = null; }
+        if (_disposed || _fullOutputWindow != null) return;
+        if (_annotationDocument?.Items.FirstOrDefault(x => x.Id == noteId) is not { } current
+            || current.AgentOutputFullCardId != card || current.AgentOutputFullKey != key) return;
+        if (text == null)
+        {
+            System.Windows.Forms.MessageBox.Show("The full answer file is unavailable or has changed.", "Canvas answer",
+                System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Warning);
+            return;
+        }
+        var editor = new System.Windows.Controls.TextBox
+        {
+            Text = text, IsReadOnly = true, AcceptsReturn = true, TextWrapping = System.Windows.TextWrapping.Wrap,
+            VerticalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Disabled,
+            FontSize = 14, Padding = new System.Windows.Thickness(14)
+        };
+        var window = new System.Windows.Window { Title = "Full agent answer", Content = editor,
+            Width = 760, Height = 620, MinWidth = 350, MinHeight = 250,
+            WindowStartupLocation = System.Windows.WindowStartupLocation.CenterOwner };
+        if (CanvasPanelOwner != IntPtr.Zero) new System.Windows.Interop.WindowInteropHelper(window).Owner = CanvasPanelOwner;
+        _fullOutputWindow = window;
+        const string layer = "FullCodexOutput";
+        _layerCoordinator.Register(CanvasLayerTier.ModalDialogs, layer,
+            () => CanvasZOrder.PlaceAtCeiling(new System.Windows.Interop.WindowInteropHelper(window).Handle, ShouldClampCanvasPanelsBelowTaskbar),
+            () => window.IsVisible);
+        window.Loaded += (_, _) => _layerCoordinator.RaiseAbove(CanvasLayerTier.ContextPopups);
+        try { window.ShowDialog(); }
+        finally { _layerCoordinator.Unregister(layer); _fullOutputWindow = null; }
     }
 
     private async void RefreshCodexOutputs()
@@ -63,12 +102,19 @@ internal sealed partial class OverviewManager
                 {
                     try
                     {
-                        if (new FileInfo(file).Length > 4_000_000) { File.Delete(file); continue; }
+                        // Keep oversized queue entries rather than discarding an answer.
+                        if (new FileInfo(file).Length > 64_000_000) continue;
                         using var data = JsonDocument.Parse(File.ReadAllText(file));
                         if (data.RootElement.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.String
                             && text.GetString() is { Length: > 0 } value
                             && data.RootElement.TryGetProperty("sequence", out var sequence) && sequence.TryGetInt64(out long order))
-                            result.Add(new(card, session, file, value, order));
+                        {
+                            string? key = value.Length > AnnotationDocument.MaximumTextLength - 200
+                                ? AgentOutputFiles.Store(CodexOutputNotify.Root, card, value) : null;
+                            bool provisional = data.RootElement.TryGetProperty("provisional", out var provisionalValue)
+                                && provisionalValue.ValueKind == JsonValueKind.True;
+                            result.Add(new(card, session, file, value, order, key, provisional));
+                        }
                         else File.Delete(file);
                     }
                     catch (JsonException) { try { File.Delete(file); } catch (IOException) { } }
@@ -102,7 +148,8 @@ internal sealed partial class OverviewManager
         }
         if (existing != null && _annotationEditor?.CurrentItem.Id == existing.Id) return false;
         if (string.IsNullOrWhiteSpace(item.Text)) return false;
-        var projection = AgentOutputProjection.Project(owner, existing, item.Text, item.Sequence, priorSession);
+        var projection = AgentOutputProjection.Project(owner, existing, item.Text, item.Sequence, priorSession,
+            item.FullKey, item.Provisional);
         try
         {
             CanvasAnnotation[] changes = projection.Detached == null
