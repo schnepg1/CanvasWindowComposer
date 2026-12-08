@@ -16,6 +16,7 @@ internal sealed partial class OverviewManager
     private CancellationTokenSource? _focusedTaskRequest;
     private GuidianSession? _focusedTaskSession;
     private GuidianSnapshot? _focusedTaskSnapshot;
+    private DateTimeOffset _lastFocusedTaskAttempt;
     private bool _focusedTaskAttached;
 
     internal FocusedTaskWindow? FocusedTaskWindow => _focusedTaskWindow;
@@ -61,6 +62,7 @@ internal sealed partial class OverviewManager
     {
         if (_disposed || _focusedTaskRequest != null) return;
         GuidianSession session = Guidian;
+        if (!ReferenceEquals(_focusedTaskSession, session)) _lastFocusedTaskAttempt = default;
         var request = new CancellationTokenSource();
         _focusedTaskRequest = request;
         try
@@ -72,6 +74,10 @@ internal sealed partial class OverviewManager
                 _focusedTaskSession.StateChanged += OnGuidianStateChanged;
             }
             PostFocusedTask(session.Snapshot);
+            var now = DateTimeOffset.UtcNow;
+            var lastSuccess = session.Snapshot.RefreshedAt ?? default;
+            if (!ShouldRefreshFocusedTask(now, _lastFocusedTaskAttempt, lastSuccess)) return;
+            _lastFocusedTaskAttempt = now;
             await session.RefreshAsync(request.Token);
             if (_disposed || request.IsCancellationRequested) return;
             PostFocusedTask(session.Snapshot);
@@ -87,6 +93,9 @@ internal sealed partial class OverviewManager
             request.Dispose();
         }
     }
+
+    internal static bool ShouldRefreshFocusedTask(DateTimeOffset now, DateTimeOffset lastAttempt, DateTimeOffset lastSuccess)
+        => now - lastAttempt >= FocusedTaskRefreshInterval && now - lastSuccess >= FocusedTaskRefreshInterval;
 
     private void OnGuidianStateChanged(GuidianSnapshot snapshot) => PostFocusedTask(snapshot);
 

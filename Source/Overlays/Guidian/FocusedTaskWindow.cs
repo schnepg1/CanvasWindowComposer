@@ -83,7 +83,7 @@ internal sealed class FocusedTaskWindow : CanvasPanelWindow, IDisposable
         int width = (int)Math.Ceiling((desired.Width > 0 ? Math.Min(320, desired.Width) : 280) * dpi.DpiScaleX);
         int height = (int)Math.Ceiling((desired.Height > 0 ? desired.Height : 44) * dpi.DpiScaleY);
         int left = _work.Left + (int)Math.Round(16 * dpi.DpiScaleX);
-        int top = _work.Top + (int)Math.Round(16 * dpi.DpiScaleY);
+        int top = _work.Top + (int)Math.Round(72 * dpi.DpiScaleY);
 
         var bounds = new ScreenRect(left, top, width, height);
         if (_bounds == bounds) return;
