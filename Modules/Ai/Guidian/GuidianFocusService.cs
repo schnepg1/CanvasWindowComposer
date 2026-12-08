@@ -48,7 +48,9 @@ public sealed class GuidianFocusService(IGuidianMcp mcp)
                 new Dictionary<string, object?>
                 {
                     ["userId"] = userId,
-                    ["roadmapId"] = roadmap.Id,
+                    ["roadmapId"] = long.TryParse(roadmap.Id, System.Globalization.NumberStyles.None,
+                        System.Globalization.CultureInfo.InvariantCulture, out long numericId) && numericId > 0
+                        ? numericId : roadmap.Id,
                     ["limit"] = PageSize,
                     ["offset"] = page * PageSize
                 }, cancellation).ConfigureAwait(false);

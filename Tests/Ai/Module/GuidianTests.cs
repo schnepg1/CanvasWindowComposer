@@ -37,11 +37,15 @@ public class GuidianTests
 
     private sealed class FakeMcp(Func<string, string> respond) : IGuidianMcp
     {
+        public IReadOnlyDictionary<string, object?>? LastArguments { get; private set; }
         public Task InitializeAsync(CancellationToken cancellationToken) => Task.CompletedTask;
         public Task<IReadOnlyList<string>> ListToolsAsync(CancellationToken cancellationToken)
             => Task.FromResult<IReadOnlyList<string>>([]);
         public Task<JsonDocument> CallToolAsync(string name, IReadOnlyDictionary<string, object?> arguments, CancellationToken cancellationToken)
-            => Task.FromResult(JsonDocument.Parse(respond(name)));
+        {
+            LastArguments = arguments;
+            return Task.FromResult(JsonDocument.Parse(respond(name)));
+        }
         public Task EndSessionAsync(CancellationToken cancellationToken) => Task.CompletedTask;
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
@@ -235,6 +239,22 @@ public class GuidianTests
 
         Assert.Equal("u-1", account.UserId);
         Assert.Equal("pro", account.SubscriptionTier);
+    }
+
+    [Fact]
+    public async Task NumericGuidianIdsFindFocusAndSendNumericRoadmapId()
+    {
+        var mcp = new FakeMcp(name => name switch
+        {
+            "get_my_account" => "{\"account\":{\"userId\":\"u1\"}}",
+            "list_roadmaps" => "{\"roadmaps\":[{\"id\":42,\"title\":\"Roadmap\"}]}",
+            _ => "{\"roadmap\":{\"milestones\":[{\"id\":7,\"title\":\"Milestone\",\"aiFocus\":true,\"subtasks\":[{\"id\":9,\"milestoneId\":7,\"title\":\"Task\",\"completed\":false,\"position\":2}]}]}}"
+        });
+        var result = await new GuidianFocusService(mcp).LoadAsync(default);
+        Assert.Equal("Task", result.Focus!.Title);
+        Assert.Equal(42L, Assert.IsType<long>(mcp.LastArguments!["roadmapId"]));
+        using var flat = JsonDocument.Parse("{\"subtasks\":[{\"id\":9,\"milestoneId\":7,\"title\":\"Task\"}]}");
+        Assert.Single(GuidianProjections.ParseSubtasks(flat.RootElement, "7"));
     }
 
     [Fact]

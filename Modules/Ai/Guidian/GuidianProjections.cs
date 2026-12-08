@@ -73,7 +73,7 @@ public static class GuidianProjections
         var roadmaps = new List<GuidianRoadmap>();
         foreach (JsonElement item in array.Value.EnumerateArray())
         {
-            string id = FindString(item, "id", "roadmapId", "_id") ?? string.Empty;
+            string id = FindId(item, "id", "roadmapId", "_id") ?? string.Empty;
             if (id.Length == 0) continue;
             roadmaps.Add(new GuidianRoadmap(id, FindString(item, "name", "title", "label") ?? "Roadmap"));
         }
@@ -88,7 +88,7 @@ public static class GuidianProjections
         var milestones = new List<GuidianMilestone>();
         foreach (JsonElement item in array.Value.EnumerateArray())
         {
-            string id = FindString(item, "id", "milestoneId", "_id") ?? string.Empty;
+            string id = FindId(item, "id", "milestoneId", "_id") ?? string.Empty;
             if (id.Length == 0) continue;
             milestones.Add(new GuidianMilestone(
                 id,
@@ -108,11 +108,11 @@ public static class GuidianProjections
         var subtasks = new List<GuidianSubtask>();
         foreach (JsonElement item in array.Value.EnumerateArray())
         {
-            string id = FindString(item, "id", "subtaskId", "taskId", "_id") ?? string.Empty;
+            string id = FindId(item, "id", "subtaskId", "taskId", "_id") ?? string.Empty;
             if (id.Length == 0) continue;
             if (milestoneId != null)
             {
-                string? parent = FindString(item, "milestoneId", "milestone_id", "parentId");
+                string? parent = FindId(item, "milestoneId", "milestone_id", "parentId");
                 if (!string.Equals(parent, milestoneId, StringComparison.Ordinal)) continue;
             }
             subtasks.Add(new GuidianSubtask(
@@ -187,6 +187,19 @@ public static class GuidianProjections
 
     private static string Normalize(string name)
         => new(name.Where(character => char.IsLetterOrDigit(character)).Select(char.ToLowerInvariant).ToArray());
+
+    private static string? FindId(JsonElement element, params string[] names)
+    {
+        foreach (string name in names)
+        {
+            JsonElement? value = FindValue(element, name);
+            if (value is { ValueKind: JsonValueKind.String } text && !string.IsNullOrWhiteSpace(text.GetString()))
+                return text.GetString()!.Trim();
+            if (value is { ValueKind: JsonValueKind.Number } number && number.TryGetInt64(out long id) && id > 0)
+                return id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        return null;
+    }
 
     private static string? FindString(JsonElement element, params string[] names)
     {
