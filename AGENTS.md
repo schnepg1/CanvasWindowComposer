@@ -20,6 +20,7 @@ rules live in the subsystem guides below; read the one for the area you touch.
 | `Source/Artwork/` | [Source/Artwork/AGENTS.md](Source/Artwork/AGENTS.md) | Card and icon artwork, logos, and their caches. |
 | `Source/Ai/` | [Source/Ai/AGENTS.md](Source/Ai/AGENTS.md) | Herdr agent sessions, CLI named-pipe IPC, skill library, DPAPI token store. |
 | `Modules/CanvasView/` | [Modules/CanvasView/AGENTS.md](Modules/CanvasView/AGENTS.md) | UI-free canvas model, geometry, annotations, zones. |
+| `Modules/Kanban/` | [Modules/Kanban/AGENTS.md](Modules/Kanban/AGENTS.md) | UI-free project boards, dependency rules and task lifecycle. |
 | `Modules/Ai/` | [Modules/Ai/AGENTS.md](Modules/Ai/AGENTS.md) | UI-free agent/session/model contracts. |
 | `Modules/Dictation/` | [Modules/Dictation/AGENTS.md](Modules/Dictation/AGENTS.md) | UI-free dictation state machine, SSE client, server bootstrapper. |
 | `Native/` | [Native/AGENTS.md](Native/AGENTS.md) | C++ mouse filter and input host. |

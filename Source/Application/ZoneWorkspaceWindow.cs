@@ -41,6 +41,7 @@ internal sealed class ZoneWorkspaceWindow : FluentWindow
     private readonly Action<bool>? _replay;
     private readonly Action<Guid>? _chooseProjectFolder;
     private readonly Func<SkillLibraryService>? _skillLibrary;
+    private readonly Action<Guid>? _openBoard;
 
     private readonly TextBox _search = new()
     {
@@ -69,6 +70,7 @@ internal sealed class ZoneWorkspaceWindow : FluentWindow
     private Button _jumpButton = null!;
     private Button _removeButton = null!;
     private Button _membersButton = null!;
+    private Button _boardButton = null!;
     private Button _folderButton = null!;
     private Button _skillsButton = null!;
     private System.Windows.Controls.CheckBox _ignoreProjectSkillsBox = null!;
@@ -99,11 +101,11 @@ internal sealed class ZoneWorkspaceWindow : FluentWindow
     public ZoneWorkspaceWindow(IZoneCommands zones, ZoneNavigation navigation, Action draw,
         Func<string?> status, IZoneLayoutCommands? history = null, Action<bool>? replay = null,
         Action<Guid>? exportWorkflow = null, Action<Guid>? chooseProjectFolder = null,
-        Func<SkillLibraryService>? skillLibrary = null)
+        Func<SkillLibraryService>? skillLibrary = null, Action<Guid>? openBoard = null)
     {
         _zones = zones; _navigation = navigation; _draw = draw; _statusOf = status;
         _history = history; _replay = replay; _chooseProjectFolder = chooseProjectFolder;
-        _skillLibrary = skillLibrary;
+        _skillLibrary = skillLibrary; _openBoard = openBoard;
         CanvasZOrder.AttachWpfClampHook(this, () => Topmost && (ClampBelowTaskbar?.Invoke() ?? true));
 
         Title = "Projects · Canvas";
@@ -312,6 +314,15 @@ internal sealed class ZoneWorkspaceWindow : FluentWindow
         _membersButton.Margin = new Thickness(0, 8, 0, 0);
         _editor.Children.Add(_membersButton);
 
+        _boardButton = DetailButton("Open board…", () =>
+        {
+            if (SelectedArea is { } area) _openBoard?.Invoke(area.Id);
+        });
+        _boardButton.Name = "OpenProjectBoard";
+        _boardButton.Margin = new Thickness(0, 8, 0, 0);
+        _boardButton.Visibility = _openBoard == null ? Visibility.Collapsed : Visibility.Visible;
+        _editor.Children.Add(_boardButton);
+
         _folderButton = DetailButton("Choose project folder…", () =>
         {
             if (SelectedArea is { } area) _chooseProjectFolder?.Invoke(area.Id);
@@ -500,6 +511,7 @@ internal sealed class ZoneWorkspaceWindow : FluentWindow
         bool editable = area is { IsTemporaryArea: false, IsMission: false };
         _jumpButton.IsEnabled = area != null;
         _membersButton.IsEnabled = editable;
+        _boardButton.IsEnabled = _openBoard != null && editable;
         _removeButton.IsEnabled = editable;
         _folderButton.IsEnabled = _chooseProjectFolder != null && editable;
         _folderPath.Text = area?.ProjectFolderPath ?? "";
@@ -635,7 +647,7 @@ internal sealed class ZoneWorkspaceWindow : FluentWindow
     private void Remove()
     {
         if (SelectedArea is not { } area) return;
-        if (MessageBox.Show(this, $"Remove the area ‘{area.Name}’? Its windows and files will stay in place.",
+        if (MessageBox.Show(this, $"Remove the area ‘{area.Name}’? Its project board and tasks will be deleted with the area; its windows and files will stay in place.",
             "Remove area", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
         bool saved = _zones.Remove(area.Id);
         if (!saved) Report(_statusOf() ?? "Removal is in memory; saving failed.");

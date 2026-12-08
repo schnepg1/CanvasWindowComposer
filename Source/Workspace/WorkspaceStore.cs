@@ -8,6 +8,8 @@ namespace CanvasDesktop.Workspace;
 
 internal sealed class WorkspaceStore : IWorkspaceStore
 {
+    internal const int CurrentVersion = 2;
+    internal const int MaximumFileBytes = 16 * 1024 * 1024;
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true, IncludeFields = true };
     public string FilePath { get; }
 
@@ -23,9 +25,14 @@ internal sealed class WorkspaceStore : IWorkspaceStore
             if (!File.Exists(path)) continue;
             try
             {
-                if (new FileInfo(path).Length > 16 * 1024 * 1024) throw new InvalidDataException("Workspace file is too large.");
+                if (new FileInfo(path).Length > MaximumFileBytes) throw new InvalidDataException("Workspace file is too large.");
                 var doc = JsonSerializer.Deserialize<WorkspaceDocument>(File.ReadAllText(path), JsonOptions)
                     ?? throw new InvalidDataException("Empty workspace file.");
+                if (doc.Version == 1)
+                {
+                    doc.Version = CurrentVersion;
+                    doc.KanbanBoards ??= new List<KanbanBoard>();
+                }
                 Validate(doc);
                 if (path != FilePath)
                 {
@@ -35,7 +42,7 @@ internal sealed class WorkspaceStore : IWorkspaceStore
                 }
                 return doc;
             }
-            catch (Exception ex) when (ex is IOException || ex is JsonException || ex is UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is JsonException || ex is UnauthorizedAccessException)
             { failure = ex; }
         }
         throw new IOException("Could not read the workspace or its backup. Existing files were preserved.", failure);
@@ -52,6 +59,7 @@ internal sealed class WorkspaceStore : IWorkspaceStore
             using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
             {
                 JsonSerializer.Serialize(stream, document, JsonOptions);
+                if (stream.Length > MaximumFileBytes) throw new InvalidDataException("Workspace file is too large.");
                 stream.Flush(flushToDisk: true);
             }
             if (File.Exists(FilePath)) File.Replace(temp, FilePath, FilePath + ".bak");
@@ -62,9 +70,10 @@ internal sealed class WorkspaceStore : IWorkspaceStore
 
     private static void Validate(WorkspaceDocument doc)
     {
-        if (doc.Version != 1 || doc.Items == null || doc.Cameras == null || doc.Items.Count > 2000
+        if (doc.Version != CurrentVersion || doc.Items == null || doc.Cameras == null || doc.Items.Count > 2000
             || doc.Zones == null || doc.Zones.Count(z => z == null || !z.IsTemporaryArea) > ZoneService.MaximumZones
             || doc.Zones.Count > ZoneService.MaximumZones * 2 || doc.TemporaryAreas == null
+            || doc.KanbanBoards == null
             || doc.PendingPlacementAdoptions == null || doc.PendingPlacementAdoptions.Count > 20000)
             throw new InvalidDataException("Unsupported or invalid workspace format.");
         var ids = new HashSet<Guid>();
@@ -85,6 +94,7 @@ internal sealed class WorkspaceStore : IWorkspaceStore
                 throw new InvalidDataException("Invalid workspace item.");
         }
         var zoneIds = new HashSet<Guid>();
+        var zonesById = new Dictionary<Guid, WorkspaceZone>();
         WorkspaceCopies.Normalize(doc);
         var temporaryDesktops = new HashSet<Guid>();
         var itemsById = new Dictionary<Guid, WorkspaceItem>();
@@ -102,10 +112,24 @@ internal sealed class WorkspaceStore : IWorkspaceStore
                 || !ZoneService.ValidName(zone.Name) || !ZoneService.ValidColor(zone.Color)
                 || !ZoneGeometry.ValidBounds(zone.Bounds) || zone.ItemIds == null || zone.ItemIds.Count > 2000)
                 throw new InvalidDataException("Invalid workspace zone.");
+            zonesById.Add(zone.Id, zone);
             var memberIds = new HashSet<Guid>();
             foreach (var id in zone.ItemIds)
                 if (!memberIds.Add(id) || !itemsById.TryGetValue(id, out var item) || item.DesktopId != zone.DesktopId)
                     throw new InvalidDataException("Invalid workspace zone membership.");
+        }
+        var boardIds = new HashSet<Guid>();
+        var boardProjects = new HashSet<Guid>();
+        var taskIds = new HashSet<Guid>();
+        foreach (var board in doc.KanbanBoards)
+        {
+            if (board == null || !KanbanRules.TryValidate(board, out _) || !boardIds.Add(board.Id)
+                || !boardProjects.Add(board.ProjectId)
+                || !zonesById.TryGetValue(board.ProjectId, out var project)
+                || project.IsTemporaryArea || project.IsMission)
+                throw new InvalidDataException("Invalid project board or project identity.");
+            foreach (var task in board.Tasks)
+                if (!taskIds.Add(task.Id)) throw new InvalidDataException("Task IDs must be globally unique.");
         }
         foreach (var c in doc.Cameras.Values)
             if (c == null || !double.IsFinite(c.X) || !double.IsFinite(c.Y)

@@ -135,6 +135,8 @@ public class ZoneWorkspaceViewTests
                 Assert.True(borderOnly.IsChecked);
                 Assert.False(everything.IsChecked);
                 Assert.Equal(ZoneDeleteMode.BorderOnly, getResult());
+                Assert.All(radios, radio => Assert.Contains(Descendants(radio).OfType<TextBlock>(),
+                    text => text.Text.Contains("project board") && text.Text.Contains("tasks")));
 
                 everything.IsChecked = true;
                 Assert.Equal(ZoneDeleteMode.Everything, getResult());

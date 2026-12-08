@@ -25,6 +25,7 @@
     <Compile Include="..\Tools\PerformanceHarness\PresentationProfile.cs" Link="Harness\PresentationProfile.cs" />
     <Using Include="Xunit" />
     <Using Include="CanvasDesktop.Core" />
+    <Using Include="CanvasDesktop.Kanban" />
     <Using Include="CanvasDesktop.Workspace" />
     <Using Include="CanvasDesktop.Artwork" />
     <Using Include="CanvasDesktop.Overlays" />

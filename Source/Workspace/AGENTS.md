@@ -8,11 +8,12 @@ first.
 
 | Files | Responsibility |
 | :--- | :--- |
-| `WorkspaceModels.cs`, `WorkspaceContracts.cs`, `ZoneContracts.cs` | Persisted data and interfaces. |
+| `WorkspaceModels.cs`, `WorkspaceContracts.cs`, `ZoneContracts.cs`, `KanbanContracts.cs` | Persisted data and interfaces. |
 | `WorkspacePersistence.cs`, `WorkspaceStore.cs` | Atomic JSON save/load, `.bak` recovery. |
 | `WorkspaceService*.cs` | Command surface used by the UI and the tray. |
 | `WorkspaceMatcher.cs`, `WorkspaceTargetIdentity.cs`, `WorkspaceWindowInspector.cs` | Re-identifying windows across restarts. |
-| `ZoneService.cs`, `ZoneHierarchy.cs`, `ZoneLayoutPlanner.cs` | Areas, membership, layout. |
+| `ZoneService.cs`, `ZoneHierarchy.cs`, `ZoneLayoutPlanner.cs` | Areas, membership, layout and project-board removal. |
+| `KanbanService.cs` | Active-desktop project guard, detached board reads and Workspace-backed task commands. |
 | `WebDestinationParser.cs`, `ChromeProfiles.cs` | Web resource targets; `Source/Artwork` owns artwork. |
 
 ## Hard invariants

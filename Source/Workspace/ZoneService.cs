@@ -58,6 +58,7 @@ internal sealed class ZoneService : IZoneCommands, IZoneNavigationSource
         var zone = Find(id);
         if (zone == null || zone.IsTemporaryArea || zone.IsMission) return false;
         _document.Zones.Remove(zone);
+        _document.KanbanBoards.RemoveAll(board => board.ProjectId == id);
         return Persist();
     }
 

@@ -1,5 +1,7 @@
 using System;
+using System.Linq;
 using System.Windows.Forms.Integration;
+using System.Windows.Interop;
 
 namespace CanvasDesktop.Overlays;
 
@@ -39,7 +41,7 @@ internal sealed class ZoneUi : IDisposable
             _window = new ZoneWorkspaceWindow(_workspace.Zones, _navigation, _overview.BeginZone,
                 () => _workspace.Status, _workspace, OnZoneHistoryRequested,
                 id => _overview.ExportCurrentWorkflowToClipboard(id), ChooseProjectFolder,
-                _overview.EnsureSkillLibrary);
+                _overview.EnsureSkillLibrary, OpenBoard);
             _window.Closed += (_, _) => { _window = null; _overview.AttachZoneWindow(null); };
             ElementHost.EnableModelessKeyboardInterop(_window);
         }
@@ -52,6 +54,25 @@ internal sealed class ZoneUi : IDisposable
 
     private void ChooseProjectFolder(Guid id)
         => WorkspaceDialogs.ChooseProjectFolder(null, _workspace, id, report: msg => _window?.Report(msg), wpfOwner: _window);
+
+    private void OpenBoard(Guid id)
+    {
+        if (_disposed || _window == null) return;
+        var zone = _workspace.Zones.Items.FirstOrDefault(candidate => candidate.Id == id);
+        if (zone == null || zone.IsMission || zone.IsTemporaryArea)
+        {
+            _window.Report("The project board is unavailable because this area is no longer a regular project on the active desktop.");
+            return;
+        }
+        var board = new ProjectBoardWindow(_workspace.Zones, _workspace.Kanban, id);
+        try { board.Owner = _window; }
+        catch (InvalidOperationException)
+        {
+            var owner = new WindowInteropHelper(_window).Handle;
+            if (owner != IntPtr.Zero) new WindowInteropHelper(board).Owner = owner;
+        }
+        board.ShowDialog();
+    }
 
     private void OnModeChanged(OverviewMode from, OverviewMode to) => _overview.AttachZoneWindow(_window);
 

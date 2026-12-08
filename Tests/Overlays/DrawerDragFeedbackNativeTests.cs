@@ -176,6 +176,8 @@ public class DrawerDragFeedbackNativeTests
             Assert.True(drawer.State.IsOpen);
             Assert.Same(bag.Panel, Mouse.Captured);
             drag.Cancel();
+            // Cancellation clears the drop target, not pointer hover; explicitly leave before checking expiry.
+            drawer.State.SetHovered(false, Environment.TickCount64);
             drawer.Advance(Environment.TickCount64 + TemporaryDrawerState.PeekMilliseconds + 1);
             Assert.False(drawer.State.IsOpen);
         });

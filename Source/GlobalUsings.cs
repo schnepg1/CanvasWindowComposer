@@ -1,5 +1,6 @@
 global using Windows.Win32;
 global using CanvasDesktop.CanvasView;
+global using CanvasDesktop.Kanban;
 global using CanvasDesktop.Ai;
 global using CanvasDesktop.Core;
 global using CanvasDesktop.Workspace;
