@@ -29,6 +29,12 @@ Turns your Windows desktop into an infinite, pannable, zoomable canvas. Middle-c
 - **Project areas** — Draw named, colored zones, assign saved places, move groups, resize boundaries, undo/redo layouts, and jump back to projects. Areas save per virtual desktop. Open with **Z** in the overview, from **More → Project areas…**, or from the tray. See [project areas](Docs/project-areas.md).
 - **Projects window** — One Fluent panel for every project task: search areas, members, or paths; expand member lists; jump to areas; focus or reopen members; and rename, recolor, choose members for, or remove the selected area. Open it with **P** or **Z** in the overview, from **More → Projects…**, or from the tray.
 
+### Codex answer cards
+
+To show completed answers from a Herdr-managed Codex agent, right-click its agent card and select **Show completed answers on canvas (restart agent)**, then restart that agent. Canvas creates a text card beside the agent and updates it with later answers. Moving the answer card preserves its position. Editing it makes it an independent note and the next answer gets a new card. Deleting the generated card turns capture off when the next answer arrives. Answer cards are saved with the canvas and are not automatically included in the agent's context.
+
+Canvas keeps the existing Codex notifier and forwards its notifications. If the notifier configuration cannot be resolved safely, the agent still starts and its card reports that output capture is unavailable. Codex sends notifications as Windows command-line arguments; very long answers may exceed the system limit and never reach Canvas. Answers that do arrive are visibly truncated on the card at 10,000 characters. File links remain part of the text; this version does not automatically create file cards.
+
 ## Controls
 
 Open **Controls** in the top-right corner of canvas mode for the full reference.
