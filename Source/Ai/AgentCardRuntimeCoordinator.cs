@@ -76,6 +76,15 @@ internal sealed class AgentCardRuntimeCoordinator(
             state?.Feedback?.Status == AgentDeliveryStatus.Unconfirmed);
     }
 
+    // A changed capture preference supersedes the informational setup notice, but
+    // must not erase a delivery failure or an unconfirmed-send warning.
+    public void ClearAcceptedFeedback(Guid card)
+    {
+        if (_observations.TryGetValue(card, out var state)
+            && state.Feedback?.Status == AgentDeliveryStatus.Accepted)
+            _observations[card] = state with { Feedback = null };
+    }
+
     public void Observe(Guid card, HerdrSessions.Terminal? terminal, AgentPromptContext context, bool connected)
     {
         _operations.TryGetValue(card, out var operation);

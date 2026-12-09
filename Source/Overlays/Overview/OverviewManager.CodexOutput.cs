@@ -21,8 +21,10 @@ internal sealed partial class OverviewManager
     private void ToggleCodexOutput(Guid id)
     {
         if (_annotationDocument?.Items.FirstOrDefault(x => x.Id == id && x.IsAgentCard()) is not { } card) return;
-        _annotationDocument.Update(card with { AgentOutputEnabled = !card.AgentOutputEnabled });
-        if (card.AgentOutputEnabled)
+        bool wasEnabled = card.WantsAgentOutput;
+        _agentRuntime.ClearAcceptedFeedback(id);
+        _annotationDocument.Update(card with { AgentOutputEnabled = !wasEnabled });
+        if (wasEnabled)
         {
             CodexOutputNotify.Deactivate(id);
         }
@@ -131,7 +133,7 @@ internal sealed partial class OverviewManager
         var document = _annotationDocument!;
         var owner = document.Items.FirstOrDefault(x => x.Id == item.Card && x.IsAgentCard());
         if (owner == null) return _annotationSavedRevision == document.Revision;
-        if (!owner.AgentOutputEnabled) return false;
+        if (!owner.WantsAgentOutput) return false;
         if (item.Sequence <= owner.AgentOutputSequence)
         {
             // An in-memory sequence is not an acknowledgement until persistence succeeds.

@@ -41,8 +41,11 @@ public sealed record CanvasAnnotation
     /// <summary>The owning agent for a generated output note, never an input plug.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Guid? AgentOutputOwnerId { get; init; }
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
-    public bool AgentOutputEnabled { get; init; }
+    // Missing in legacy workspaces means the Codex default; explicit false is an opt-out.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? AgentOutputEnabled { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool WantsAgentOutput => AgentOutputEnabled != false;
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Guid? AgentOutputCardId { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
