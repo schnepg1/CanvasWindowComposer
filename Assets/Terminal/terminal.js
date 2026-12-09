@@ -1,7 +1,9 @@
 const host = window.chrome.webview;
 const surface = document.getElementById("terminal");
+// The host sets this. It grows with the agent cards and can also change on its own.
+let baseFontSize = 13;
 const term = new Terminal({
-  allowProposedApi: true, disableStdin: true, scrollback: 1500, fontSize: 13,
+  allowProposedApi: true, disableStdin: true, scrollback: 1500, fontSize: baseFontSize,
   fontFamily: "Cascadia Mono, Consolas, monospace",
   theme: { background: "#121823", foreground: "#e5eaf4", cursor: "#c4b5fd" }
 });
@@ -20,12 +22,12 @@ let hostResizing = false;
 
 function measure(force) {
   if (hostResizing && !force) return;
-  term.options.fontSize = 13;
+  term.options.fontSize = baseFontSize;
   let size = fit.proposeDimensions();
   if (!size || size.cols < 2 || size.rows < 2) return;
   if (size.cols < MIN_COLS || size.rows < MIN_ROWS) {
     const scale = Math.min(size.cols / MIN_COLS, size.rows / MIN_ROWS);
-    term.options.fontSize = Math.max(5, Math.min(13, Math.floor(13 * scale)));
+    term.options.fontSize = Math.max(5, Math.min(baseFontSize, Math.floor(baseFontSize * scale)));
     size = fit.proposeDimensions() || size;
   }
   const cols = Math.max(MIN_COLS, size.cols);
@@ -55,10 +57,19 @@ host.addEventListener("message", ({ data: message }) => {
       controlling = message.control;
       term.options.disableStdin = !controlling;
       term.reset();
-      term.options.fontSize = 13;
+      term.options.fontSize = baseFontSize;
       fitted = { cols: 0, rows: 0 };
       if (controlling) { measure(true); term.focus(); }
       break;
+    case "font": {
+      const size = Number(message.size);
+      if (!Number.isFinite(size)) break;
+      baseFontSize = Math.max(8, Math.min(32, size));
+      term.options.fontSize = baseFontSize;
+      fitted = { cols: 0, rows: 0 };
+      measure(true);
+      break;
+    }
     case "host":
       hostResizing = message.resizing === true;
       clearTimeout(resizePending);
@@ -68,11 +79,11 @@ host.addEventListener("message", ({ data: message }) => {
       if (!controlling) {
         grid = { cols: message.cols, rows: message.rows };
         // Fit the remote grid without sending a resize to the active viewer.
-        term.options.fontSize = 13;
+        term.options.fontSize = baseFontSize;
         const available = fit.proposeDimensions();
         if (available) {
-          const fontSize = Math.max(5, Math.min(13,
-            Math.floor(13 * Math.min(available.cols / grid.cols, available.rows / grid.rows))));
+          const fontSize = Math.max(5, Math.min(baseFontSize,
+            Math.floor(baseFontSize * Math.min(available.cols / grid.cols, available.rows / grid.rows))));
           if (fontSize !== term.options.fontSize) term.options.fontSize = fontSize;
         }
         if (term.cols !== grid.cols || term.rows !== grid.rows) term.resize(grid.cols, grid.rows);

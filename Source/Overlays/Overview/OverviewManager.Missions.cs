@@ -333,7 +333,9 @@ internal sealed partial class OverviewManager
         if (current == null) return;
 
         double currentHeight = Math.Abs(current.B.Y - current.A.Y);
-        double newHeight = currentHeight > 200 ? 140 : 340;
+        double newHeight = currentHeight > 200 * AgentCardScale.CardScale
+            ? AgentCardScale.CardHeight
+            : AgentCardScale.TerminalOpenCardHeight;
         var updated = current with { B = new(current.B.X, current.A.Y + newHeight) };
         _annotationDocument.Put(updated);
         _annotationStore?.Save();
@@ -391,6 +393,26 @@ internal sealed partial class OverviewManager
             SaveAndReconcileAgentCards();
     }
 
+    /// <summary>
+    /// Changes the card size for every card. The card that opened the menu is resized at once, so
+    /// its larger text is visible immediately. Zero steps resets the size.
+    /// </summary>
+    internal void AdjustAgentCardSize(int steps, Guid? cardId = null)
+    {
+        if (_disposed || !AgentCardScale.AdjustCardScale(steps)) return;
+        if (cardId is { } id && _agentCardController.ResizeAgentCardToScale(id)) SaveAndReconcileAgentCards();
+        _terminalOverlays.ApplyFontScale();
+        _visualFrames.Request();
+    }
+
+    /// <summary>Changes terminal text size on its own, on top of the card size.</summary>
+    internal void AdjustAgentTerminalTextSize(int steps)
+    {
+        if (_disposed || !AgentCardScale.AdjustTerminalScale(steps)) return;
+        _terminalOverlays.ApplyFontScale();
+        _visualFrames.Request();
+    }
+
     internal CanvasAnnotation SpawnSubagent(Guid parentCardId, string subagentName, string? profileId = null, string? worktreeFolder = null)
     {
         var subagent = _agentCardController.SpawnSubagent(parentCardId, subagentName, profileId, worktreeFolder);
@@ -440,7 +462,8 @@ internal sealed partial class OverviewManager
             _placeholderWorkspace?.Document.Zones ?? [], desktop, worldPosition)?.ProjectFolderPath;
 
         var batch = AgentTemplateCardFactory.BuildCardBatch(
-            template, desktop, worldPosition, taskId, workingFolder);
+            template, desktop, worldPosition, taskId, workingFolder,
+            cardWidth: AgentCardScale.CardWidth, cardHeight: AgentCardScale.CardHeight);
 
         if (!_annotationDocument.ApplyBatch(_annotationDocument.Revision, desktop, batch))
             return null;

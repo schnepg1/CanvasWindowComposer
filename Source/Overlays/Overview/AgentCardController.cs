@@ -361,10 +361,10 @@ internal sealed class AgentCardController(
         var obstacles = getObstacles(current.DesktopId, cardId);
         var zone = getContainerZone(current);
         var inPlace = new CanvasRect(current.Bounds.X, current.Bounds.Y,
-            SubagentPlacementPlanner.FullCardWidth, SubagentPlacementPlanner.FullCardHeight);
+            AgentCardScale.CardWidth, AgentCardScale.CardHeight);
         var bounds = Fits(inPlace, obstacles, zone)
             ? inPlace
-            : SubagentPlacementPlanner.PlanPlacement(current.Bounds, obstacles, zone);
+            : SubagentPlacementPlanner.PlanPlacement(current.Bounds, obstacles, zone, AgentCardScale.CardScale);
 
         document.Update(WithBounds(current, bounds));
         return true;
@@ -388,13 +388,30 @@ internal sealed class AgentCardController(
         return AgentCardLayout.IsCompact(current.Bounds) ? ExpandAgentCard(cardId) : CollapseAgentCard(cardId, closeTerminalOverlay);
     }
 
+    /// <summary>
+    /// Resizes an expanded card to the configured card scale at its own position. A compact
+    /// satellite pill and a collapsed card keep their size, and an open console drawer stays open.
+    /// </summary>
+    public bool ResizeAgentCardToScale(Guid cardId)
+    {
+        if (getDocument() is not { } document || FindCard(document, cardId) is not { } current) return false;
+        if (AgentCardLayout.IsCompact(current.Bounds)) return false;
+
+        double width = AgentCardScale.CardWidth;
+        double height = current.Bounds.Height >= 180 ? AgentCardScale.TerminalOpenCardHeight : AgentCardScale.CardHeight;
+        if (Math.Abs(current.Bounds.Width - width) < 0.5 && Math.Abs(current.Bounds.Height - height) < 0.5) return false;
+
+        return document.Update(WithBounds(current, new CanvasRect(current.Bounds.X, current.Bounds.Y, width, height)));
+    }
+
     public CanvasAnnotation SpawnSubagent(Guid parentCardId, string name, string? profileId = null, string? worktreeFolder = null)
     {
         var document = getDocument() ?? throw new InvalidOperationException("Annotation document is not available.");
         var parent = FindCard(document, parentCardId)
             ?? throw new ArgumentException($"Parent agent card with ID {parentCardId} not found.", nameof(parentCardId));
         var obstacles = getObstacles(parent.DesktopId, parentCardId);
-        var placement = SubagentPlacementPlanner.PlanPlacement(parent.Bounds, obstacles, getContainerZone(parent));
+        var placement = SubagentPlacementPlanner.PlanPlacement(
+            parent.Bounds, obstacles, getContainerZone(parent), AgentCardScale.CardScale);
         var subagent = new CanvasAnnotation(Guid.NewGuid(), parent.DesktopId, AnnotationKind.Text,
             new CanvasPoint(placement.X, placement.Y), new CanvasPoint(placement.Right, placement.Bottom),
             Text: name, AgentTaskId: parent.AgentTaskId, AgentRole: profileId ?? parent.AgentRole)

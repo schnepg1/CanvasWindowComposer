@@ -28,7 +28,9 @@ internal static class AgentCardContextMenuBuilder
         IReadOnlyList<AgentTemplate>? templates = null,
         Action<AgentTemplate>? onCreateFromTemplate = null,
         Action? onRename = null,
-        Action? onToggleOutput = null)
+        Action? onToggleOutput = null,
+        Action<int>? onCardSizeStep = null,
+        Action<int>? onTerminalTextStep = null)
     {
         var menu = new ContextMenuStrip();
         var activeProfile = HerdrSessions.FindAgent(note.AgentRole);
@@ -107,6 +109,24 @@ internal static class AgentCardContextMenuBuilder
             menu.Items.Add(collapseItem);
         }
 
+        // 7. Agent card size and terminal text size, each adjustable on its own
+        if (onCardSizeStep != null)
+        {
+            var sizeMenu = new ToolStripMenuItem($"Card size: {Math.Round(AgentCardScale.CardScale * 100)}%");
+            AddSizeItem(sizeMenu, "Bigger card (+25%)", 1, onCardSizeStep);
+            AddSizeItem(sizeMenu, "Smaller card (-25%)", -1, onCardSizeStep);
+            AddSizeItem(sizeMenu, "Reset card size", 0, onCardSizeStep);
+            menu.Items.Add(sizeMenu);
+        }
+        if (onTerminalTextStep != null)
+        {
+            var terminalMenu = new ToolStripMenuItem($"Terminal text: {AgentCardScale.TerminalFontSize:0.#} pt");
+            AddSizeItem(terminalMenu, "Bigger terminal text (+25%)", 1, onTerminalTextStep);
+            AddSizeItem(terminalMenu, "Smaller terminal text (-25%)", -1, onTerminalTextStep);
+            AddSizeItem(terminalMenu, "Reset terminal text", 0, onTerminalTextStep);
+            menu.Items.Add(terminalMenu);
+        }
+
         // Separator
         menu.Items.Add(new ToolStripSeparator());
 
@@ -153,5 +173,12 @@ internal static class AgentCardContextMenuBuilder
         menu.Items.Add(deleteCard);
 
         return menu;
+    }
+
+    private static void AddSizeItem(ToolStripMenuItem parent, string text, int steps, Action<int> apply)
+    {
+        var item = new ToolStripMenuItem(text);
+        item.Click += (_, _) => apply(steps);
+        parent.DropDownItems.Add(item);
     }
 }

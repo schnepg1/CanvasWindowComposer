@@ -24,12 +24,16 @@ public static class SubagentPlacementPlanner
     public static CanvasRect PlanPlacement(
         CanvasRect parentBounds,
         IEnumerable<CanvasRect> obstacles,
-        CanvasRect? containerZone = null)
+        CanvasRect? containerZone = null,
+        double cardScale = 1)
     {
         var obstacleList = obstacles?.Where(o => o.Width > 0 && o.Height > 0).ToList() ?? [];
+        if (!double.IsFinite(cardScale) || cardScale <= 0) cardScale = 1;
+        double fullWidth = FullCardWidth * cardScale;
+        double fullHeight = FullCardHeight * cardScale;
 
-        // 1. Evaluates candidate slots near parent for Full Card (280x140)
-        var fullCandidates = GenerateFullCandidates(parentBounds);
+        // 1. Evaluates candidate slots near parent for the full card (280x140 at 100%)
+        var fullCandidates = GenerateFullCandidates(parentBounds, fullWidth, fullHeight);
         foreach (var candidate in fullCandidates)
         {
             if (IsSlotValid(candidate, obstacleList, containerZone))
@@ -48,30 +52,30 @@ public static class SubagentPlacementPlanner
         return new CanvasRect(parentBounds.Right + GapHorizontal, parentBounds.Y, CompactPillWidth, CompactPillHeight);
     }
 
-    private static IEnumerable<CanvasRect> GenerateFullCandidates(CanvasRect parent)
+    private static IEnumerable<CanvasRect> GenerateFullCandidates(CanvasRect parent, double width, double height)
     {
         // 1. Right of parent (parent.Right + 20, parent.Y)
-        yield return new CanvasRect(parent.Right + GapHorizontal, parent.Y, FullCardWidth, FullCardHeight);
+        yield return new CanvasRect(parent.Right + GapHorizontal, parent.Y, width, height);
 
         // 2. Below parent (parent.X, parent.Bottom + 16)
-        yield return new CanvasRect(parent.X, parent.Bottom + GapVertical, FullCardWidth, FullCardHeight);
+        yield return new CanvasRect(parent.X, parent.Bottom + GapVertical, width, height);
 
-        // 3. Left of parent (parent.X - 280 - 20, parent.Y)
-        yield return new CanvasRect(parent.X - FullCardWidth - GapHorizontal, parent.Y, FullCardWidth, FullCardHeight);
+        // 3. Left of parent
+        yield return new CanvasRect(parent.X - width - GapHorizontal, parent.Y, width, height);
 
-        // 4. Above parent (parent.X, parent.Y - 140 - 16)
-        yield return new CanvasRect(parent.X, parent.Y - FullCardHeight - GapVertical, FullCardWidth, FullCardHeight);
+        // 4. Above parent
+        yield return new CanvasRect(parent.X, parent.Y - height - GapVertical, width, height);
 
         // 5. Diagonal / secondary offsets
-        yield return new CanvasRect(parent.Right + GapHorizontal, parent.Bottom + GapVertical, FullCardWidth, FullCardHeight);
-        yield return new CanvasRect(parent.Right + GapHorizontal, parent.Y - FullCardHeight - GapVertical, FullCardWidth, FullCardHeight);
-        yield return new CanvasRect(parent.X - FullCardWidth - GapHorizontal, parent.Bottom + GapVertical, FullCardWidth, FullCardHeight);
-        yield return new CanvasRect(parent.X - FullCardWidth - GapHorizontal, parent.Y - FullCardHeight - GapVertical, FullCardWidth, FullCardHeight);
+        yield return new CanvasRect(parent.Right + GapHorizontal, parent.Bottom + GapVertical, width, height);
+        yield return new CanvasRect(parent.Right + GapHorizontal, parent.Y - height - GapVertical, width, height);
+        yield return new CanvasRect(parent.X - width - GapHorizontal, parent.Bottom + GapVertical, width, height);
+        yield return new CanvasRect(parent.X - width - GapHorizontal, parent.Y - height - GapVertical, width, height);
 
-        yield return new CanvasRect(parent.Right + (GapHorizontal * 2) + FullCardWidth, parent.Y, FullCardWidth, FullCardHeight);
-        yield return new CanvasRect(parent.X, parent.Bottom + (GapVertical * 2) + FullCardHeight, FullCardWidth, FullCardHeight);
-        yield return new CanvasRect(parent.X - (FullCardWidth + GapHorizontal) * 2, parent.Y, FullCardWidth, FullCardHeight);
-        yield return new CanvasRect(parent.X, parent.Y - (FullCardHeight + GapVertical) * 2, FullCardWidth, FullCardHeight);
+        yield return new CanvasRect(parent.Right + (GapHorizontal * 2) + width, parent.Y, width, height);
+        yield return new CanvasRect(parent.X, parent.Bottom + (GapVertical * 2) + height, width, height);
+        yield return new CanvasRect(parent.X - (width + GapHorizontal) * 2, parent.Y, width, height);
+        yield return new CanvasRect(parent.X, parent.Y - (height + GapVertical) * 2, width, height);
     }
 
     private static IEnumerable<CanvasRect> GenerateCompactCandidates(CanvasRect parent)

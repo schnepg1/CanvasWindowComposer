@@ -24,7 +24,7 @@ internal sealed class AgentCardChromeRenderer(
     private static readonly Pen CloseButtonBorder = FrozenPen(Color.FromRgb(127, 29, 29), 1);
     private static readonly Pen CloseButtonGlyph = FrozenPen(Color.FromRgb(252, 165, 165), 1.4);
 
-    private readonly Dictionary<Guid, (AgentStatusReport Report, double Width, string? State, TelemetryStatusPill Pill)> _pills = [];
+    private readonly Dictionary<Guid, (AgentStatusReport Report, double Width, string? State, double Scale, TelemetryStatusPill Pill)> _pills = [];
 
     public void PruneTelemetry(IReadOnlyList<MissionAgentCard> cards)
     {
@@ -54,26 +54,28 @@ internal sealed class AgentCardChromeRenderer(
             return;
         }
 
+        double scale = layout.Scale;
         dc.PushClip(new RectangleGeometry(rect, 8, 8));
         try
         {
             bool live = isLive?.Invoke(card.Id) ?? false;
-            DrawHeader(dc, context, card, layout, agent, accent, live);
+            DrawHeader(dc, context, card, layout, agent, accent, live, scale);
             if (resend is { } action && runtime != null)
-                DrawContextAction(dc, context, card, action, runtime);
+                DrawContextAction(dc, context, card, action, runtime, scale);
             else if (layout.TelemetryRect is { } telemetry)
-                DrawTelemetry(dc, context, card, telemetry, runtime?.Feedback);
+                DrawTelemetry(dc, context, card, telemetry, runtime?.Feedback, scale);
             else
             {
                 var state = status(card)?.State ?? AgentExecutionState.Idle;
-                dc.DrawEllipse(Frozen(TelemetryStatusPill.ColorFor(state)), null, new Point(rect.Right - 10, rect.Bottom - 10), 3, 3);
+                dc.DrawEllipse(Frozen(TelemetryStatusPill.ColorFor(state)), null,
+                    new Point(rect.Right - 10 * scale, rect.Bottom - 10 * scale), 3 * scale, 3 * scale);
             }
             if (layout.EnvironmentRect is { } environment)
-                DrawEnvironment(dc, context, card, environment);
+                DrawEnvironment(dc, context, card, environment, scale);
             if (layout.TerminalDrawerRect is { } drawer)
-                DrawTerminal(dc, context, card, drawer, live);
+                DrawTerminal(dc, context, card, drawer, live, scale);
             if (layout.ConsoleToggleRect is { } toggle)
-                DrawConsoleToggle(dc, context, card, toggle, accent, border);
+                DrawConsoleToggle(dc, context, card, toggle, accent, border, scale);
         }
         finally
         {
@@ -82,12 +84,12 @@ internal sealed class AgentCardChromeRenderer(
     }
 
     private static void DrawHeader(DrawingContext dc, OverviewAnnotationContext context, MissionAgentCard card,
-        AgentCardLayout layout, AgentProfile agent, Color accent, bool live)
+        AgentCardLayout layout, AgentProfile agent, Color accent, bool live, double scale)
     {
-        DrawAvatar(dc, context, layout.AvatarRect!.Value, agent, accent, 10, 1.2);
+        DrawAvatar(dc, context, layout.AvatarRect!.Value, agent, accent, 10 * scale, 1.2);
 
         var titleRect = layout.TitleRect!.Value;
-        var title = context.Text(card.Name, 13, Brushes.White);
+        var title = context.Text(card.Name, 13 * scale, Brushes.White);
         title.MaxTextWidth = titleRect.Width;
         title.MaxTextHeight = titleRect.Height;
         title.Trimming = TextTrimming.CharacterEllipsis;
@@ -97,13 +99,13 @@ internal sealed class AgentCardChromeRenderer(
         var playBg = live ? Frozen(Color.FromRgb(127, 29, 29)) : Frozen(Color.FromRgb(6, 78, 59));
         var playBorder = live ? FrozenPen(Color.FromRgb(239, 68, 68), 1) : FrozenPen(Color.FromRgb(16, 185, 129), 1);
         dc.DrawRoundedRectangle(playBg, playBorder, playRect, 4, 4);
-        var playText = context.Text(live ? "■ Stop" : "▶ Start", 10, Brushes.White);
+        var playText = context.Text(live ? "■ Stop" : "▶ Start", 10 * scale, Brushes.White);
         playText.MaxTextWidth = playRect.Width;
         DrawCenteredText(dc, playText, playRect);
 
         var close = layout.CloseRect!.Value;
         dc.DrawRoundedRectangle(CloseButtonBg, CloseButtonBorder, close, 4, 4);
-        const double inset = 5;
+        double inset = 5 * scale;
         dc.DrawLine(CloseButtonGlyph,
             new Point(close.X + inset, close.Y + inset),
             new Point(close.Right - inset, close.Bottom - inset));
@@ -113,20 +115,22 @@ internal sealed class AgentCardChromeRenderer(
     }
 
     private void DrawContextAction(DrawingContext dc, OverviewAnnotationContext context, MissionAgentCard card,
-        Rect rect, AgentRuntimeView runtime)
+        Rect rect, AgentRuntimeView runtime, double scale)
     {
         dc.DrawRoundedRectangle(CardRowBg, BorderSubtle, rect, 6, 6);
         var state = status(card)?.State ?? AgentExecutionState.Idle;
-        dc.DrawEllipse(Frozen(TelemetryStatusPill.ColorFor(state)), null, new Point(rect.X + 10, rect.Y + 12), 3, 3);
-        var text = context.Text(runtime.ActionLabel, 11,
+        dc.DrawEllipse(Frozen(TelemetryStatusPill.ColorFor(state)), null,
+            new Point(rect.X + 10 * scale, rect.Y + 12 * scale), 3, 3);
+        var text = context.Text(runtime.ActionLabel, 11 * scale,
             runtime.Action == AgentContextAction.Pending ? Brushes.White : TextMuted);
-        text.MaxTextWidth = rect.Width - 24;
+        text.MaxTextWidth = rect.Width - 24 * scale;
         text.MaxLineCount = 1;
         text.Trimming = TextTrimming.CharacterEllipsis;
-        dc.DrawText(text, new Point(rect.X + 19, rect.Y + (rect.Height - text.Height) / 2));
+        dc.DrawText(text, new Point(rect.X + 19 * scale, rect.Y + (rect.Height - text.Height) / 2));
     }
 
-    private void DrawTelemetry(DrawingContext dc, OverviewAnnotationContext context, MissionAgentCard card, Rect rect, string? feedback)
+    private void DrawTelemetry(DrawingContext dc, OverviewAnnotationContext context, MissionAgentCard card,
+        Rect rect, string? feedback, double scale)
     {
         var reported = status(card);
         var report = reported ?? new(card.Role, AgentExecutionState.Idle);
@@ -134,29 +138,29 @@ internal sealed class AgentCardChromeRenderer(
         try
         {
             // Bucket the badge's layout width so smooth zoom does not rebuild its WPF template every frame.
-            double badgeWidth = rect.Width >= AgentCardLayout.MaximumTelemetryWidth
-                ? AgentCardLayout.MaximumTelemetryWidth
-                : Math.Floor(rect.Width / 16) * 16;
+            double badgeWidth = Math.Max(16, Math.Floor(rect.Width / 16) * 16);
             if (!_pills.TryGetValue(card.Id, out var cached) || cached.Report.State != report.State
-                || cached.Report.Detail != report.Detail || cached.Width != badgeWidth || cached.State != state)
+                || cached.Report.Detail != report.Detail || cached.Width != badgeWidth || cached.State != state
+                || cached.Scale != scale)
             {
-                var pill = new TelemetryStatusPill(report, badgeWidth, state);
+                var pill = new TelemetryStatusPill(report, badgeWidth, state, scale);
                 pill.Brush.Stretch = Stretch.UniformToFill;
-                _pills[card.Id] = cached = (report, badgeWidth, state, pill);
+                _pills[card.Id] = cached = (report, badgeWidth, state, scale, pill);
             }
             dc.DrawRectangle(cached.Pill.Brush, null, rect);
         }
         catch
         {
             dc.DrawRoundedRectangle(CardRowBg, BorderSubtle, rect, 4, 4);
-            var fallback = context.Text("● " + (state ?? report.State.ToString()), 10, Brushes.White);
-            fallback.MaxTextWidth = rect.Width - 12;
+            var fallback = context.Text("● " + (state ?? report.State.ToString()), 10 * scale, Brushes.White);
+            fallback.MaxTextWidth = rect.Width - 12 * scale;
             fallback.Trimming = TextTrimming.CharacterEllipsis;
-            dc.DrawText(fallback, new Point(rect.X + 6, rect.Y + 4));
+            dc.DrawText(fallback, new Point(rect.X + 6 * scale, rect.Y + 4 * scale));
         }
     }
 
-    private void DrawEnvironment(DrawingContext dc, OverviewAnnotationContext context, MissionAgentCard card, Rect rect)
+    private void DrawEnvironment(DrawingContext dc, OverviewAnnotationContext context, MissionAgentCard card,
+        Rect rect, double scale)
     {
         string? folder = resolveFolder?.Invoke(card) ?? card.WorkingFolder;
         var resolved = resolveSkills?.Invoke(card);
@@ -165,20 +169,20 @@ internal sealed class AgentCardChromeRenderer(
         bool ignoreTeam = resolved?.IgnoreTeamSkills == true || skillsSlot?.IgnoreTeamSkills == true;
 
         dc.DrawRoundedRectangle(CardRowBg, BorderSubtle, rect, 4, 4);
-        double badgesWidth = (ignoreProject ? 54 : 0) + (ignoreTeam ? 58 : 0);
-        var label = context.Text(GitWorktreeHelper.FormatEnvironmentLabel(folder), 10, TextFeedback);
-        label.MaxTextWidth = Math.Max(20, rect.Width - 10 - badgesWidth);
-        label.MaxTextHeight = 18;
+        double badgesWidth = ((ignoreProject ? 54 : 0) + (ignoreTeam ? 58 : 0)) * scale;
+        var label = context.Text(GitWorktreeHelper.FormatEnvironmentLabel(folder), 10 * scale, TextFeedback);
+        label.MaxTextWidth = Math.Max(20, rect.Width - 10 * scale - badgesWidth);
+        label.MaxTextHeight = 18 * scale;
         label.Trimming = TextTrimming.CharacterEllipsis;
-        dc.DrawText(label, new Point(rect.X + 6, rect.Y + 3));
+        dc.DrawText(label, new Point(rect.X + 6 * scale, rect.Y + 3 * scale));
 
         if (ignoreProject || ignoreTeam)
             AgentPlugNodeRenderer.DrawOptOutBadges(dc, context, ignoreProject, ignoreTeam,
-                rightX: rect.Right - 4, topY: rect.Y + 2, height: 18);
+                rightX: rect.Right - 4 * scale, topY: rect.Y + 2 * scale, height: 18 * scale);
     }
 
     private void DrawTerminal(DrawingContext dc, OverviewAnnotationContext context, MissionAgentCard card,
-        Rect rect, bool live)
+        Rect rect, bool live, double scale)
     {
         dc.DrawRoundedRectangle(TerminalBg, BorderSubtle, rect, 4, 4);
         dc.PushClip(new RectangleGeometry(rect, 4, 4));
@@ -189,10 +193,10 @@ internal sealed class AgentCardChromeRenderer(
                 ? $"Address: {terminal.Address}  State: {terminal.AgentState ?? terminal.State}"
                 : "[Console offline. Click ▶ Start or use right-click menu to run]";
 
-            DrawLine(">_ Live Terminal Console", 10, TextMuted, 6);
-            DrawLine(sessionLine, 9, live ? Frozen(Color.FromRgb(167, 243, 208)) : TextMuted, 24);
-            if (rect.Height >= 54 && !string.IsNullOrWhiteSpace(card.Prompt))
-                DrawLine($"Prompt: {card.Prompt}", 9, TextMuted, 40);
+            DrawLine(">_ Live Terminal Console", 10 * scale, TextMuted, 6 * scale);
+            DrawLine(sessionLine, 9 * scale, live ? Frozen(Color.FromRgb(167, 243, 208)) : TextMuted, 24 * scale);
+            if (rect.Height >= 54 * scale && !string.IsNullOrWhiteSpace(card.Prompt))
+                DrawLine($"Prompt: {card.Prompt}", 9 * scale, TextMuted, 40 * scale);
         }
         finally
         {
@@ -202,19 +206,20 @@ internal sealed class AgentCardChromeRenderer(
         void DrawLine(string value, double fontSize, Brush brush, double y)
         {
             var line = context.Text(value, fontSize, brush);
-            line.MaxTextWidth = rect.Width - 16;
+            line.MaxTextWidth = rect.Width - 16 * scale;
             line.Trimming = TextTrimming.CharacterEllipsis;
-            dc.DrawText(line, new Point(rect.X + 8, rect.Y + y));
+            dc.DrawText(line, new Point(rect.X + 8 * scale, rect.Y + y));
         }
     }
 
     private static void DrawConsoleToggle(DrawingContext dc, OverviewAnnotationContext context, MissionAgentCard card,
-        Rect rect, Color accent, Pen border)
+        Rect rect, Color accent, Pen border, double scale)
     {
-        bool open = card.Bounds.Height >= 180;
+        bool open = card.Bounds.Height >= 180 * scale;
         dc.DrawRoundedRectangle(open ? Frozen(Color.FromArgb(40, accent.R, accent.G, accent.B)) : CardRowBg,
             open ? border : BorderSubtle, rect, 5, 5);
-        var text = context.Text(open ? "▲  Fold terminal" : "▼  Open terminal", 10, open ? Brushes.White : TextFeedback);
+        var text = context.Text(open ? "▲  Fold terminal" : "▼  Open terminal", 10 * scale,
+            open ? Brushes.White : TextFeedback);
         DrawCenteredText(dc, text, rect);
     }
 }

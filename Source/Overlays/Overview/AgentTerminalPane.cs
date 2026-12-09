@@ -42,7 +42,27 @@ internal sealed class AgentTerminalPane : Grid, IDisposable
     private bool _disposed;
     private Task? _initialization;
 
+    private double _fontSize = AgentCardScale.TerminalFontSize;
+
     public event Action<string>? StatusChanged;
+
+    /// <summary>
+    /// Terminal font size in points. The page re-fits its grid and the console text scales;
+    /// the host is told on the next ready/reset cycle, so setting it early is safe.
+    /// </summary>
+    public double FontSize
+    {
+        get => _fontSize;
+        set
+        {
+            double clamped = Math.Clamp(value, AgentCardScale.MinimumTerminalFontSize, AgentCardScale.MaximumTerminalFontSize);
+            if (Math.Abs(clamped - _fontSize) < 0.001) return;
+            _fontSize = clamped;
+            PostFont();
+        }
+    }
+
+    private void PostFont() => Post(new { type = "font", size = _fontSize });
 
     public AgentTerminalPane(IAgentSessionManager herdr, Guid card)
     {
@@ -332,6 +352,7 @@ internal sealed class AgentTerminalPane : Grid, IDisposable
             {
                 case "ready":
                     _ready.TrySetResult();
+                    PostFont();
                     break;
                 case "size" when TryInt(root, "cols", out int rawCols) && TryInt(root, "rows", out int rawRows)
                     && rawCols is >= 2 and <= 500 && rawRows is >= 2 and <= 300:

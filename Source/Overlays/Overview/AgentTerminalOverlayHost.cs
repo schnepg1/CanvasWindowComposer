@@ -106,6 +106,12 @@ internal sealed class AgentTerminalOverlayHost
         }
     }
 
+    /// <summary>Re-applies the current terminal font size to every open console.</summary>
+    internal void ApplyFontScale()
+    {
+        foreach (var overlay in _open.Values) overlay.ApplyFontScale();
+    }
+
     internal void CloseAll()
     {
         var overlays = _open.ToArray();

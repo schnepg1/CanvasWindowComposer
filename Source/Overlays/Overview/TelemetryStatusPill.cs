@@ -39,26 +39,28 @@ internal sealed class TelemetryStatusPill
         }
     }
 
-    public TelemetryStatusPill(AgentStatusReport report, double width, string? stateLabel = null)
+    public TelemetryStatusPill(AgentStatusReport report, double width, string? stateLabel = null, double scale = 1)
     {
+        scale = double.IsFinite(scale) ? Math.Clamp(scale, 0.5, 3.0) : 1.0;
         Label = "● " + (stateLabel ?? report.State.ToString().ToUpperInvariant())
             + (string.IsNullOrWhiteSpace(report.Detail) ? "" : " · " + report.Detail.Replace('\r', ' ').Replace('\n', ' '));
         var color = ColorFor(report.State);
         var badgeStyle = GetBadgeStyle();
+        double height = 28 * scale;
         Badge = new Badge
         {
             Style = badgeStyle, Appearance = ControlAppearance.Primary,
             Foreground = new SolidColorBrush(color), Background = new SolidColorBrush(Color.FromRgb(19, 29, 43)),
-            BorderBrush = new SolidColorBrush(color), Padding = new Thickness(9, 4, 9, 4),
-            Width = width, Height = 28, IsHitTestVisible = false,
-            Content = new TextBlock { Text = Label, FontSize = 12, FontWeight = FontWeights.SemiBold,
+            BorderBrush = new SolidColorBrush(color), Padding = new Thickness(9 * scale, 4 * scale, 9 * scale, 4 * scale),
+            Width = width, Height = height, IsHitTestVisible = false,
+            Content = new TextBlock { Text = Label, FontSize = 12 * scale, FontWeight = FontWeights.SemiBold,
                 FontFamily = new FontFamily("Segoe UI"), TextTrimming = TextTrimming.CharacterEllipsis,
-                TextWrapping = TextWrapping.NoWrap, MaxWidth = Math.Max(1, width - 20) }
+                TextWrapping = TextWrapping.NoWrap, MaxWidth = Math.Max(1, width - 20 * scale) }
         };
         AutomationProperties.SetName(Badge, Label);
         Badge.ApplyTemplate();
-        Badge.Measure(new Size(width, 28));
-        Badge.Arrange(new Rect(0, 0, width, 28));
+        Badge.Measure(new Size(width, height));
+        Badge.Arrange(new Rect(0, 0, width, height));
         Badge.UpdateLayout();
         // WPF requires brushes that reference a visual to stay unfrozen.
         Brush = new VisualBrush(Badge) { Stretch = Stretch.None };

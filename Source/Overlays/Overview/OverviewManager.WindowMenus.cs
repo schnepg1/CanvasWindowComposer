@@ -238,6 +238,14 @@ internal sealed partial class OverviewManager
                                 string? taskId = string.IsNullOrWhiteSpace(note.AgentTaskId) ? null : note.AgentTaskId;
                                 CreateAgentCardFromTemplate(template, new CanvasDesktop.CanvasView.CanvasPoint(note.Bounds.Right + 24, note.Bounds.Y), taskId);
                             }
+                        }),
+                        onCardSizeStep: step => pass.BeginInvoke(() =>
+                        {
+                            if (!_disposed) AdjustAgentCardSize(step, note.Id);
+                        }),
+                        onTerminalTextStep: step => pass.BeginInvoke(() =>
+                        {
+                            if (!_disposed) AdjustAgentTerminalTextSize(step);
                         }));
                 }
                 else

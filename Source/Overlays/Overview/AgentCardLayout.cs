@@ -11,6 +11,13 @@ internal readonly record struct AgentCardLayout(Rect Card)
     public const double MaximumTelemetryWidth = 248;
     public const double SocketRadius = 7;
     private const double SocketTravel = 10;
+
+    /// <summary>
+    /// Layout scale of this card box. Rows, paddings and text sizes multiply by it, so a larger
+    /// card shows larger text instead of more empty space.
+    /// </summary>
+    public double Scale => AgentCardScale.ForSize(Card.Width, Card.Height);
+
     public static IReadOnlyList<AgentPlugSocket> PlugSockets { get; } = Array.AsReadOnly<AgentPlugSocket>(
     [
         new(AgentPlugKind.Role, "Role", new(0, -1), Color.FromRgb(245, 158, 11)),
@@ -59,14 +66,21 @@ internal readonly record struct AgentCardLayout(Rect Card)
         return bounds;
     }
 
-    public Rect? AvatarRect => HasCardControls ? new Rect(Card.X + 10, Card.Y + 10, 26, 26) : null;
-    public Rect? CloseRect => HasCardControls ? new Rect(Card.Right - 30, Card.Y + 12, 20, 20) : null;
-    public Rect? PlayStopRect => HasCardControls ? new Rect(Card.Right - 82, Card.Y + 11, 48, 22) : null;
-    public Rect? TitleRect => HasCardControls
-        ? new Rect(Card.X + 42, Card.Y + 12, Math.Max(10, Card.Width - 132), 20)
+    public Rect? AvatarRect => HasCardControls
+        ? new Rect(Card.X + 10 * Scale, Card.Y + 10 * Scale, 26 * Scale, 26 * Scale)
         : null;
-    public Rect? TelemetryRect => HasCardControls && Card.Height >= 75
-        ? new Rect(Card.X + 10, Card.Y + 42, Math.Min(MaximumTelemetryWidth, Card.Width - 20), 24)
+    public Rect? CloseRect => HasCardControls
+        ? new Rect(Card.Right - 30 * Scale, Card.Y + 12 * Scale, 20 * Scale, 20 * Scale)
+        : null;
+    public Rect? PlayStopRect => HasCardControls
+        ? new Rect(Card.Right - 82 * Scale, Card.Y + 11 * Scale, 48 * Scale, 22 * Scale)
+        : null;
+    public Rect? TitleRect => HasCardControls
+        ? new Rect(Card.X + 42 * Scale, Card.Y + 12 * Scale, Math.Max(10, Card.Width - 132 * Scale), 20 * Scale)
+        : null;
+    public Rect? TelemetryRect => HasCardControls && Card.Height >= 75 * Scale
+        ? new Rect(Card.X + 10 * Scale, Card.Y + 42 * Scale,
+            Math.Min(MaximumTelemetryWidth * Scale, Card.Width - 20 * Scale), 24 * Scale)
         : null;
     public Rect? ContextResendRect(bool compact, IReadOnlyList<Rect> terminalOccluders)
     {
@@ -75,14 +89,16 @@ internal readonly record struct AgentCardLayout(Rect Card)
             if (rect.IntersectsWith(occluder)) return null;
         return rect;
     }
-    public Rect? EnvironmentRect => HasCardControls && Card.Height >= 105
-        ? new Rect(Card.X + 10, Card.Y + 72, Math.Min(Card.Width - 20, 256), 22)
+    public Rect? EnvironmentRect => HasCardControls && Card.Height >= 105 * Scale
+        ? new Rect(Card.X + 10 * Scale, Card.Y + 72 * Scale,
+            Math.Min(Card.Width - 20 * Scale, 256 * Scale), 22 * Scale)
         : null;
-    public Rect? ConsoleToggleRect => HasCardControls && Card.Height >= 135
-        ? new Rect(Card.X + 10, Card.Bottom - 34, Math.Max(20, Card.Width - 20), 26)
+    public Rect? ConsoleToggleRect => HasCardControls && Card.Height >= 135 * Scale
+        ? new Rect(Card.X + 10 * Scale, Card.Bottom - 34 * Scale, Math.Max(20, Card.Width - 20 * Scale), 26 * Scale)
         : null;
-    public Rect? TerminalDrawerRect => HasCardControls && Card.Height >= 180
-        ? new Rect(Card.X + 10, Card.Y + 102, Math.Max(20, Card.Width - 20), Math.Max(10, Card.Height - 146))
+    public Rect? TerminalDrawerRect => HasCardControls && Card.Height >= 180 * Scale
+        ? new Rect(Card.X + 10 * Scale, Card.Y + 102 * Scale,
+            Math.Max(20, Card.Width - 20 * Scale), Math.Max(10, Card.Height - 146 * Scale))
         : null;
 }
 
@@ -96,7 +112,12 @@ internal readonly record struct AgentPlugChromeHit(Guid CardId, AgentPlugKind? S
 
 internal static class MissionCardLayout
 {
-    // Native terminal placement retains its established world-space geometry.
-    public static CanvasRect TerminalDrawerRect(CanvasRect card) =>
-        new(card.X + 10, card.Y + 108, Math.Max(20, card.Width - 20), Math.Max(10, card.Height - 150));
+    // Native terminal placement retains its established world-space geometry and follows the
+    // card's own layout scale, so the overlay always covers the drawer the card draws.
+    public static CanvasRect TerminalDrawerRect(CanvasRect card)
+    {
+        double scale = AgentCardScale.ForBounds(card);
+        return new(card.X + 10 * scale, card.Y + 108 * scale,
+            Math.Max(20, card.Width - 20 * scale), Math.Max(10, card.Height - 150 * scale));
+    }
 }

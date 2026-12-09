@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -28,6 +29,11 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
     private readonly AgentTerminalPane _pane;
     private readonly TextBlock _statusText;
     private readonly Border _containerBorder;
+    private readonly Border _badgeBorder;
+    private readonly TextBlock _badgeText;
+    private readonly Grid _headerGrid;
+    private readonly List<Button> _headerButtons = [];
+    private double _appliedFontScale;
     private Action? _onCollapse;
     private bool _disposed;
     private bool _isClosing;
@@ -99,7 +105,16 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
             _ => profile.DisplayName.Length > 0 ? profile.DisplayName[..1] : "A"
         };
 
-        var badgeBorder = new Border
+        _badgeText = new TextBlock
+        {
+            Text = initial,
+            FontSize = 9,
+            FontWeight = FontWeights.Bold,
+            Foreground = Brushes.White,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        _badgeBorder = new Border
         {
             Width = 18,
             Height = 18,
@@ -109,15 +124,7 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
             BorderThickness = new Thickness(1),
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 6, 0),
-            Child = new TextBlock
-            {
-                Text = initial,
-                FontSize = 9,
-                FontWeight = FontWeights.Bold,
-                Foreground = Brushes.White,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
-            }
+            Child = _badgeText
         };
 
         // 2. Status text
@@ -135,7 +142,7 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
             Orientation = Orientation.Horizontal,
             VerticalAlignment = VerticalAlignment.Center
         };
-        leftHeaderStack.Children.Add(badgeBorder);
+        leftHeaderStack.Children.Add(_badgeBorder);
         leftHeaderStack.Children.Add(_statusText);
 
         // 3. Action buttons
@@ -151,6 +158,9 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
             _onCollapse?.Invoke();
         });
         collapseBtn.Width = 20;
+        _headerButtons.Add(clearBtn);
+        _headerButtons.Add(detachBtn);
+        _headerButtons.Add(collapseBtn);
 
         var rightHeaderStack = new StackPanel
         {
@@ -162,18 +172,18 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         rightHeaderStack.Children.Add(detachBtn);
         rightHeaderStack.Children.Add(collapseBtn);
 
-        var headerGrid = new Grid
+        _headerGrid = new Grid
         {
             Height = 26,
             Background = headerBg,
             Margin = new Thickness(0)
         };
-        headerGrid.Children.Add(leftHeaderStack);
-        headerGrid.Children.Add(rightHeaderStack);
+        _headerGrid.Children.Add(leftHeaderStack);
+        _headerGrid.Children.Add(rightHeaderStack);
 
         var headerContainer = new Border
         {
-            Child = headerGrid,
+            Child = _headerGrid,
             BorderBrush = headerBorder,
             BorderThickness = new Thickness(0, 0, 0, 1),
             Padding = new Thickness(6, 0, 4, 0)
@@ -206,6 +216,7 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         };
 
         Content = _containerBorder;
+        ApplyFontScale();
 
         Closing += (_, e) =>
         {
@@ -250,6 +261,27 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
     }
 
     public void SetStatus(string status) => OnStatusChanged(status);
+
+    /// <summary>
+    /// Applies the current terminal font size to the embedded terminal and to this window's
+    /// chrome, so console text and its header stay in proportion when the size changes.
+    /// </summary>
+    public void ApplyFontScale()
+    {
+        if (_disposed) return;
+        double scale = AgentCardScale.TerminalFontSize / AgentCardScale.DefaultTerminalFontSize;
+        if (Math.Abs(scale - _appliedFontScale) < 0.001) return;
+        _appliedFontScale = scale;
+
+        _statusText.FontSize = 10 * scale;
+        _badgeText.FontSize = 9 * scale;
+        _badgeBorder.Width = 18 * scale;
+        _badgeBorder.Height = 18 * scale;
+        _badgeBorder.CornerRadius = new CornerRadius(9 * scale);
+        _headerGrid.Height = 26 * scale;
+        foreach (var button in _headerButtons) button.FontSize = 10 * scale;
+        _pane.FontSize = AgentCardScale.TerminalFontSize;
+    }
 
     private void OnStatusChanged(string status)
     {
