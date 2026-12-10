@@ -33,9 +33,13 @@ internal static class AgentPlugRenderer
         }
 
         DrawPanel(dc, gear, 6);
+        // The badge grows with the card, so the glyph rotates and scales around the badge center.
+        double badgeScale = gear.Width / AgentCardLayout.PlugGearSize;
         dc.PushTransform(new TranslateTransform(gear.Left + gear.Width / 2, gear.Top + gear.Height / 2));
         dc.PushTransform(new RotateTransform(90 * sample.Gear));
+        dc.PushTransform(new ScaleTransform(badgeScale, badgeScale));
         dc.DrawGeometry(GlyphFill, null, GearGlyph);
+        dc.Pop();
         dc.Pop();
         dc.Pop();
     }

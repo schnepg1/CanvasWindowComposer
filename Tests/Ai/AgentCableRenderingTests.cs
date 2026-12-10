@@ -164,7 +164,8 @@ public sealed class AgentCableRenderingTests
             var items = Flatten(drawing).OfType<GeometryDrawing>().ToList();
             int cable = items.FindIndex(d => d.Pen is { Thickness: 7 });
             int node = items.FindIndex(d => d.Geometry is RectangleGeometry { Rect.Width: 228 });
-            int gear = items.FindIndex(d => d.Geometry is RectangleGeometry { Rect.Width: 23, RadiusX: 6 });
+            int gear = items.FindIndex(d => d.Geometry is RectangleGeometry
+                { Rect.Width: AgentCardLayout.PlugGearSize - 1, RadiusX: 6 });
             Assert.True(cable >= 0 && cable < node && node < gear);
 
             var culled = Pose(AgentPlugKind.Context, offscreen.Bounds, new(-400, 300));

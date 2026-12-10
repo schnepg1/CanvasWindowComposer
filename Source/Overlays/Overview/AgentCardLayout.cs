@@ -10,6 +10,14 @@ internal readonly record struct AgentCardLayout(Rect Card)
 {
     public const double MaximumTelemetryWidth = 248;
     public const double SocketRadius = 7;
+    /// <summary>Size of the plug gear badge at layout scale 1. It sits inside the card header.</summary>
+    public const double PlugGearSize = 22;
+    /// <summary>Distance from the card's left edge to the gear badge, clear of the left socket.</summary>
+    private const double PlugGearLeftInset = 10;
+    /// <summary>Distance from the card's top edge to the gear badge, centered on the avatar row.</summary>
+    private const double PlugGearTopInset = 12;
+    /// <summary>Left edge of every content row, past the gear badge and its gap.</summary>
+    private const double ContentInset = 38;
     private const double SocketTravel = 10;
 
     /// <summary>
@@ -34,7 +42,16 @@ internal readonly record struct AgentCardLayout(Rect Card)
         new(new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height));
 
     public bool HasCardControls => Card.Width >= 160 && Card.Height >= 50;
-    public Rect? PlugGearRect => HasCardControls ? new Rect(Card.Left - 6, Card.Top - 16, 24, 24) : null;
+    /// <summary>The gear badge inside the top-left corner, left of the agent avatar.</summary>
+    public Rect? PlugGearRect => HasCardControls
+        ? new Rect(Card.Left + PlugGearLeftInset * Scale, Card.Top + PlugGearTopInset * Scale,
+            PlugGearSize * Scale, PlugGearSize * Scale)
+        : null;
+
+    /// <summary>Left edge of the content rows. It clears the gear badge.</summary>
+    private double ContentLeft => Card.X + ContentInset * Scale;
+    private double ContentWidth => Math.Max(1, Card.Width - (ContentInset + 10) * Scale);
+
 
     public Point SocketAnchor(AgentPlugSocket socket) => new(
         Card.Left + Card.Width * (1 + socket.Normal.X) / 2,
@@ -67,7 +84,7 @@ internal readonly record struct AgentCardLayout(Rect Card)
     }
 
     public Rect? AvatarRect => HasCardControls
-        ? new Rect(Card.X + 10 * Scale, Card.Y + 10 * Scale, 26 * Scale, 26 * Scale)
+        ? new Rect(ContentLeft, Card.Y + 10 * Scale, 26 * Scale, 26 * Scale)
         : null;
     public Rect? CloseRect => HasCardControls
         ? new Rect(Card.Right - 30 * Scale, Card.Y + 12 * Scale, 20 * Scale, 20 * Scale)
@@ -76,11 +93,11 @@ internal readonly record struct AgentCardLayout(Rect Card)
         ? new Rect(Card.Right - 82 * Scale, Card.Y + 11 * Scale, 48 * Scale, 22 * Scale)
         : null;
     public Rect? TitleRect => HasCardControls
-        ? new Rect(Card.X + 42 * Scale, Card.Y + 12 * Scale, Math.Max(10, Card.Width - 132 * Scale), 20 * Scale)
+        ? new Rect(ContentLeft + 32 * Scale, Card.Y + 12 * Scale, Math.Max(1, Card.Width - 160 * Scale), 20 * Scale)
         : null;
     public Rect? TelemetryRect => HasCardControls && Card.Height >= 75 * Scale
-        ? new Rect(Card.X + 10 * Scale, Card.Y + 42 * Scale,
-            Math.Min(MaximumTelemetryWidth * Scale, Card.Width - 20 * Scale), 24 * Scale)
+        ? new Rect(ContentLeft, Card.Y + 42 * Scale,
+            Math.Min(MaximumTelemetryWidth * Scale, ContentWidth), 24 * Scale)
         : null;
     public Rect? ContextResendRect(bool compact, IReadOnlyList<Rect> terminalOccluders)
     {
@@ -90,15 +107,15 @@ internal readonly record struct AgentCardLayout(Rect Card)
         return rect;
     }
     public Rect? EnvironmentRect => HasCardControls && Card.Height >= 105 * Scale
-        ? new Rect(Card.X + 10 * Scale, Card.Y + 72 * Scale,
-            Math.Min(Card.Width - 20 * Scale, 256 * Scale), 22 * Scale)
+        ? new Rect(ContentLeft, Card.Y + 72 * Scale,
+            Math.Min(ContentWidth, 256 * Scale), 22 * Scale)
         : null;
     public Rect? ConsoleToggleRect => HasCardControls && Card.Height >= 135 * Scale
-        ? new Rect(Card.X + 10 * Scale, Card.Bottom - 34 * Scale, Math.Max(20, Card.Width - 20 * Scale), 26 * Scale)
+        ? new Rect(ContentLeft, Card.Bottom - 34 * Scale, Math.Max(20, ContentWidth), 26 * Scale)
         : null;
     public Rect? TerminalDrawerRect => HasCardControls && Card.Height >= 180 * Scale
-        ? new Rect(Card.X + 10 * Scale, Card.Y + 102 * Scale,
-            Math.Max(20, Card.Width - 20 * Scale), Math.Max(10, Card.Height - 146 * Scale))
+        ? new Rect(ContentLeft, Card.Y + 102 * Scale,
+            Math.Max(20, ContentWidth), Math.Max(10, Card.Height - 146 * Scale))
         : null;
 }
 
@@ -117,7 +134,7 @@ internal static class MissionCardLayout
     public static CanvasRect TerminalDrawerRect(CanvasRect card)
     {
         double scale = AgentCardScale.ForBounds(card);
-        return new(card.X + 10 * scale, card.Y + 108 * scale,
-            Math.Max(20, card.Width - 20 * scale), Math.Max(10, card.Height - 150 * scale));
+        return new(card.X + 38 * scale, card.Y + 108 * scale,
+            Math.Max(20, card.Width - 48 * scale), Math.Max(10, card.Height - 150 * scale));
     }
 }

@@ -23,6 +23,8 @@ internal sealed record OverviewAnnotationSnapshot(
     bool ReduceMotion = false, long? Timestamp = null, bool MotionActive = false, Guid? SelectedZoneId = null)
 {
     public bool ShowZoneResizeHandles { get; init; } = true;
+    /// <summary>The single selected agent card. Only that card shows its resize handles.</summary>
+    public Guid? FocusedAgentCard { get; init; }
     public IReadOnlyList<WorldRect> BackgroundOccluders { get; init; } = Array.Empty<WorldRect>();
     public string WindowStats { get; init; } = "Active: 0  ·  Minimized: 0 (auto: 0)";
     public string MinimizationStatus { get; init; } = "Auto-minimize: off";

@@ -44,6 +44,39 @@ internal sealed class AgentCardController(
         return null;
     }
 
+    /// <summary>The corner handle under the pointer on the focused full card, if any.</summary>
+    public AgentCardResizeTarget? HitResizeHandle(CanvasPointer pointer, Guid? focused)
+    {
+        if (!AgentCardScale.ShowResizeHandles || focused is not { } focusedId) return null;
+
+        var local = pointer.View.LocalToDip(pointer.Position);
+        var dipPoint = new CanvasPoint(local.X, local.Y);
+        foreach (var card in QueryCards().Reverse())
+        {
+            if (card.Id != focusedId) continue;
+            if (AgentCardLayout.IsCompact(card.Bounds)) continue;
+            var dip = pointer.View.WorldToDip(card.Bounds);
+            if (!AgentCardLayout.IsVisible(dip)) continue;
+            if (AgentCardResizeLayout.HitTest(dip, dipPoint) is not { } corner) continue;
+            return new(card.Id, card.Bounds, corner);
+        }
+        return null;
+    }
+
+    /// <summary>Saves a manual card resize as one edit. The card keeps the terminal drawer open only when it still fits.</summary>
+    public bool ApplyCardBounds(Guid cardId, CanvasRect bounds)
+    {
+        if (getDocument() is not { } document || FindCard(document, cardId) is not { } card) return false;
+        if (!double.IsFinite(bounds.Width) || !double.IsFinite(bounds.Height)
+            || bounds.Width < 1 || bounds.Height < 1 || bounds.Width > 100_000 || bounds.Height > 100_000) return false;
+        if (card.Bounds == bounds) return false;
+        return document.Update(WithBounds(card, bounds));
+    }
+
+    /// <summary>True when a card box still has room for the in-canvas terminal drawer.</summary>
+    public static bool KeepsTerminalDrawer(CanvasRect bounds) =>
+        bounds.Height >= 180 * AgentCardScale.ForBounds(bounds);
+
     public AgentPlugChromeHit? HitPlugChrome(CanvasPointer pointer, long now,
         Func<MissionAgentCard, long, AgentPlugAnimationSample> sample) => HitPlugTarget(pointer, now, sample).Chrome;
 

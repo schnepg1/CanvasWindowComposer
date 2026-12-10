@@ -38,6 +38,7 @@ internal static class AgentCardScale
     private static bool _loaded;
     private static double _cardScale = 1.0;
     private static double _terminalScale = 1.0;
+    private static bool _showResizeHandles = true;
 
     /// <summary>Size multiplier for a full agent card (1.0 = the 280x140 base card).</summary>
     public static double CardScale
@@ -56,6 +57,16 @@ internal static class AgentCardScale
         {
             Load();
             lock (Gate) return _terminalScale;
+        }
+    }
+
+    /// <summary>Draw the corner resize handles on full agent cards.</summary>
+    public static bool ShowResizeHandles
+    {
+        get
+        {
+            Load();
+            lock (Gate) return _showResizeHandles;
         }
     }
 
@@ -95,6 +106,21 @@ internal static class AgentCardScale
 
     /// <summary>Changes the terminal text scale by whole steps. Zero resets to the default.</summary>
     public static bool AdjustTerminalScale(int steps) => SetTerminalScale(NextTerminalScale(TerminalScale, steps));
+
+    /// <summary>Shows or hides the corner resize handles and remembers the choice.</summary>
+    public static bool ToggleResizeHandles() => SetResizeHandles(!ShowResizeHandles);
+
+    private static bool SetResizeHandles(bool value)
+    {
+        Load();
+        lock (Gate)
+        {
+            if (_showResizeHandles == value) return false;
+            _showResizeHandles = value;
+            Write();
+        }
+        return true;
+    }
 
     private static bool SetCardScale(double value)
     {
@@ -144,6 +170,8 @@ internal static class AgentCardScale
                 _cardScale = Math.Clamp(settings.CardScale, MinimumCardScale, MaximumCardScale);
             if (double.IsFinite(settings.TerminalScale))
                 _terminalScale = Math.Clamp(settings.TerminalScale, MinimumTerminalScale, MaximumTerminalScale);
+            if (settings.ShowResizeHandles is bool showHandles)
+                _showResizeHandles = showHandles;
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException
             or NotSupportedException or ArgumentException)
@@ -158,8 +186,12 @@ internal static class AgentCardScale
         {
             string? directory = Path.GetDirectoryName(Path.GetFullPath(SettingsPath));
             if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-            File.WriteAllText(SettingsPath, JsonSerializer.Serialize(
-                new CardScaleSettings { CardScale = _cardScale, TerminalScale = _terminalScale }));
+            File.WriteAllText(SettingsPath, JsonSerializer.Serialize(new CardScaleSettings
+            {
+                CardScale = _cardScale,
+                TerminalScale = _terminalScale,
+                ShowResizeHandles = _showResizeHandles
+            }));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
             or NotSupportedException or ArgumentException)
@@ -172,5 +204,7 @@ internal static class AgentCardScale
     {
         public double CardScale { get; set; } = 1.0;
         public double TerminalScale { get; set; } = 1.0;
+        // Null keeps the default for files written before the handles existed.
+        public bool? ShowResizeHandles { get; set; }
     }
 }
