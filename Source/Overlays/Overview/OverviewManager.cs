@@ -232,7 +232,9 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
         var proximityCamera = _tutorialReading && (_startupIntroLanded || GuidedTutorialActive)
             ? _mainCanvas.Camera : camera;
 
-        bool isMoving = MotionActive;
+        // A card resize drag moves one card, not the virtual desktop, so it takes the light
+        // path as well: no re-projection and no card identity refresh per pointer move.
+        bool isMoving = MotionActive || IsAgentCardResizeActive;
         if (!isMoving)
         {
             _wm.SetOverviewViewport(proximityCamera,
@@ -379,6 +381,7 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
             () => _disposed, ToggleAgentConsoleDrawer);
         _trayDrops = new(this);
         _agentPlugTool = new(ProbeAgentPlugDrag, ClassifyAgentPlugDrop, CommitAgentPlugDrop, ClickAgentPlug);
+        _agentCardResizeTool = new(ProbeAgentCardResize, PreviewAgentCardResize, CommitAgentCardResize);
         _zoneTool = new ZoneCanvasTool(() => _zones != null,
             () => _zones?.Items ?? Array.Empty<ZoneView>(), ZoneMoveMembers);
         _zoneTool.ShowResizeHandles = ShowProjectResizeHandles;

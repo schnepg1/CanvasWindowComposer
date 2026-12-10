@@ -78,6 +78,14 @@ internal sealed partial class OverviewManager
             return;
         }
         if (TryUseOccupiedTray(pointer)) return;
+        // A corner handle owns the drag before any card click or canvas tool starts.
+        if (e.Button == MouseButtons.Left && e.Clicks <= 1 && !_tools.Active
+            && _tools.TryBeginTool(pointer, _agentCardResizeTool))
+        {
+            ApplyPointerCapture();
+            RefreshToolPreview();
+            return;
+        }
         if (e.Clicks <= 1 && !_tools.Active && _tools.TryBeginTool(pointer, _agentPlugTool))
         {
             ApplyPointerCapture();
@@ -145,6 +153,17 @@ internal sealed partial class OverviewManager
         bool canHoverBeacon = e.Button == MouseButtons.None && pointer.Modifiers == CanvasModifiers.None && CanHoverMicroBeacons;
         if (!canHoverBeacon && _hoveredBeacon != null) UpdateBeaconHover(pass, null);
         if (RouteAgentContextMove(pass, pointer)) return;
+        if (OwnsAgentCardResize)
+        {
+            var previous = _agentCardResizePreview;
+            if (!_tools.MoveTool(pointer)) return;
+            // Most pointer moves arrive at a higher rate than the screen updates. A move that
+            // keeps the same box needs no rebuild, so the drag stays close to the cursor.
+            if (_agentCardResizePreview != previous) RefreshToolPreview();
+            pass.Cursor = _agentCardResizeTool.CursorAt(pointer) == CanvasCursor.ResizeNorthWestSouthEast
+                ? Cursors.SizeNWSE : Cursors.SizeNESW;
+            return;
+        }
         if (OwnsAgentPlugDrag)
         {
             ValidateAgentPlugDrag();
@@ -167,6 +186,16 @@ internal sealed partial class OverviewManager
             ClearContextResendHover();
             ResetPeekHover();
             pass.Cursor = Cursors.SizeAll;
+            return;
+        }
+        if (!_tools.Active && ProbeAgentCardResize(pointer) is { } resizeTarget)
+        {
+            UpdateBeaconHover(pass, null);
+            ClearAgentPlugHover();
+            ClearContextResendHover();
+            ResetPeekHover();
+            pass.Cursor = AgentCardResizeGeometry.CursorFor(resizeTarget.Corner) == CanvasCursor.ResizeNorthWestSouthEast
+                ? Cursors.SizeNWSE : Cursors.SizeNESW;
             return;
         }
         bool resendHit = ObserveContextResendHover(pointer);
@@ -303,6 +332,12 @@ internal sealed partial class OverviewManager
     private void HandleMouseUp(OverviewOverlay pass, MouseEventArgs e)
     {
         if (RouteAgentContextUp(Pointer(pass, e), e.Button)) return;
+        if (OwnsAgentCardResize)
+        {
+            try { _tools.CompleteTool(Pointer(pass, e)); }
+            finally { ApplyPointerCapture(); RefreshToolPreview(); }
+            return;
+        }
         if (OwnsAgentPlugDrag)
         {
             try { _tools.CompleteTool(Pointer(pass, e)); }

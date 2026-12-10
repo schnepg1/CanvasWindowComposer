@@ -410,11 +410,13 @@ public sealed class AgentPlugOverviewIntegrationTests
             (System.Windows.Rect Gear, System.Windows.Rect Role) FindDrawnChrome()
             {
                 var drawings = GeometryDrawings(DrawSurface(surface)).ToArray();
+                var layout = AgentCardLayout.FromDip(frames.View.WorldToDip(card.Bounds));
+                // The badge panel draws one DIP smaller than its picked rect on each side.
+                double panelWidth = AgentCardLayout.PlugGearSize * layout.Scale - 1;
                 var gear = Assert.Single(drawings, drawing => drawing.Geometry is RectangleGeometry { RadiusX: 6 } rect
-                    && rect.Rect.Width == 23 && drawing.Pen?.Thickness == 1).Bounds;
+                    && Math.Abs(rect.Rect.Width - panelWidth) < 0.01 && drawing.Pen?.Thickness == 1).Bounds;
                 var socket = Assert.Single(drawings, drawing => drawing.Geometry is EllipseGeometry
                     && drawing.Pen?.Brush is SolidColorBrush brush && brush.Color == AgentCardLayout.PlugSockets[0].Color).Bounds;
-                var layout = AgentCardLayout.FromDip(frames.View.WorldToDip(card.Bounds));
                 Assert.Equal(layout.PlugGearRect!.Value, gear);
                 Assert.Equal(layout.SocketRect(AgentCardLayout.PlugSockets[0], 1), socket);
                 return (gear, socket);
@@ -437,9 +439,8 @@ public sealed class AgentPlugOverviewIntegrationTests
             var at150 = FindDrawnChrome();
             Assert.NotEqual(at100.Gear, at150.Gear);
             Assert.NotEqual(at100.Role, at150.Role);
-            // This physical pixel lies in the newly extended part of the gear, above the old 100% bounds.
-            Assert.True((at150.Gear.Top + 2) * 1.5 < at100.Gear.Top);
-            Assert.Equal(new AgentPlugChromeHit(card.Id, null), Hover(at150.Gear, yOffset: -10));
+            // The badge moved with the header, so its new box still picks the gear.
+            Assert.Equal(new AgentPlugChromeHit(card.Id, null), Hover(at150.Gear));
             Assert.Equal(new AgentPlugChromeHit(card.Id, AgentPlugKind.Role), Hover(at150.Role));
         });
 

@@ -30,7 +30,9 @@ internal static class AgentCardContextMenuBuilder
         Action? onRename = null,
         Action? onToggleOutput = null,
         Action<int>? onCardSizeStep = null,
-        Action<int>? onTerminalTextStep = null)
+        Action<int>? onTerminalTextStep = null,
+        bool? showResizeHandles = null,
+        Action? onToggleResizeHandles = null)
     {
         var menu = new ContextMenuStrip();
         var activeProfile = HerdrSessions.FindAgent(note.AgentRole);
@@ -125,6 +127,17 @@ internal static class AgentCardContextMenuBuilder
             AddSizeItem(terminalMenu, "Smaller terminal text (-25%)", -1, onTerminalTextStep);
             AddSizeItem(terminalMenu, "Reset terminal text", 0, onTerminalTextStep);
             menu.Items.Add(terminalMenu);
+        }
+
+        // 8. Corner handles for a manual resize, like text cards show
+        if (onToggleResizeHandles != null)
+        {
+            var handles = new ToolStripMenuItem("Resize handles")
+            {
+                Checked = showResizeHandles ?? AgentCardScale.ShowResizeHandles
+            };
+            handles.Click += (_, _) => onToggleResizeHandles();
+            menu.Items.Add(handles);
         }
 
         // Separator

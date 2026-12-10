@@ -15,11 +15,15 @@ public sealed class AgentPlugLayoutTests
     {
         var layout = new AgentCardLayout(new Rect(100, 100, width, height));
         var gear = layout.PlugGearRect!.Value;
-        Assert.Equal(new Rect(94, 84, 24, 24), gear);
-        Assert.Equal(2, layout.AvatarRect!.Value.Top - gear.Bottom);
+        // The badge sits inside the card header, left of the vendor button and centered on it.
+        Assert.Equal(new Rect(110, 112, 22, 22), gear);
+        Assert.True(layout.Card.Contains(gear));
+        var avatar = layout.AvatarRect!.Value;
+        Assert.True(gear.Right < avatar.Left);
+        Assert.Equal(avatar.Top + avatar.Height / 2, gear.Top + gear.Height / 2);
         var controls = new[] { layout.AvatarRect, layout.PlayStopRect, layout.TitleRect, layout.CloseRect,
             layout.TelemetryRect, layout.EnvironmentRect, layout.ConsoleToggleRect, layout.TerminalDrawerRect }
-            .OfType<Rect>().ToArray();
+            .OfType<Rect>().Append(gear).ToArray();
         Point[] anchors = [new(100 + width / 2, 100), new(100 + width, 100 + height / 2),
             new(100 + width / 2, 100 + height), new(100, 100 + height / 2)];
         Vector[] normals = [new(0, -1), new(1, 0), new(0, 1), new(-1, 0)];
@@ -51,21 +55,27 @@ public sealed class AgentPlugLayoutTests
                 var children = visual.Drawing.Children;
                 var panel = Assert.IsType<GeometryDrawing>(children[^2]);
                 Assert.Equal(gear, panel.Bounds);
-                var center = Assert.IsType<TranslateTransform>(Assert.IsType<DrawingGroup>(children[^1]).Transform);
-                Assert.Equal(gear.Left + 12, center.X);
-                var glyph = Assert.IsType<DrawingGroup>(Assert.IsType<DrawingGroup>(children[^1]).Children[0]);
-                Assert.Equal(expanded ? 90 : 0, Assert.IsType<RotateTransform>(glyph.Transform).Angle);
+                var rotated = Assert.IsType<DrawingGroup>(children[^1]);
+                var center = Assert.IsType<TranslateTransform>(rotated.Transform);
+                Assert.Equal(gear.Left + gear.Width / 2, center.X);
+                Assert.Equal(gear.Top + gear.Height / 2, center.Y);
+                var turns = Assert.IsType<DrawingGroup>(rotated.Children[0]);
+                Assert.Equal(expanded ? 90 : 0, Assert.IsType<RotateTransform>(turns.Transform).Angle);
+                var scaled = Assert.IsType<DrawingGroup>(turns.Children[0]);
+                Assert.Equal(gear.Width / AgentCardLayout.PlugGearSize,
+                    Assert.IsType<ScaleTransform>(scaled.Transform).ScaleX, 6);
+                var glyph = Assert.IsType<GeometryDrawing>(scaled.Children[0]);
                 Assert.InRange(glyph.Bounds.Width, 0, 14);
                 Assert.InRange(glyph.Bounds.Height, 0, 14);
             }
         });
 
     [Theory]
-    [InlineData(-294, 80, 280, 140, true)] // The right socket is the only visible element.
-    [InlineData(80, 206, 280, 140, true)] // The gear extends into the viewport above the body.
-    [InlineData(80, 206, 159, 140, false)]
-    [InlineData(80, 206, 280, 60, false)]
-    public void SurfaceKeepsOutsideChromeAndClipsToViewport(double x, double y, double width, double height, bool visible)
+    [InlineData(-294, 80, 280, 140, false)] // A card off the left edge leaves the viewport empty.
+    [InlineData(80, 90, 280, 140, true)] // The card, its header and the gear badge draw.
+    [InlineData(80, 90, 159, 140, true)] // A card without controls still draws its body.
+    [InlineData(400, 90, 280, 140, false)] // A card outside the viewport draws nothing.
+    public void SurfaceClipsToTheViewportAndSkipsOffscreenCards(double x, double y, double width, double height, bool visible)
         => WorkspaceViewTests.OnSta(() =>
         {
             var card = AgentPlugStateTests.Card(Guid.NewGuid(), x, y, width, height) with { AgentPlugs = new(true) };
@@ -80,7 +90,7 @@ public sealed class AgentPlugLayoutTests
             var pixels = new byte[210 * 210 * 4];
             bitmap.CopyPixels(pixels, 210 * 4, 0);
             bool PixelVisible(int px, int py) => pixels[(py * 210 + px) * 4 + 3] != 0;
-            Assert.Equal(visible, x < 0 ? PixelVisible(1, 150) : PixelVisible(85, 194));
+            Assert.Equal(visible, PixelVisible(85, 100));
             Assert.False(PixelVisible(205, 150));
             Assert.False(PixelVisible(85, 205));
         });

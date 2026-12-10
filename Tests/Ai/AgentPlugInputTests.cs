@@ -19,7 +19,8 @@ public sealed class AgentPlugInputTests
         CanvasPointer At(double x, double y) => new(0, view.DipToLocal(new(x, y)), CanvasPointerButton.Left, CanvasModifiers.None, view);
 
         var gear = At(badge.Left + 10, badge.Top + 6);
-        Assert.Null(controller.HitCard(gear));
+        // The badge now sits inside the card, so the gear pick wins over the card body.
+        Assert.Equal(card.Id, controller.HitCard(gear)!.Id);
         Assert.Equal(new AgentPlugChromeHit(card.Id, null), controller.HitPlugChrome(gear, 0, Sample));
         foreach (var socket in AgentCardLayout.PlugSockets)
         {
@@ -48,14 +49,27 @@ public sealed class AgentPlugInputTests
         var doc = new AnnotationDocument([lower, upper]);
         var controller = AgentPlugStateTests.Controller(doc, desktop);
         var view = new CanvasViewTransform(0, 0, 1, new(0, 0, 800, 600));
-        var pointer = new CanvasPointer(0, new(206, 160), CanvasPointerButton.Left, CanvasModifiers.None, view);
-        Assert.Equal(new AgentPlugChromeHit(upper.Id, AgentPlugKind.Role), controller.HitPlugChrome(pointer, 0, Sample));
-        Assert.True(doc.Update(upper with { AgentPlugs = new(false) }));
-        Assert.Equal(new AgentPlugChromeHit(lower.Id, null), controller.HitPlugChrome(pointer, 0, Sample));
-        Assert.True(doc.Update(upper.Translate(0, -50)));
-        Assert.Null(controller.HitPlugChrome(pointer, 0, Sample));
+        CanvasPoint BadgeCentre(CanvasAnnotation card)
+        {
+            var badge = AgentCardLayout.FromDip(card.Bounds).PlugGearRect!.Value;
+            return new(badge.Left + badge.Width / 2, badge.Top + badge.Height / 2);
+        }
+        CanvasPointer At(CanvasPoint dip) => new(0, dip, CanvasPointerButton.Left, CanvasModifiers.None, view);
+
+        // The Role socket of the frontmost card wins over both card bodies.
+        Assert.Equal(new AgentPlugChromeHit(upper.Id, AgentPlugKind.Role),
+            controller.HitPlugChrome(At(new(206, 160)), 0, Sample));
+        // The gear badge of the frontmost card wins over its own body.
+        Assert.Equal(new AgentPlugChromeHit(upper.Id, null), controller.HitPlugChrome(At(BadgeCentre(upper)), 0, Sample));
+        Assert.True(doc.Update(upper.Translate(0, -400)));
+        // With the frontmost card moved away, the lower card's badge and body take the hit.
+        Assert.Equal(new AgentPlugChromeHit(lower.Id, null), controller.HitPlugChrome(At(BadgeCentre(lower)), 0, Sample));
+        var body = At(new CanvasPoint(lower.Bounds.X + 120, lower.Bounds.Y + 100));
+        Assert.Null(controller.HitPlugChrome(body, 0, Sample));
+        Assert.Equal(lower.Id, controller.HitCard(body)!.Id);
+        // A frontmost card that covers the lower badge takes the hit again.
         Assert.True(doc.Update(upper with { A = lower.A, B = lower.B }));
-        Assert.Equal(new AgentPlugChromeHit(upper.Id, null), controller.HitPlugChrome(pointer, 0, Sample));
+        Assert.Equal(new AgentPlugChromeHit(upper.Id, null), controller.HitPlugChrome(At(BadgeCentre(lower)), 0, Sample));
     }
 
     [Theory]

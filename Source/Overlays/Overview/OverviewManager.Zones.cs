@@ -295,6 +295,8 @@ internal sealed partial class OverviewManager
         var gesture = _zoneTool.Gesture;
         if (gesture.Kind == ZoneGestureKind.Move && gesture.MovingId is { } zone && gesture.Preview != null)
             AddCards(SelectionZoneMembers(zone, SelectionItems()), new(gesture.Dx, gesture.Dy));
+        // A corner drag draws the card at its preview box until the release commits it.
+        if (_agentCardResizePreview is { } resizing) moved[resizing.CardId] = resizing.Bounds;
         return moved;
 
         void AddCards(IEnumerable<CanvasSelectionItem> members, CanvasPoint offset)
@@ -386,7 +388,8 @@ internal sealed partial class OverviewManager
                 _zoneTool.Gesture.Armed || _zoneTool.Gesture.Kind == ZoneGestureKind.Draw, _zoneTool.Gesture.Ghosts, _annotationCards,
                 !IsStartupIntroActive && context == null, _startupIntroFrame, p.Screen.Primary, _interactionError ?? _annotationError, reduceMotion: reduceMotion, timestamp: timestamp,
                 motionActive: MotionActive, selectedZoneId: _zoneTool.SelectedZoneId)
-                with { ShowZoneResizeHandles = ShowProjectResizeHandles(), BackgroundOccluders = BackgroundOccluders(camera), WindowStats = WindowStats(),
+                with { ShowZoneResizeHandles = ShowProjectResizeHandles(), FocusedAgentCard = FocusedAgentCardId(),
+                    BackgroundOccluders = BackgroundOccluders(camera), WindowStats = WindowStats(),
                     VisualAgentCardBounds = _visualAgentCardBounds, AgentCables = _cablePoses,
                     DockedNotes = DockedNotesForFrame(), EditingDockedNote = _dockedTrayEdit?.Note.Id,
                     AgentContextCircles = contextCircles,

@@ -169,10 +169,11 @@ public sealed class AgentCardRefactoringTests
             var layout = new AgentCardLayout(card);
             bool hasControls = width >= 160 && height >= 50;
             Assert.Equal(hasControls, layout.HasCardControls);
-            Assert.Equal(hasControls && height >= 75, layout.TelemetryRect.HasValue);
-            Assert.Equal(hasControls && height >= 105, layout.EnvironmentRect.HasValue);
-            Assert.Equal(hasControls && height >= 135, layout.ConsoleToggleRect.HasValue);
-            Assert.Equal(hasControls && height >= 180, layout.TerminalDrawerRect.HasValue);
+            // Rows appear once the card box is tall enough for them at its own layout scale.
+            Assert.Equal(hasControls && height >= 75 * layout.Scale, layout.TelemetryRect.HasValue);
+            Assert.Equal(hasControls && height >= 105 * layout.Scale, layout.EnvironmentRect.HasValue);
+            Assert.Equal(hasControls && height >= 135 * layout.Scale, layout.ConsoleToggleRect.HasValue);
+            Assert.Equal(hasControls && height >= 180 * layout.Scale, layout.TerminalDrawerRect.HasValue);
 
             Rect?[] elements =
             [
