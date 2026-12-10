@@ -26,7 +26,13 @@ internal sealed class FocusedTaskPanel : Border
     private readonly StackPanel _details = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 10, 0, 0) };
     private readonly TextBlock _detailText = new() { Foreground = Brush("#CBD5E1"), TextWrapping = TextWrapping.Wrap, FontSize = 12 };
     private readonly TextBlock _updated = new() { Foreground = Brush("#94A3B8"), TextWrapping = TextWrapping.Wrap, FontSize = 11, Margin = new Thickness(0, 8, 0, 0) };
+    private readonly Button _open = new() { Content = "Open in Guidian", Margin = new Thickness(0, 10, 0, 0), Padding = new Thickness(10, 5, 10, 5), HorizontalAlignment = HorizontalAlignment.Left };
     public event Action? OpenGuidian;
+
+    public void SetNavigationLabel(string label)
+    {
+        if (!string.Equals(_open.Content as string, label, StringComparison.Ordinal)) _open.Content = label;
+    }
 
     public FocusedTaskPanel()
     {
@@ -49,12 +55,11 @@ internal sealed class FocusedTaskPanel : Border
             Padding = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Left, Cursor = System.Windows.Input.Cursors.Hand };
         System.Windows.Automation.AutomationProperties.SetName(toggle, "Show or hide Guidian focus details");
         toggle.Click += (_, _) => _details.Visibility = _details.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
-        var open = new Button { Content = "Open in Guidian", Margin = new Thickness(0, 10, 0, 0), Padding = new Thickness(10, 5, 10, 5), HorizontalAlignment = HorizontalAlignment.Left };
-        open.Click += (_, _) => OpenGuidian?.Invoke();
+        _open.Click += (_, _) => OpenGuidian?.Invoke();
         _details.Children.Add(new ScrollViewer { Content = _detailText, MaxHeight = 220,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
         _details.Children.Add(_updated);
-        _details.Children.Add(open);
+        _details.Children.Add(_open);
         var root = new StackPanel();
         root.Children.Add(toggle);
         root.Children.Add(_details);

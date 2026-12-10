@@ -64,6 +64,7 @@ internal sealed partial class OverviewManager
         RefreshOverviewWindows();
         _windowFlightPid = _win32.GetWindowProcessId(window);
         var target = WindowNavigationFlight.Target(world, 1, _screens.PrimaryWorkingArea);
+        _guidianNavigation.EndFlight(_windowFlight, completed: false);
         _windowFlight = new(ViewCamera, target, _screens.PrimaryWorkingArea,
             _appConfig.FlightDurationSeconds, _appConfig.FlightCruisingScale, _appConfig.FlightProfile,
             _appConfig.FlightFullDurationDistance, _appConfig.FlightFullClimbDistance);
@@ -111,6 +112,7 @@ internal sealed partial class OverviewManager
         if (CurrentMode != OverviewMode.Zooming) TransitionTo(OverviewMode.Zooming, zoomOutOnOpen: false);
         RefreshOverviewWindows();
 
+        _guidianNavigation.EndFlight(_windowFlight, completed: false);
         _windowFlight = new(ViewCamera, target, _screens.PrimaryBounds,
             duration ?? _appConfig.FlightDurationSeconds, _appConfig.FlightCruisingScale, _appConfig.FlightProfile,
             _appConfig.FlightFullDurationDistance, _appConfig.FlightFullClimbDistance,
@@ -193,9 +195,9 @@ internal sealed partial class OverviewManager
         if (!_appConfig.AnimateWindowNavigation) seconds = flightDuration;
         var frame = _windowFlight.Sample(seconds);
         bool complete = seconds >= flightDuration;
-        if (complete) StopWindowNavigation(requestSettledFrame: false);
-        else ObserveGestureMotion();
+        if (!complete) ObserveGestureMotion();
         _camera.SetTo(frame.X, frame.Y, frame.Zoom);
+        if (complete) StopWindowNavigation(requestSettledFrame: false, completed: true);
         ReconcileVisuals();
 
         if (complete)
@@ -212,9 +214,10 @@ internal sealed partial class OverviewManager
         }
     }
 
-    private void StopWindowNavigation(bool requestSettledFrame = true)
+    private void StopWindowNavigation(bool requestSettledFrame = true, bool completed = false)
     {
         bool wasActive = _windowFlight != null;
+        _guidianNavigation.EndFlight(_windowFlight, completed);
         _windowFlight = null;
         _windowFlightClock.Stop();
         _windowFlightTimer?.Stop();

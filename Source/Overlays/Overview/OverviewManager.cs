@@ -414,6 +414,7 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
 
     {
         if (DesktopHandoffPending) return;
+        RefreshGuidianPlaces();
         _camera.MaxZoom = _appConfig.MaximumZoom;
         _smoothZoom.MaxZoom = _appConfig.MaximumZoom;
         _smoothZoom.AccelerationEnabled = _appConfig.ZoomAcceleration;
@@ -492,6 +493,7 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
         EnsurePasses();
 
         WarmupPasses();
+        UpdateGuidianNavigation();
 
 
 

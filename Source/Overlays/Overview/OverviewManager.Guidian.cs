@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using System.Linq;
 using System.Threading.Tasks;
 using CanvasDesktop.Agent;
 using CanvasDesktop.Ai.Guidian;
@@ -18,6 +19,7 @@ internal sealed partial class OverviewManager
     private GuidianSnapshot? _focusedTaskSnapshot;
     private DateTimeOffset _lastFocusedTaskAttempt;
     private bool _focusedTaskAttached;
+    private readonly GuidianNavigation _guidianNavigation = new();
 
     internal FocusedTaskWindow? FocusedTaskWindow => _focusedTaskWindow;
 
@@ -28,6 +30,8 @@ internal sealed partial class OverviewManager
         if (_focusedTaskAttached) return;
         _focusedTaskAttached = true;
         AfterModeChanged += OnGuidianModeChanged;
+        ViewCameraChanged += UpdateGuidianNavigation;
+        RefreshGuidianPlaces();
         // The widget is passive: it refreshes on demand and on a slow timer, never by polling while hidden.
         _focusedTaskTimer = new() { Interval = (int)FocusedTaskRefreshInterval.TotalMilliseconds };
         _focusedTaskTimer.Tick += (_, _) =>
@@ -117,6 +121,7 @@ internal sealed partial class OverviewManager
             window.SetCanvasOwner(CanvasPanelOwner);
             window.Update(FocusedTaskState.From(snapshot));
             window.Panel.UpdateDetails(snapshot);
+            UpdateGuidianNavigation();
             window.Present(CurrentMode == OverviewMode.Zooming, _screens.PrimaryWorkingArea);
         }
 
@@ -133,18 +138,56 @@ internal sealed partial class OverviewManager
             {
                 ClampBelowTaskbar = () => ShouldClampCanvasPanelsBelowTaskbar
             };
-            _focusedTaskWindow.Panel.OpenGuidian += () =>
-            {
-                try { AiServices.OpenBrowser(new Uri(Guidian.Options.Issuer + "/roadmap")); }
-                catch (Exception ex) { TrayApp.Log("Could not open Guidian: " + ex.GetType().Name); }
-            };
+            _focusedTaskWindow.Panel.OpenGuidian += NavigateGuidian;
         }
         return _focusedTaskWindow;
+    }
+
+    private void RefreshGuidianPlaces()
+    {
+        if (_disposed) return;
+        _guidianNavigation.Refresh(_placeholderWorkspace?.Document.Items ?? Enumerable.Empty<WorkspaceItem>(),
+            _annotationDesktop(), Guidian.Options.Issuer);
+        UpdateGuidianNavigation();
+    }
+
+    private void UpdateGuidianNavigation()
+    {
+        if (_focusedTaskWindow == null) return;
+        bool canReturn = _guidianNavigation.CanReturn(ViewCamera, _screens.PrimaryWorkingArea);
+        _focusedTaskWindow.Panel.SetNavigationLabel(canReturn ? "Return" : _guidianNavigation.HasPlaces ? "Focus Guidian" : "Open in Guidian");
+    }
+
+    private void NavigateGuidian()
+    {
+        // Repeated clicks during this exact flight do not restart it or replace its origin.
+        if (_guidianNavigation.IsFlightActive(_windowFlight)) return;
+        if (DesktopHandoffPending) return;
+        var viewport = _screens.PrimaryWorkingArea;
+        if (_guidianNavigation.CanReturn(ViewCamera, viewport) && _guidianNavigation.StartingCamera is { } start)
+        {
+            if (NavigateToCamera(start)) _guidianNavigation.TrackFlight(_windowFlight, returning: true);
+        }
+        else if (_guidianNavigation.Nearest(ViewCamera, viewport) is { } place)
+        {
+            var target = _guidianNavigation.BeginFocus(place, _annotationDesktop(), ViewCamera, viewport);
+            if (NavigateToCamera(target)) _guidianNavigation.TrackFlight(_windowFlight, returning: false);
+            else _guidianNavigation.Clear();
+        }
+        else
+        {
+            try { AiServices.OpenBrowser(new Uri(Guidian.Options.Issuer + "/roadmap")); }
+            catch (Exception ex) { TrayApp.Log("Could not open Guidian: " + ex.GetType().Name); }
+        }
+        UpdateGuidianNavigation();
     }
 
     private void DisposeGuidian()
     {
         AfterModeChanged -= OnGuidianModeChanged;
+        ViewCameraChanged -= UpdateGuidianNavigation;
+        _guidianNavigation.Clear();
+        _guidianNavigation.EndFlight(_windowFlight, completed: false);
         _focusedTaskTimer?.Stop();
         _focusedTaskTimer?.Dispose();
         _focusedTaskTimer = null;

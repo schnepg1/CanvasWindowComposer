@@ -178,6 +178,9 @@ internal sealed partial class OverviewManager
     }
     private void OnAnnotationDesktopChanged()
     {
+        _guidianNavigation.Clear();
+        _guidianNavigation.EndFlight(_windowFlight, completed: false);
+        RefreshGuidianPlaces();
         ResetAgentRuntime();
         ResetAgentPlugs();
         PauseGuidedTutorial();

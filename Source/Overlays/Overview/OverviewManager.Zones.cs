@@ -88,6 +88,7 @@ internal sealed partial class OverviewManager
     {
         if (_disposed) return;
         RefreshInventory();
+        RefreshGuidianPlaces();
         _placeholderTitles = _placeholderWorkspace?.GetPlaceholderTitles() ?? new Dictionary<IntPtr, string>();
         RefreshTemporaryDrawer();
         CleanOrphanedArrows();
