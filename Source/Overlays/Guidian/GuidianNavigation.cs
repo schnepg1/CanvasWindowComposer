@@ -4,11 +4,20 @@ using System.Linq;
 
 namespace CanvasDesktop.Overlays;
 
-/// <summary>Navigation is based only on explicitly saved website destinations.</summary>
+internal enum GuidianNavigationAction { Return, FocusBrowser, FocusPlace, OpenBrowser }
+
+/// <summary>
+/// Navigation priority: return from a destination, then focus an already open
+/// browser showing the configured origin, then a saved place, then open a browser.
+/// </summary>
 internal sealed class GuidianNavigation
 {
+    private enum OriginKind { None, Place, Window }
+
     private Guid _desktop;
     private Guid _place;
+    private IntPtr _window;
+    private OriginKind _kind;
     private CanvasCamera? _start;
     private WorldRect _bounds;
     private GuidianPlace[] _places = [];
@@ -17,6 +26,13 @@ internal sealed class GuidianNavigation
 
     internal readonly record struct GuidianPlace(Guid Id, WorldRect Bounds);
     internal bool HasPlaces => _places.Length > 0;
+    internal IntPtr WindowTarget => _kind == OriginKind.Window ? _window : IntPtr.Zero;
+
+    internal static GuidianNavigationAction Decide(bool canReturn, bool hasOpenBrowser, bool hasPlace)
+        => canReturn ? GuidianNavigationAction.Return
+            : hasOpenBrowser ? GuidianNavigationAction.FocusBrowser
+            : hasPlace ? GuidianNavigationAction.FocusPlace
+            : GuidianNavigationAction.OpenBrowser;
 
     internal static bool Eligible(WorkspaceItem item, Guid desktop, string issuer)
     {
@@ -35,12 +51,14 @@ internal sealed class GuidianNavigation
     {
         _places = items.Where(item => Eligible(item, desktop, issuer))
             .Select(item => new GuidianPlace(item.Id, item.Bounds)).ToArray();
-        if (_start != null)
-        {
-            GuidianPlace? place = _places.Where(item => item.Id == _place).Cast<GuidianPlace?>().FirstOrDefault();
-            if (_desktop != desktop || place == null) Clear();
-            else _bounds = place.Value.Bounds;
-        }
+        if (_start == null) return;
+        if (_desktop != desktop) { Clear(); return; }
+        // A tracked window is not a saved place: keep its origin and let the
+        // overview refresh its world bounds through RefreshWindowBounds.
+        if (_kind != OriginKind.Place) return;
+        GuidianPlace? place = _places.Where(item => item.Id == _place).Cast<GuidianPlace?>().FirstOrDefault();
+        if (place == null) Clear();
+        else _bounds = place.Value.Bounds;
     }
 
     internal GuidianPlace? Nearest(CanvasCamera camera, ScreenRect viewport)
@@ -60,14 +78,27 @@ internal sealed class GuidianNavigation
         return nearest;
     }
 
-    internal void Clear() { _start = null; _place = Guid.Empty; _desktop = Guid.Empty; }
+    internal void Clear()
+    {
+        _start = null;
+        _place = Guid.Empty;
+        _window = IntPtr.Zero;
+        _kind = OriginKind.None;
+        _desktop = Guid.Empty;
+    }
 
     internal bool CanReturn(CanvasCamera camera, ScreenRect viewport)
     {
         if (_start == null || !double.IsFinite(camera.Zoom) || camera.Zoom <= 0
             || viewport.Width <= 0 || viewport.Height <= 0) return false;
-        double fittedZoom = ZoneGeometry.Fit(_bounds, viewport).Zoom;
-        if (camera.Zoom < fittedZoom * 0.5 || camera.Zoom > fittedZoom * 2) return false;
+        // Window navigation lands at desktop zoom through GoToWindow (the overview
+        // closes), so the fitted-zoom envelope used for saved places does not apply;
+        // center proximity alone still proves the user is at the destination.
+        if (_kind != OriginKind.Window)
+        {
+            double fittedZoom = ZoneGeometry.Fit(_bounds, viewport).Zoom;
+            if (camera.Zoom < fittedZoom * 0.5 || camera.Zoom > fittedZoom * 2) return false;
+        }
 
         // The place should remain near the middle of the visible screen, even after
         // modest panning or zooming. Compare viewport centers, not camera origins:
@@ -110,9 +141,37 @@ internal sealed class GuidianNavigation
     {
         _start = current;
         _desktop = desktop;
+        _kind = OriginKind.Place;
+        _window = IntPtr.Zero;
         _place = place.Id;
         _bounds = place.Bounds;
         var fit = ZoneGeometry.Fit(place.Bounds, viewport);
         return new CanvasCamera(fit.X, fit.Y, fit.Zoom);
+    }
+
+    /// <summary>
+    /// Records the origin for an automatically found browser window. The caller
+    /// lands through NavigateToWindow, so the returned camera is not used; only
+    /// the start camera and live world bounds are needed for the Return action.
+    /// </summary>
+    internal void BeginWindowFocus(IntPtr window, WorldRect bounds, Guid desktop, CanvasCamera current)
+    {
+        _start = current;
+        _desktop = desktop;
+        _kind = OriginKind.Window;
+        _window = window;
+        _place = Guid.Empty;
+        _bounds = bounds;
+    }
+
+    /// <summary>
+    /// Keeps a window origin aligned with its live world rect (moves, resizes,
+    /// display changes). A cleared desktop or vanished window drops the origin.
+    /// </summary>
+    internal void RefreshWindowBounds(IntPtr window, WorldRect? bounds, Guid desktop)
+    {
+        if (_start == null || _kind != OriginKind.Window || _window != window) return;
+        if (_desktop != desktop || bounds is not { } current) { Clear(); return; }
+        _bounds = current;
     }
 }

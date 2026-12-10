@@ -31,6 +31,9 @@ internal sealed partial class OverviewManager
         _focusedTaskAttached = true;
         AfterModeChanged += OnGuidianModeChanged;
         ViewCameraChanged += UpdateGuidianNavigation;
+        ViewCameraChanged += InvalidatePendingGuidianNavigation;
+        WindowNavigationStarted += InvalidatePendingGuidianNavigation;
+        AttachGuidianBrowser();
         RefreshGuidianPlaces();
         // The widget is passive: it refreshes on demand and on a slow timer, never by polling while hidden.
         _focusedTaskTimer = new() { Interval = (int)FocusedTaskRefreshInterval.TotalMilliseconds };
@@ -52,6 +55,7 @@ internal sealed partial class OverviewManager
         {
             _focusedTaskTimer?.Stop();
             _focusedTaskWindow?.Present(false, _screens.PrimaryWorkingArea);
+            StopGuidianBrowserRefresh();
         }
     }
 
@@ -115,6 +119,7 @@ internal sealed partial class OverviewManager
             if (!_appConfig.GuidianShowFocusedTask || snapshot.State == GuidianConnectionState.Disconnected)
             {
                 _focusedTaskWindow?.Present(false, _screens.PrimaryWorkingArea);
+                SyncGuidianBrowserRefresh();
                 return;
             }
             FocusedTaskWindow window = EnsureFocusedTaskWindow();
@@ -123,6 +128,7 @@ internal sealed partial class OverviewManager
             window.Panel.UpdateDetails(snapshot);
             UpdateGuidianNavigation();
             window.Present(CurrentMode == OverviewMode.Zooming, _screens.PrimaryWorkingArea);
+            SyncGuidianBrowserRefresh();
         }
 
         var dispatcher = System.Windows.Application.Current?.Dispatcher;
@@ -151,11 +157,31 @@ internal sealed partial class OverviewManager
         UpdateGuidianNavigation();
     }
 
+    /// <summary>Keeps an auto-browser origin aligned with the window's live world rect.</summary>
+    private void RefreshGuidianWindowOrigin()
+    {
+        if (_disposed) return;
+        IntPtr target = _guidianNavigation.WindowTarget;
+        if (target == IntPtr.Zero) return;
+        WorldRect? bounds = _mainCanvas.Windows.TryGetValue(target, out WorldRect world) ? world : null;
+        _guidianNavigation.RefreshWindowBounds(target, bounds, _annotationDesktop());
+    }
+
     private void UpdateGuidianNavigation()
     {
+        RefreshGuidianWindowOrigin();
+        SyncGuidianBrowserRefresh();
         if (_focusedTaskWindow == null) return;
-        bool canReturn = _guidianNavigation.CanReturn(ViewCamera, _screens.PrimaryWorkingArea);
-        _focusedTaskWindow.Panel.SetNavigationLabel(canReturn ? "Return" : _guidianNavigation.HasPlaces ? "Focus Guidian" : "Open in Guidian");
+        GuidianNavigationAction action = GuidianNavigation.Decide(
+            _guidianNavigation.CanReturn(ViewCamera, _screens.PrimaryWorkingArea),
+            HasTrackedGuidianBrowser,
+            _guidianNavigation.HasPlaces);
+        _focusedTaskWindow.Panel.SetNavigationLabel(action switch
+        {
+            GuidianNavigationAction.Return => "Return",
+            GuidianNavigationAction.OpenBrowser => "Open in Guidian",
+            _ => "Focus Guidian"
+        });
     }
 
     private void NavigateGuidian()
@@ -164,11 +190,29 @@ internal sealed partial class OverviewManager
         if (_guidianNavigation.IsFlightActive(_windowFlight)) return;
         if (DesktopHandoffPending) return;
         var viewport = _screens.PrimaryWorkingArea;
-        if (_guidianNavigation.CanReturn(ViewCamera, viewport) && _guidianNavigation.StartingCamera is { } start)
+        GuidianNavigationAction action = GuidianNavigation.Decide(
+            _guidianNavigation.CanReturn(ViewCamera, viewport),
+            HasTrackedGuidianBrowser,
+            _guidianNavigation.HasPlaces);
+        if (action == GuidianNavigationAction.Return && _guidianNavigation.StartingCamera is { } start)
         {
             if (NavigateToCamera(start)) _guidianNavigation.TrackFlight(_windowFlight, returning: true);
+            UpdateGuidianNavigation();
+            return;
         }
-        else if (_guidianNavigation.Nearest(ViewCamera, viewport) is { } place)
+        if (action == GuidianNavigationAction.FocusBrowser && _guidianBrowserMatch is { } match)
+        {
+            // Revalidate the live address bar off-thread before moving the canvas.
+            _ = ConfirmAndFocusGuidianBrowserAsync(match);
+            return;
+        }
+        FocusGuidianPlaceOrOpenBrowser(viewport);
+        UpdateGuidianNavigation();
+    }
+
+    private void FocusGuidianPlaceOrOpenBrowser(ScreenRect viewport)
+    {
+        if (_guidianNavigation.Nearest(ViewCamera, viewport) is { } place)
         {
             var target = _guidianNavigation.BeginFocus(place, _annotationDesktop(), ViewCamera, viewport);
             if (NavigateToCamera(target)) _guidianNavigation.TrackFlight(_windowFlight, returning: false);
@@ -179,13 +223,15 @@ internal sealed partial class OverviewManager
             try { AiServices.OpenBrowser(new Uri(Guidian.Options.Issuer + "/roadmap")); }
             catch (Exception ex) { TrayApp.Log("Could not open Guidian: " + ex.GetType().Name); }
         }
-        UpdateGuidianNavigation();
     }
 
     private void DisposeGuidian()
     {
         AfterModeChanged -= OnGuidianModeChanged;
         ViewCameraChanged -= UpdateGuidianNavigation;
+        ViewCameraChanged -= InvalidatePendingGuidianNavigation;
+        WindowNavigationStarted -= InvalidatePendingGuidianNavigation;
+        DisposeGuidianBrowser();
         _guidianNavigation.Clear();
         _guidianNavigation.EndFlight(_windowFlight, completed: false);
         _focusedTaskTimer?.Stop();

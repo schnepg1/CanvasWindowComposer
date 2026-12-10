@@ -170,4 +170,83 @@ public class GuidianNavigationTests
         state.Refresh([place], Desktop, Issuer);
         Assert.Null(state.StartingCamera);
     }
+
+    [Fact]
+    public void WindowOriginSurvivesWorkspaceRefreshAndTracksLiveBounds()
+    {
+        var state = new GuidianNavigation();
+        var start = new CanvasCamera(12.345, -98.765, 0.321);
+        var handle = new IntPtr(4242);
+        var bounds = new WorldRect { X = 2000, Y = 0, W = 400, H = 300 };
+        state.BeginWindowFocus(handle, bounds, Desktop, start);
+
+        Assert.Equal(start, state.StartingCamera);
+        Assert.Equal(handle, state.WindowTarget);
+
+        // Ordinary workspace refreshes must not clear a tracked-window origin.
+        state.Refresh([Place(5000)], Desktop, Issuer);
+        Assert.Equal(start, state.StartingCamera);
+        Assert.Equal(handle, state.WindowTarget);
+
+        var moved = bounds with { X = 6000, W = 800, H = 600 };
+        state.RefreshWindowBounds(handle, moved, Desktop);
+        Assert.Equal(start, state.StartingCamera);
+        var fit = ZoneGeometry.Fit(moved, Screen);
+        Assert.True(state.CanReturn(new CanvasCamera(fit.X, fit.Y, fit.Zoom), Screen));
+        var oldFit = ZoneGeometry.Fit(bounds, Screen);
+        Assert.False(state.CanReturn(new CanvasCamera(oldFit.X, oldFit.Y, oldFit.Zoom), Screen));
+
+        state.RefreshWindowBounds(handle, moved, Guid.NewGuid());
+        Assert.Null(state.StartingCamera);
+        Assert.Equal(IntPtr.Zero, state.WindowTarget);
+    }
+
+    [Fact]
+    public void WindowOriginClearsWhenWindowIsNoLongerTracked()
+    {
+        var state = new GuidianNavigation();
+        var start = new CanvasCamera(0, 0, 1);
+        var handle = new IntPtr(4242);
+        state.BeginWindowFocus(handle, new WorldRect { X = 2000, Y = 0, W = 400, H = 300 }, Desktop, start);
+
+        state.RefreshWindowBounds(handle, null, Desktop);
+
+        Assert.Null(state.StartingCamera);
+        Assert.Equal(IntPtr.Zero, state.WindowTarget);
+    }
+
+    [Fact]
+    public void WindowOriginKeepsReturnThroughOutboundFlightCompletion()
+    {
+        var state = new GuidianNavigation();
+        var start = new CanvasCamera(0, 0, 1);
+        var handle = new IntPtr(4242);
+        state.BeginWindowFocus(handle, new WorldRect { X = 2000, Y = 0, W = 400, H = 300 }, Desktop, start);
+        var outbound = new object();
+        state.TrackFlight(outbound, returning: false);
+        state.EndFlight(outbound, completed: true);
+        Assert.Equal(start, state.StartingCamera);
+        Assert.Equal(handle, state.WindowTarget);
+    }
+
+    [Theory]
+    [InlineData(400, 300)]
+    [InlineData(5000, 4000)]
+    [InlineData(60, 40)]
+    public void WindowOriginCanReturnFromDesktopLandingRegardlessOfWindowSize(double w, double h)
+    {
+        var state = new GuidianNavigation();
+        var start = new CanvasCamera(0, 0, 1);
+        var handle = new IntPtr(4242);
+        var bounds = new WorldRect { X = 2000, Y = 0, W = w, H = h };
+        state.BeginWindowFocus(handle, bounds, Desktop, start);
+
+        // NavigateToWindow centers the window at desktop zoom (1.0) before hiding
+        // the overview, so reopening the overview must still offer Return.
+        double landingX = bounds.X + bounds.W / 2 - (Screen.X + Screen.Width / 2.0);
+        double landingY = bounds.Y + bounds.H / 2 - (Screen.Y + Screen.Height / 2.0);
+        var landing = new CanvasCamera(landingX, landingY, 1);
+        Assert.True(state.CanReturn(landing, Screen));
+        Assert.False(state.CanReturn(landing with { X = landing.X + 10000 }, Screen));
+    }
 }
