@@ -62,14 +62,12 @@ public sealed class ChatTranscriptEngine
     {
         lock (_gate)
         {
-            if (_bufferingStopped)
-            {
-                ClearLocked(emitReset: true);
-                AddRawLocked(new ChatEntry(Guid.NewGuid(), ChatRole.System, ChatDelivery.None,
-                    "Earlier transcript cleared after truncation.", false, false));
-            }
+            if (_bufferingStopped) ResumeAfterTruncationLocked();
             _echoPending = false;
             FlushLineLocked(newline: false);
+            // Flushing the pending line can hit a cap on its own. Make room again so the
+            // prompt the app just sent is never dropped from the transcript.
+            if (_bufferingStopped || !HasRoomForPromptLocked(text)) ResumeAfterTruncationLocked();
             _sawUserPrompt = true;
             _assistantId = Guid.Empty;
             _toolId = Guid.Empty;
@@ -80,6 +78,16 @@ public sealed class ChatTranscriptEngine
             _userPendingId = entry.Id;
             _lastOutput = _time.GetUtcNow();
         }
+    }
+
+    private bool HasRoomForPromptLocked(string? text) =>
+        _entries.Count < MaximumEntries - 1 && _totalLength + (text?.Length ?? 0) <= ContentLimit;
+
+    private void ResumeAfterTruncationLocked()
+    {
+        ClearLocked(emitReset: true);
+        AddRawLocked(new ChatEntry(Guid.NewGuid(), ChatRole.System, ChatDelivery.None,
+            "Earlier transcript truncated and cleared.", false, true));
     }
 
     public void Feed(ReadOnlySpan<byte> bytes)
