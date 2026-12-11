@@ -7,6 +7,7 @@ public enum ZOrderAction { None, BringToFront, SendToBack, BringForward, SendBac
 public enum AnnotationTextAlign { Left, Center, Right }
 public enum AnnotationTextEmphasis { Normal, Bold, Italic, BoldItalic }
 public enum AnnotationCardFill { Solid, Tinted, None }
+public enum AgentConsoleMode { Terminal = 0, Chat = 1 }
 public enum ConnectionPort { Auto, Top, Right, Bottom, Left }
 public enum ConnectorRouting { Curved, Straight, Orthogonal }
 public sealed record CanvasAnnotation
@@ -38,6 +39,9 @@ public sealed record CanvasAnnotation
     public string? AgentName { get; init; }
     public string? AgentWorkingFolder { get; init; }
     public string? AgentPrompt { get; init; }
+    /// <summary>How the live agent session is presented: the terminal console or the chat transcript.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public AgentConsoleMode AgentConsoleMode { get; init; }
     /// <summary>The owning agent for a generated output note, never an input plug.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Guid? AgentOutputOwnerId { get; init; }
@@ -199,6 +203,7 @@ public sealed class AnnotationDocument
                 || !double.IsFinite(item.FontSize) || item.FontSize < MinimumFontSize || item.FontSize > MaximumFontSize
                 || !Enum.IsDefined(item.TextAlign) || !Enum.IsDefined(item.Emphasis) || !Enum.IsDefined(item.CardFill)
                 || !Enum.IsDefined(item.SourcePort) || !Enum.IsDefined(item.TargetPort) || !Enum.IsDefined(item.Routing)
+                || !Enum.IsDefined(item.AgentConsoleMode)
                 || !ValidColor(item.Color) || item.Text is null || item.Text.Length > MaximumTextLength
                 || item.AgentTaskId is null || item.AgentTaskId.Length > 200 || item.AgentRole is null || item.AgentRole.Length > 80
                 || item.AgentPrompt?.Length > MaximumTextLength

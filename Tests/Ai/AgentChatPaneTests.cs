@@ -1,0 +1,336 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
+using CanvasDesktop.Agent;
+using CanvasDesktop.Ai;
+using Xunit;
+
+namespace CanvasDesktop.Tests;
+
+[Collection("ShellViews")]
+public class AgentChatPaneTests
+{
+    [Fact]
+    public async Task ChatTranscriptSource_WatchThenTakeControl_RemainsAttached()
+    {
+        var card = Guid.NewGuid();
+        var manager = new MockAgentSessionManager();
+        manager.Terminals[card] = MockAgentSessionManager.Live(card);
+        var firstStopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0;
+        using var source = new HerdrChatTranscriptSource(manager, card, connect: (observe, _) =>
+            Task.FromResult<HerdrChatTranscriptSource.IChatTransport>(
+                new TestChatTransport(observe, Interlocked.Increment(ref calls) == 1,
+                    firstStopped, releaseFirst, secondStarted)));
+
+        var watch = source.Attach(true);
+        Assert.True(source.IsAttached);
+        Assert.True(source.IsObserving);
+        var control = source.Attach(false);
+        await firstStopped.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(secondStarted.Task.IsCompleted);
+        releaseFirst.SetResult();
+        await secondStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await watch.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(source.IsAttached);
+        Assert.False(source.IsObserving);
+        source.Disconnect();
+        await control.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task ChatTranscriptSource_CompletedPumpFlushesPartialOutputBeforeDetached()
+    {
+        var card = Guid.NewGuid();
+        var manager = new MockAgentSessionManager();
+        manager.Terminals[card] = MockAgentSessionManager.Live(card);
+        using var source = new HerdrChatTranscriptSource(manager, card, connect: (_, _) =>
+            Task.FromResult<HerdrChatTranscriptSource.IChatTransport>(new EndingChatTransport()));
+        await source.Attach(false);
+        var entries = source.Engine.Snapshot();
+        Assert.Equal("partial", Assert.Single(entries, e => e.Role == ChatRole.History).Text);
+        Assert.Equal("Detached", entries.Last().Text);
+    }
+
+    private sealed class EndingChatTransport : HerdrChatTranscriptSource.IChatTransport
+    {
+        public bool IsObserver => false;
+        public Task Pump(Func<byte[], Task> output, Func<int, int, Task> resized, CancellationToken cancellation)
+            => output(System.Text.Encoding.UTF8.GetBytes("partial"));
+        public Task Send(byte[] bytes, CancellationToken cancellation) => Task.CompletedTask;
+        public void Dispose() { }
+    }
+
+    [Fact]
+    public async Task ChatTranscriptSource_ErrorFlushesPartialOutputBeforeError()
+    {
+        var card = Guid.NewGuid();
+        var manager = new MockAgentSessionManager();
+        manager.Terminals[card] = MockAgentSessionManager.Live(card);
+        using var source = new HerdrChatTranscriptSource(manager, card, connect: (_, _) =>
+            Task.FromResult<HerdrChatTranscriptSource.IChatTransport>(new ErrorChatTransport()));
+
+        await source.Attach(false);
+
+        var entries = source.Engine.Snapshot();
+        Assert.Equal("partial \uFFFD", Assert.Single(entries, e => e.Role == ChatRole.History).Text);
+        Assert.Equal("The agent terminal was stopped.", entries.Last().Text);
+    }
+
+    private sealed class ErrorChatTransport : HerdrChatTranscriptSource.IChatTransport
+    {
+        public bool IsObserver => false;
+        public async Task Pump(Func<byte[], Task> output, Func<int, int, Task> resized, CancellationToken cancellation)
+        {
+            await output([.. System.Text.Encoding.UTF8.GetBytes("partial "), 0xC3]);
+            throw new System.IO.EndOfStreamException();
+        }
+        public Task Send(byte[] bytes, CancellationToken cancellation) => Task.CompletedTask;
+        public void Dispose() { }
+    }
+
+    private sealed class TestChatTransport(bool observe, bool first, TaskCompletionSource stopped,
+        TaskCompletionSource release, TaskCompletionSource started) : HerdrChatTranscriptSource.IChatTransport
+    {
+        public bool IsObserver => observe;
+        public async Task Pump(Func<byte[], Task> output, Func<int, int, Task> resized, CancellationToken cancellation)
+        {
+            if (!first) started.TrySetResult();
+            try { await Task.Delay(Timeout.Infinite, cancellation); }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+            {
+                if (first) { stopped.TrySetResult(); await release.Task; }
+                throw;
+            }
+        }
+        public Task Send(byte[] bytes, CancellationToken cancellation) => Task.CompletedTask;
+        public void Dispose() { }
+    }
+    [Fact]
+    public void Attach_EnablesComposerAndStreamsIntoTranscript()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+            Pump();
+
+            Assert.True(pane.IsSendEnabled);
+            Assert.True(source.IsAttached);
+
+            source.Engine.NoteSentPrompt("say hi");
+            source.Emit("hello there\n");
+            Pump();
+
+            Assert.Equal(2, pane.Transcript.Items.Count);
+            Assert.Contains(source.Engine.Snapshot(), e =>
+                e.Role == ChatRole.Assistant && e.Text.Contains("hello there"));
+        });
+    }
+
+    [Fact]
+    public void Attach_ObserveMode_DisablesSendAndCancel()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Attach(true).GetAwaiter().GetResult();
+            Pump();
+
+            Assert.False(pane.IsSendEnabled);
+            Assert.False(pane.StopButton.IsEnabled);
+            Assert.True(pane.Composer.IsEnabled);
+            Assert.True(source.IsObserving);
+        });
+    }
+
+    [Fact]
+    public void Send_SendsComposerTextAndClearsIt()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+            pane.Composer.Text = "  build the thing  ";
+
+            Assert.True(pane.HandleComposerKey(Key.Enter, ModifierKeys.None));
+            Pump();
+
+            Assert.Equal("  build the thing  ", source.LastSent);
+            Assert.Equal("", pane.Composer.Text);
+        });
+    }
+
+    [Fact]
+    public void ShiftEnter_DoesNotSend()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+            pane.Composer.Text = "line";
+
+            Assert.False(pane.HandleComposerKey(Key.Enter, ModifierKeys.Shift));
+            Assert.Null(source.LastSent);
+        });
+    }
+
+    [Fact]
+    public void Stop_ForwardsCancelToSource()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+            Pump();
+            pane.StopButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump();
+
+            Assert.Equal(1, source.CancelCount);
+        });
+    }
+
+    [Fact]
+    public void Clear_ResetsTranscript()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+            source.Emit("history\n");
+            Pump();
+            Assert.NotEmpty(pane.Transcript.Items);
+
+            pane.Clear();
+            Pump();
+
+            Assert.Empty(pane.Transcript.Items);
+            Assert.Equal(1, source.ClearCount);
+            Assert.True(source.IsAttached);
+        });
+    }
+
+    [Fact]
+    public void Composer_IsCappedAtTenThousandCharacters()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+
+            Assert.Equal(10_000, pane.Composer.MaxLength);
+        });
+    }
+
+    [Fact]
+    public void Attach_NoLiveTerminal_ShowsSystemMessageAndKeepsInputDisabled()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource { AttachFailure = new InvalidOperationException("This agent has no live terminal.") };
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+            Pump();
+
+            Assert.False(pane.IsSendEnabled);
+            Assert.Contains(source.Engine.Snapshot(), e =>
+                e.Role == ChatRole.System && e.Text.Contains("no live terminal"));
+        });
+    }
+
+    [Fact]
+    public void Dispose_StopsSourceAndCancelsLifetime()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+
+            pane.Dispose();
+
+            Assert.True(source.Disposed);
+        });
+    }
+
+    private static AgentChatPane CreatePane(FakeChatSource source)
+        => new(new MockAgentSessionManager(), Guid.NewGuid(), new MockAgentSessionManager().DefaultAgent, source);
+
+    private static void Pump()
+        => Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
+
+    private sealed class FakeChatSource : IChatTranscriptSource
+    {
+        private readonly List<bool> _attachModes = [];
+        public ChatTranscriptEngine Engine { get; } = new();
+        public event Action? Changed;
+        public event Action<string>? StatusChanged { add { } remove { } }
+        public bool IsAttached { get; private set; }
+        public bool IsObserving { get; private set; }
+        public string? LastSent { get; private set; }
+        public int CancelCount { get; private set; }
+        public int ClearCount { get; private set; }
+        public bool Disposed { get; private set; }
+        public Exception? AttachFailure { get; init; }
+        public IReadOnlyList<bool> AttachModes => _attachModes;
+
+        public Task Attach(bool observe, CancellationToken cancellation = default)
+        {
+            if (AttachFailure != null) throw AttachFailure;
+            IsObserving = observe;
+            _attachModes.Add(observe);
+            IsAttached = true;
+            Changed?.Invoke();
+            return Task.CompletedTask;
+        }
+
+        public Task SendAsync(string text, CancellationToken cancellation = default)
+        {
+            LastSent = text;
+            return Task.CompletedTask;
+        }
+
+        public Task CancelAsync(CancellationToken cancellation = default)
+        {
+            CancelCount++;
+            Engine.Cancel();
+            Changed?.Invoke();
+            return Task.CompletedTask;
+        }
+
+        public void Clear()
+        {
+            ClearCount++;
+            Engine.Reset();
+            Changed?.Invoke();
+        }
+
+        public void Disconnect()
+        {
+            IsAttached = false;
+            Changed?.Invoke();
+        }
+
+        public void Dispose() => Disposed = true;
+
+        public void Emit(string text)
+        {
+            Engine.Feed(text);
+            Changed?.Invoke();
+        }
+    }
+}

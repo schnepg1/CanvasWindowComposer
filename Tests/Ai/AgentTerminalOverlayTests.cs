@@ -26,11 +26,11 @@ public class AgentTerminalOverlayTests
             var expectedDrawerWorld = MissionCardLayout.TerminalDrawerRect(cardBounds);
 
             // Verify world drawer rect math:
-            // X: 100 + 38 = 138, Y: 200 + 108 = 308, Width: 280 - 48 = 232
+            // X: 100 + 10 = 110, Y: 200 + 108 = 308, Width: 280 - 20 = 260
             // Height: 340 - 150 = 190, reserving the card's bottom terminal toggle bar
-            Assert.Equal(138, expectedDrawerWorld.X);
+            Assert.Equal(110, expectedDrawerWorld.X);
             Assert.Equal(308, expectedDrawerWorld.Y);
-            Assert.Equal(232, expectedDrawerWorld.Width);
+            Assert.Equal(260, expectedDrawerWorld.Width);
             Assert.Equal(190, expectedDrawerWorld.Height);
 
             // Transform: camera at (50, 100), zoom 1.5, monitor 1920x1080
@@ -38,13 +38,13 @@ public class AgentTerminalOverlayTests
             var expectedScreenRect = transform.WorldToScreen(expectedDrawerWorld);
 
             // Screen coords:
-            // Screen X: (138 - 50) * 1.5 = 132
+            // Screen X: (110 - 50) * 1.5 = 90
             // Screen Y: (308 - 100) * 1.5 = 312
-            // Screen Width: 232 * 1.5 = 348
+            // Screen Width: 260 * 1.5 = 390
             // Screen Height: 190 * 1.5 = 285
-            Assert.Equal(132, expectedScreenRect.X);
+            Assert.Equal(90, expectedScreenRect.X);
             Assert.Equal(312, expectedScreenRect.Y);
-            Assert.Equal(348, expectedScreenRect.Width);
+            Assert.Equal(390, expectedScreenRect.Width);
             Assert.Equal(285, expectedScreenRect.Height);
 
             using var overlay = new AgentTerminalOverlayWindow(herdr, cardId, profile);
@@ -55,9 +55,9 @@ public class AgentTerminalOverlayTests
 
             Assert.Equal(expectedDrawerWorld, overlay.LastDrawerWorld);
             Assert.Equal(expectedScreenRect, overlay.LastScreenRect);
-            Assert.Equal(132, overlay.Left);
+            Assert.Equal(90, overlay.Left);
             Assert.Equal(312, overlay.Top);
-            Assert.Equal(348, overlay.Width);
+            Assert.Equal(390, overlay.Width);
             Assert.Equal(285, overlay.Height);
             Assert.Equal(Visibility.Visible, overlay.Visibility);
             Assert.Equal(1.0, overlay.Opacity);
@@ -82,16 +82,44 @@ public class AgentTerminalOverlayTests
             using var overlay = new AgentTerminalOverlayWindow(herdr, cardId, profile);
             overlay.UpdatePlacement(transform, cardBounds, dpi, workingArea);
 
-            // Screen pixels: 132, 312, 348, 285
+            // Screen pixels: 90, 312, 390, 285
             // DIPs (divided by 1.5):
-            // Left: 132 / 1.5 = 88
+            // Left: 90 / 1.5 = 60
             // Top: 312 / 1.5 = 208
-            // Width: 348 / 1.5 = 232
+            // Width: 390 / 1.5 = 260
             // Height: 285 / 1.5 = 190
-            Assert.Equal(88, overlay.Left);
+            Assert.Equal(60, overlay.Left);
             Assert.Equal(208, overlay.Top);
-            Assert.Equal(232, overlay.Width);
+            Assert.Equal(260, overlay.Width);
             Assert.Equal(190, overlay.Height);
+        });
+    }
+
+    [Fact]
+    public void ChatMode_CreatesChatPaneAndSetModeSwapsPresentations()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var herdr = new MockAgentSessionManager();
+            using var overlay = new AgentTerminalOverlayWindow(
+                herdr, Guid.NewGuid(), herdr.DefaultAgent, mode: AgentConsoleMode.Chat);
+
+            Assert.Equal(AgentConsoleMode.Chat, overlay.Mode);
+            Assert.IsType<AgentChatPane>(overlay.ConsolePane);
+            Assert.Equal("Chat Transcript", overlay.StatusText);
+            Assert.Equal("Agent Chat (Codex)", overlay.Title);
+
+            AgentConsoleMode? requested = null;
+            overlay.ModeChangeRequested += mode => requested = mode;
+            overlay.RequestModeChange();
+            Assert.Equal(AgentConsoleMode.Terminal, requested);
+
+            overlay.SetMode(AgentConsoleMode.Terminal);
+
+            Assert.Equal(AgentConsoleMode.Terminal, overlay.Mode);
+            Assert.IsType<AgentTerminalPane>(overlay.ConsolePane);
+            Assert.Equal(">_ Live Terminal Console", overlay.StatusText);
+            Assert.Equal("Agent Terminal (Codex)", overlay.Title);
         });
     }
 
@@ -125,7 +153,7 @@ public class AgentTerminalOverlayTests
             // A whole-pixel move is applied once.
             overlay.UpdatePlacement(new CanvasViewTransform(52, 101, 1.5, monitor), cardBounds, dpi, workingArea);
             Assert.Equal(2, overlay.PlacementWrites);
-            Assert.Equal(129, overlay.Left);
+            Assert.Equal(87, overlay.Left);
         });
     }
 
@@ -226,7 +254,8 @@ public class AgentTerminalOverlayTests
                 Assert.Equal("Agent Terminal (Claude Code)", overlay.Title);
                 Assert.Equal(cardId, overlay.CardId);
                 Assert.Equal("claude", overlay.Profile.Id);
-                Assert.NotNull(overlay.TerminalPane);
+                Assert.NotNull(overlay.ConsolePane);
+                Assert.Equal(AgentConsoleMode.Terminal, overlay.Mode);
                 Assert.Contains(">_ Live Terminal Console", overlay.StatusText);
                 Assert.False(collapsed);
 
@@ -320,7 +349,7 @@ public class AgentTerminalOverlayTests
                 // 1. Expand console drawer (height becomes 340 >= 180) -> opens overlay
                 overview.ToggleAgentConsoleDrawer(card.Id);
                 var expandedCard = overview.Annotations!.Items.Single(i => i.Id == card.Id);
-                Assert.Equal(340, expandedCard.Bounds.Height);
+                Assert.Equal(AgentCardScale.TerminalOpenCardHeight, expandedCard.Bounds.Height);
 
                 Assert.Single(overview.ActiveTerminalOverlays);
                 Assert.NotNull(overview.ActiveTerminalOverlay);
@@ -331,7 +360,7 @@ public class AgentTerminalOverlayTests
                 // 2. Collapse console drawer (height becomes 140 < 180) -> closes and disposes overlay
                 overview.ToggleAgentConsoleDrawer(card.Id);
                 var collapsedCard = overview.Annotations!.Items.Single(i => i.Id == card.Id);
-                Assert.Equal(140, collapsedCard.Bounds.Height);
+                Assert.Equal(AgentCardScale.CardHeight, collapsedCard.Bounds.Height);
 
                 Assert.Empty(overview.ActiveTerminalOverlays);
                 Assert.Null(overview.ActiveTerminalOverlay);

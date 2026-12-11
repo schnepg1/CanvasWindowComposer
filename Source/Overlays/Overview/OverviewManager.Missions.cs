@@ -247,7 +247,7 @@ internal sealed partial class OverviewManager
         _ = RunAgentCardCommand(card.Id, default, async (_, _) =>
         {
             var stop = _agentRuntime.StopAsync(card.Id);
-            if (_terminalOverlays.TryGet(card.Id, out var overlay)) overlay.TerminalPane.Disconnect();
+            if (_terminalOverlays.TryGet(card.Id, out var overlay)) overlay.ConsolePane.Disconnect();
             var result = await stop;
             if (result.Delivery.Status == AgentDeliveryStatus.Accepted) _missionStatus.Remove(card.Id);
             return result;
@@ -340,7 +340,7 @@ internal sealed partial class OverviewManager
         _annotationDocument.Put(updated);
         _annotationStore?.Save();
 
-        if (newHeight >= 180)
+        if (newHeight >= 180 * AgentCardScale.CardScale)
         {
             OpenAgentTerminalOverlay(cardId, updated);
         }
@@ -371,6 +371,21 @@ internal sealed partial class OverviewManager
     internal void CloseAgentTerminalOverlay(Guid cardId) => _terminalOverlays.Close(cardId);
 
     internal void FocusAgentTerminalOverlay(Guid cardId) => _terminalOverlays.Focus(cardId);
+
+    internal void SetAgentConsoleMode(Guid cardId, AgentConsoleMode mode)
+    {
+        if (_disposed || _annotationDocument == null) return;
+        var current = _annotationDocument.Items.FirstOrDefault(item => item.Id == cardId);
+        if (current == null) return;
+        if (current.AgentConsoleMode != mode)
+        {
+            var updated = current with { AgentConsoleMode = mode };
+            if (!_annotationDocument.Update(updated)) return;
+            _annotationStore?.Save();
+            ReconcileVisuals();
+        }
+        _terminalOverlays.SetMode(cardId, mode);
+    }
 
     internal void CloseTerminalOverlays() => _terminalOverlays.CloseAll();
 

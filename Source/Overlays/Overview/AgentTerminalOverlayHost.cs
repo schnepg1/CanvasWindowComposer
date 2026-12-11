@@ -21,6 +21,7 @@ internal sealed class AgentTerminalOverlayHost
     private readonly Func<bool> _clampBelowTaskbar;
     private readonly Func<bool> _isDisposed;
     private readonly Action<Guid> _collapse;
+    private readonly Action<Guid, AgentConsoleMode> _setMode;
 
     private readonly Dictionary<Guid, AgentTerminalOverlayWindow> _open = new();
 
@@ -31,7 +32,8 @@ internal sealed class AgentTerminalOverlayHost
         Func<CanvasCamera> camera,
         Func<bool> clampBelowTaskbar,
         Func<bool> isDisposed,
-        Action<Guid> collapse)
+        Action<Guid> collapse,
+        Action<Guid, AgentConsoleMode> setMode)
     {
         _sessions = sessions;
         _layers = layers;
@@ -41,6 +43,7 @@ internal sealed class AgentTerminalOverlayHost
         _clampBelowTaskbar = clampBelowTaskbar;
         _isDisposed = isDisposed;
         _collapse = collapse;
+        _setMode = setMode;
     }
 
     internal IReadOnlyDictionary<Guid, AgentTerminalOverlayWindow> Open => _open;
@@ -56,6 +59,11 @@ internal sealed class AgentTerminalOverlayHost
 
         if (_open.TryGetValue(cardId, out var existing))
         {
+            if (existing.Mode != card.AgentConsoleMode)
+            {
+                existing.SetMode(card.AgentConsoleMode);
+                _ = existing.Attach(observe: false);
+            }
             Place(existing, card);
             existing.Show();
             existing.Activate();
@@ -65,10 +73,13 @@ internal sealed class AgentTerminalOverlayHost
 
         var sessions = _sessions();
         var profile = sessions.FindAgent(card.AgentRole);
-        var overlay = new AgentTerminalOverlayWindow(sessions, cardId, profile, onCollapse: () => _collapse(cardId))
+        var overlay = new AgentTerminalOverlayWindow(sessions, cardId, profile,
+            onCollapse: () => _collapse(cardId),
+            mode: card.AgentConsoleMode)
         {
             ClampBelowTaskbar = _clampBelowTaskbar
         };
+        overlay.ModeChangeRequested += mode => _setMode(cardId, mode);
         _open[cardId] = overlay;
         Register(cardId, overlay);
 
@@ -104,6 +115,15 @@ internal sealed class AgentTerminalOverlayHost
         {
             Show(cardId);
         }
+    }
+
+    /// <summary>Swaps an open drawer to the requested presentation and reattaches it.</summary>
+    internal void SetMode(Guid cardId, AgentConsoleMode mode)
+    {
+        if (_isDisposed() || !_open.TryGetValue(cardId, out var overlay)) return;
+        if (overlay.Mode == mode) return;
+        overlay.SetMode(mode);
+        _ = overlay.Attach(observe: false);
     }
 
     /// <summary>Re-applies the current terminal font size to every open console.</summary>

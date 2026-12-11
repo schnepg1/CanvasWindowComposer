@@ -95,9 +95,9 @@ public class AgentCardScaleTests
         var drawer = MissionCardLayout.TerminalDrawerRect(card);
 
         // At 200% the offsets and margins double with the card.
-        Assert.Equal(176, drawer.X, 6);
+        Assert.Equal(120, drawer.X, 6);
         Assert.Equal(316, drawer.Y, 6);
-        Assert.Equal(card.Width - 96, drawer.Width, 6);
+        Assert.Equal(card.Width - 40, drawer.Width, 6);
         Assert.Equal(card.Height - 300, drawer.Height, 6);
         Assert.True(drawer.X >= card.X && drawer.Y >= card.Y);
         Assert.True(drawer.X + drawer.Width <= card.X + card.Width, "Drawer stays inside the card width.");

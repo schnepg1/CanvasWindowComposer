@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Media;
+using CanvasDesktop.CanvasView;
 using static CanvasDesktop.Overlays.AgentCardDrawing;
 
 namespace CanvasDesktop.Overlays;
@@ -193,7 +194,8 @@ internal sealed class AgentCardChromeRenderer(
                 ? $"Address: {terminal.Address}  State: {terminal.AgentState ?? terminal.State}"
                 : "[Console offline. Click ▶ Start or use right-click menu to run]";
 
-            DrawLine(">_ Live Terminal Console", 10 * scale, TextMuted, 6 * scale);
+            bool chat = card.Layout.AgentConsoleMode == AgentConsoleMode.Chat;
+            DrawLine(chat ? "Chat transcript" : ">_ Live Terminal Console", 10 * scale, TextMuted, 6 * scale);
             DrawLine(sessionLine, 9 * scale, live ? Frozen(Color.FromRgb(167, 243, 208)) : TextMuted, 24 * scale);
             if (rect.Height >= 54 * scale && !string.IsNullOrWhiteSpace(card.Prompt))
                 DrawLine($"Prompt: {card.Prompt}", 9 * scale, TextMuted, 40 * scale);
@@ -218,7 +220,10 @@ internal sealed class AgentCardChromeRenderer(
         bool open = card.Bounds.Height >= 180 * scale;
         dc.DrawRoundedRectangle(open ? Frozen(Color.FromArgb(40, accent.R, accent.G, accent.B)) : CardRowBg,
             open ? border : BorderSubtle, rect, 5, 5);
-        var text = context.Text(open ? "▲  Fold terminal" : "▼  Open terminal", 10 * scale,
+        var text = context.Text(open
+                ? card.Layout.AgentConsoleMode == AgentConsoleMode.Chat ? "▲  Fold chat" : "▲  Fold terminal"
+                : card.Layout.AgentConsoleMode == AgentConsoleMode.Chat ? "▼  Open chat" : "▼  Open terminal",
+            10 * scale,
             open ? Brushes.White : TextFeedback);
         DrawCenteredText(dc, text, rect);
     }
