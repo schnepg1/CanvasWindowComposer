@@ -157,7 +157,10 @@ public class ChatTranscriptEngineTests
     public void PromptAtTheEntryCapIsRecordedAfterTheTranscriptResets()
     {
         var engine = new ChatTranscriptEngine(new FakeClock());
-        for (int i = 0; i < 1000; i++) engine.NoteSentPrompt("q");
+        // Fill the transcript to one entry below the cap, so the tested prompt is the
+        // one that lands on the boundary and would be dropped without the resume path.
+        for (int i = 0; i < 999; i++) engine.NoteSentPrompt("q");
+        Assert.DoesNotContain(engine.Snapshot(), e => e.Truncated);
 
         engine.NoteSentPrompt("prompt at the cap");
 
