@@ -22,17 +22,23 @@ internal sealed class HerdrChatTranscriptSource : IChatTranscriptSource
     private readonly Guid _card;
     private readonly ChatTranscriptEngine _engine;
     private readonly CancellationTokenSource _lifetime = new();
+    private readonly SemaphoreSlim _attachGate = new(1, 1);
+    private readonly Func<bool, CancellationToken, Task<IChatTransport>> _connect;
     private CancellationTokenSource? _attachment;
-    private HerdrTerminalConnection? _connection;
+    private IChatTransport? _connection;
     private int _attached;
     private int _observing;
     private bool _disposed;
 
-    public HerdrChatTranscriptSource(IAgentSessionManager herdr, Guid card, ChatTranscriptEngine? engine = null)
+    public HerdrChatTranscriptSource(IAgentSessionManager herdr, Guid card, ChatTranscriptEngine? engine = null,
+        Func<bool, CancellationToken, Task<IChatTransport>>? connect = null)
     {
         _herdr = herdr;
         _card = card;
         _engine = engine ?? new ChatTranscriptEngine();
+        _connect = connect ?? (async (observe, token) => new TerminalTransport(await HerdrTerminalConnection
+            .Connect(HerdrSessions.FindExecutable(), card, observe, AttachColumns, AttachRows, token)
+            .ConfigureAwait(false)));
     }
 
     public ChatTranscriptEngine Engine => _engine;
@@ -44,23 +50,25 @@ internal sealed class HerdrChatTranscriptSource : IChatTranscriptSource
     public async Task Attach(bool observe, CancellationToken cancellation = default)
     {
         if (_disposed) return;
-        DetachTransport(recordDetached: false);
-
         var attachment = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, cancellation);
-        _attachment = attachment;
+        var previous = Interlocked.Exchange(ref _attachment, attachment);
+        try { previous?.Cancel(); } catch (ObjectDisposedException) { }
         var token = attachment.Token;
+        IChatTransport? connection = null;
+        bool entered = false;
         try
         {
+            await _attachGate.WaitAsync(token).ConfigureAwait(false);
+            entered = true;
             var terminal = await _herdr.Find(_card, token).ConfigureAwait(false);
             if (terminal is not { IsLive: true })
                 throw new InvalidOperationException("This agent has no live terminal.");
 
             _engine.BeginHistory();
-            var connection = await HerdrTerminalConnection
-                .Connect(HerdrSessions.FindExecutable(), _card, observe, AttachColumns, AttachRows, token)
-                .ConfigureAwait(false);
+            connection = await _connect(observe, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            _connection = connection;
+            Interlocked.Exchange(ref _connection, connection);
+            token.ThrowIfCancellationRequested();
             Volatile.Write(ref _observing, observe ? 1 : 0);
             Volatile.Write(ref _attached, 1);
             StatusChanged?.Invoke(observe ? "Watching live" : "Chat ready");
@@ -75,9 +83,14 @@ internal sealed class HerdrChatTranscriptSource : IChatTranscriptSource
                 },
                 (_, _) => Task.CompletedTask,
                 token).ConfigureAwait(false);
-            if (!token.IsCancellationRequested) _engine.AppendSystem("Detached");
+            if (!token.IsCancellationRequested)
+            {
+                _engine.Complete();
+                _engine.AppendSystem("Detached");
+            }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (ObjectDisposedException) when (token.IsCancellationRequested) { }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or TimeoutException
             or System.ComponentModel.Win32Exception or System.Runtime.InteropServices.COMException
             or JsonException or KeyNotFoundException or ArgumentException)
@@ -94,9 +107,15 @@ internal sealed class HerdrChatTranscriptSource : IChatTranscriptSource
         }
         finally
         {
-            Volatile.Write(ref _attached, 0);
-            DetachTransport(recordDetached: false);
-            if (ReferenceEquals(_attachment, attachment)) _attachment = null;
+            if (entered)
+            {
+                Volatile.Write(ref _attached, 0);
+                if (connection != null)
+                    Interlocked.CompareExchange(ref _connection, null, connection);
+                connection?.Dispose();
+                _attachGate.Release();
+            }
+            Interlocked.CompareExchange(ref _attachment, null, attachment);
             try { attachment.Dispose(); } catch { }
             Changed?.Invoke();
         }
@@ -174,7 +193,7 @@ internal sealed class HerdrChatTranscriptSource : IChatTranscriptSource
     private void DetachTransport(bool recordDetached)
     {
         var connection = Interlocked.Exchange(ref _connection, null);
-        try { _attachment?.Cancel(); } catch { }
+        try { Volatile.Read(ref _attachment)?.Cancel(); } catch (ObjectDisposedException) { }
         connection?.Dispose();
         if (recordDetached) _engine.AppendSystem("Detached");
     }
@@ -200,7 +219,22 @@ internal sealed class HerdrChatTranscriptSource : IChatTranscriptSource
         try { _lifetime.Cancel(); } catch (ObjectDisposedException) { }
         var connection = Interlocked.Exchange(ref _connection, null);
         connection?.Dispose();
-        try { _attachment?.Dispose(); } catch (ObjectDisposedException) { }
         _lifetime.Dispose();
+    }
+
+    internal interface IChatTransport : IDisposable
+    {
+        bool IsObserver { get; }
+        Task Pump(Func<byte[], Task> output, Func<int, int, Task> resized, CancellationToken cancellation);
+        Task Send(byte[] bytes, CancellationToken cancellation);
+    }
+
+    private sealed class TerminalTransport(HerdrTerminalConnection connection) : IChatTransport
+    {
+        public bool IsObserver => connection.IsObserver;
+        public Task Pump(Func<byte[], Task> output, Func<int, int, Task> resized, CancellationToken cancellation)
+            => connection.Pump(output, resized, cancellation);
+        public Task Send(byte[] bytes, CancellationToken cancellation) => connection.Send(bytes, cancellation);
+        public void Dispose() => connection.Dispose();
     }
 }

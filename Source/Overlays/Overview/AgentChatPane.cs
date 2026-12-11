@@ -29,7 +29,6 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
 {
     private const int MaximumComposerLength = 10_000;
     private static readonly TimeSpan CoalesceInterval = TimeSpan.FromMilliseconds(120);
-    private static readonly FontFamily MonoFont = new("Cascadia Mono, Consolas, Courier New");
 
     private readonly Guid _cardId;
     private readonly AgentProfile _profile;
@@ -221,7 +220,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         UpdateInputState();
         try
         {
-            Status(observe ? "Watching live" : "Connecting to Herdr…");
+            Status(observe ? "Watching live" : "Reading history…");
             await _source.Attach(observe, _lifetime.Token);
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
@@ -509,7 +508,15 @@ internal sealed class ChatEntryView : Border
     public static readonly DependencyProperty EntryProperty = DependencyProperty.Register(
         nameof(Entry), typeof(ChatEntry), typeof(ChatEntryView),
         new PropertyMetadata(null, (dependencyObject, args) =>
-            ((ChatEntryView)dependencyObject).Rebuild((ChatEntry?)args.NewValue)));
+        {
+            var oldEntry = (ChatEntry?)args.OldValue;
+            var newEntry = (ChatEntry?)args.NewValue;
+            if (oldEntry is not null && newEntry is not null
+                && oldEntry.Text == newEntry.Text && oldEntry.Role == newEntry.Role
+                && oldEntry.Delivery == newEntry.Delivery && oldEntry.Streaming == newEntry.Streaming
+                && oldEntry.Truncated == newEntry.Truncated) return;
+            ((ChatEntryView)dependencyObject).Rebuild(newEntry);
+        }));
 
     public ChatEntryView()
     {

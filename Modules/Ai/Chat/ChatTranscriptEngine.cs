@@ -15,6 +15,8 @@ public sealed class ChatTranscriptEngine
     private const int MaximumEntryLength = 256 * 1024;
     private const int MaximumEntries = 1000;
     private const int MaximumTotalLength = 4 * 1024 * 1024;
+    private const string TruncationNotice = "Output truncated — clear the chat or switch to the terminal.";
+    private static readonly int ContentLimit = MaximumTotalLength - TruncationNotice.Length;
     private const int MaximumLineLength = MaximumEntryLength;
     private static readonly TimeSpan CompletionQuietWindow = TimeSpan.FromMilliseconds(500);
     private static readonly string[] ToolPrefixes =
@@ -63,7 +65,6 @@ public sealed class ChatTranscriptEngine
             _echoPending = false;
             FlushLineLocked(newline: false);
             _sawUserPrompt = true;
-            _bufferingStopped = false;
             _assistantId = Guid.Empty;
             _toolId = Guid.Empty;
             _echoPending = true;
@@ -75,12 +76,28 @@ public sealed class ChatTranscriptEngine
         }
     }
 
-    public void Feed(ReadOnlySpan<byte> bytes) => FeedText(_sanitizer.Feed(bytes));
+    public void Feed(ReadOnlySpan<byte> bytes)
+    {
+        lock (_gate) FeedText(_sanitizer.Feed(bytes));
+    }
 
     public void Feed(string? text)
     {
         if (string.IsNullOrEmpty(text)) return;
-        FeedText(_sanitizer.Feed(Encoding.UTF8.GetBytes(text)));
+        Feed(Encoding.UTF8.GetBytes(text));
+    }
+
+    /// <summary>Flushes the decoder and pending line when the stream ends.</summary>
+    public void Complete()
+    {
+        lock (_gate)
+        {
+            FeedText(_sanitizer.Flush());
+            FlushLineLocked(newline: false);
+            int index = IndexOf(_assistantId);
+            if (index >= 0 && _entries[index].Streaming)
+                UpdateEntryLocked(index, _entries[index] with { Streaming = false });
+        }
     }
 
     public void AppendSystem(string text)
@@ -163,6 +180,10 @@ public sealed class ChatTranscriptEngine
         lock (_gate)
         {
             if (_bufferingStopped) return;
+            int assistant = IndexOf(_assistantId);
+            if (assistant >= 0 && !_entries[assistant].Streaming)
+                UpdateEntryLocked(assistant, _entries[assistant] with { Streaming = true });
+            _lastOutput = _time.GetUtcNow();
             foreach (char c in text)
             {
                 if (_bufferingStopped) break;
@@ -252,13 +273,13 @@ public sealed class ChatTranscriptEngine
     private void AddEntryLocked(ChatEntry entry)
     {
         if (_bufferingStopped) return;
-        if (_entries.Count >= MaximumEntries)
+        if (_entries.Count >= MaximumEntries - 1)
         {
-            StopBufferingLocked("Output truncated — clear the chat or switch to the terminal.");
+            StopBufferingLocked();
             return;
         }
 
-        int room = MaximumTotalLength - _totalLength;
+        int room = Math.Max(0, ContentLimit - _totalLength);
         if (entry.Text.Length > room)
         {
             entry = entry with { Text = room > 0 ? entry.Text[..room] : "", Truncated = true };
@@ -267,15 +288,24 @@ public sealed class ChatTranscriptEngine
         _entries.Add(entry);
         _totalLength += entry.Text.Length;
         BumpAndQueue(entry);
-        if (entry.Truncated) StopBufferingLocked("Output truncated — clear the chat or switch to the terminal.");
+        if (entry.Truncated) StopBufferingLocked();
     }
 
     private void AddRawLocked(ChatEntry entry)
     {
-        if (_entries.Count >= MaximumEntries) return;
+        if (_bufferingStopped) return;
+        if (_entries.Count >= MaximumEntries - 1)
+        {
+            StopBufferingLocked();
+            return;
+        }
+        int room = Math.Max(0, ContentLimit - _totalLength);
+        bool truncated = entry.Text.Length > room;
+        if (truncated) entry = entry with { Text = entry.Text[..room], Truncated = true };
         _entries.Add(entry);
         _totalLength += entry.Text.Length;
         BumpAndQueue(entry);
+        if (truncated) StopBufferingLocked();
     }
 
     private void AppendTextLocked(Guid id, string text)
@@ -292,7 +322,7 @@ public sealed class ChatTranscriptEngine
             text = room > 0 ? text[..room] : "";
             truncated = true;
         }
-        int totalRoom = MaximumTotalLength - _totalLength;
+        int totalRoom = Math.Max(0, ContentLimit - _totalLength);
         if (text.Length > totalRoom)
         {
             text = totalRoom > 0 ? text[..totalRoom] : "";
@@ -301,14 +331,14 @@ public sealed class ChatTranscriptEngine
 
         if (text.Length > 0)
         {
-            entry = entry with { Text = entry.Text + text };
+            entry = entry with { Text = entry.Text + text, Streaming = entry.Role == ChatRole.Assistant || entry.Streaming };
             _totalLength += text.Length;
         }
         if (truncated) entry = entry with { Truncated = true };
         _entries[index] = entry;
         BumpAndQueue(entry);
 
-        if (truncated) StopBufferingLocked("Output truncated — clear the chat or switch to the terminal.");
+        if (truncated) StopBufferingLocked();
     }
 
     private void UpdateEntryLocked(int index, ChatEntry entry)
@@ -319,12 +349,16 @@ public sealed class ChatTranscriptEngine
         BumpAndQueue(entry);
     }
 
-    private void StopBufferingLocked(string message)
+    private void StopBufferingLocked()
     {
         if (_bufferingStopped) return;
         _bufferingStopped = true;
         _line.Clear();
-        AddRawLocked(new ChatEntry(Guid.NewGuid(), ChatRole.System, ChatDelivery.None, message, false, true));
+        if (_entries.Count >= MaximumEntries || _totalLength + TruncationNotice.Length > MaximumTotalLength) return;
+        var notice = new ChatEntry(Guid.NewGuid(), ChatRole.System, ChatDelivery.None, TruncationNotice, false, true);
+        _entries.Add(notice);
+        _totalLength += notice.Text.Length;
+        BumpAndQueue(notice);
     }
 
     private void ClearLocked(bool emitReset)

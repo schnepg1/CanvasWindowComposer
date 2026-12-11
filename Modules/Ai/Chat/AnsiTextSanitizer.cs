@@ -28,10 +28,9 @@ public sealed class AnsiTextSanitizer
     /// <summary>Decodes and sanitizes one UTF-8 chunk, carrying partial state to the next call.</summary>
     public string Feed(ReadOnlySpan<byte> bytes)
     {
-        int count = _decoder.GetCharCount(bytes, flush: false);
-        if (count == 0) return "";
-        if (_buffer.Length < count) _buffer = new char[Math.Max(count, 256)];
-        _decoder.GetChars(bytes, _buffer, flush: false);
+        int capacity = Encoding.UTF8.GetMaxCharCount(bytes.Length);
+        if (_buffer.Length < capacity) _buffer = new char[Math.Max(capacity, 256)];
+        int count = _decoder.GetChars(bytes, _buffer, flush: false);
         return Process(_buffer.AsSpan(0, count));
     }
 
@@ -39,11 +38,10 @@ public sealed class AnsiTextSanitizer
     public string Flush()
     {
         var tail = new StringBuilder();
-        int count = _decoder.GetCharCount(ReadOnlySpan<byte>.Empty, flush: true);
+        var chars = new char[Encoding.UTF8.GetMaxCharCount(0)];
+        int count = _decoder.GetChars(ReadOnlySpan<byte>.Empty, chars, flush: true);
         if (count > 0)
         {
-            var chars = new char[count];
-            _decoder.GetChars(ReadOnlySpan<byte>.Empty, chars, flush: true);
             tail.Append(Process(chars.AsSpan(0, count)));
         }
         if (_pendingCarriageReturn)
