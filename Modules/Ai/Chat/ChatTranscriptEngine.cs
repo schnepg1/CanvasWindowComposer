@@ -305,7 +305,7 @@ public sealed class ChatTranscriptEngine
             StopBufferingLocked();
             return;
         }
-        int room = Math.Max(0, ContentLimit - _totalLength);
+        int room = Math.Min(MaximumEntryLength, Math.Max(0, ContentLimit - _totalLength));
         bool truncated = entry.Text.Length > room;
         if (truncated) entry = entry with { Text = entry.Text[..room], Truncated = true };
         _entries.Add(entry);

@@ -184,6 +184,19 @@ public class ChatTranscriptEngineTests
     }
 
     [Fact]
+    public void OversizedRawEntryIsTruncatedAtEntryCap()
+    {
+        var engine = new ChatTranscriptEngine();
+        engine.AppendSystem(new string('x', 300_000));
+
+        var entries = engine.Snapshot();
+        var raw = Assert.Single(entries, e => e.Text.StartsWith("xxx"));
+        Assert.Equal(256 * 1024, raw.Text.Length);
+        Assert.True(raw.Truncated);
+        Assert.Contains(entries, e => e.Text.Contains("truncated"));
+    }
+
+    [Fact]
     public void ResetClearsEntriesAndEmitsResetDelta()
     {
         var engine = new ChatTranscriptEngine(new FakeClock());
