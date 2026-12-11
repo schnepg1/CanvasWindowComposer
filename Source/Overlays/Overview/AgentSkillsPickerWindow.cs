@@ -212,6 +212,27 @@ internal sealed class AgentSkillsPickerWindow : CanvasPanelWindow, IDisposable
         _library.Changed += OnLibraryChanged;
     }
 
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        var handle = (HWND)new WindowInteropHelper(this).Handle;
+        int style = PInvoke.GetWindowLong(handle, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE);
+        PInvoke.SetWindowLong(handle, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE, style & ~0x08000000);
+        HwndSource.FromHwnd((IntPtr)handle)?.AddHook(OnWindowMessage);
+    }
+
+    private static IntPtr OnWindowMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        const int WmMouseActivate = 0x0021;
+        const int MaActivate = 1;
+        if (message == WmMouseActivate)
+        {
+            handled = true;
+            return (IntPtr)MaActivate;
+        }
+        return IntPtr.Zero;
+    }
+
     public void Bind(Guid cardId, AgentPlugSlotState? slot)
     {
         _cardId = cardId;
