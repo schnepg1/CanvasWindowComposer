@@ -395,8 +395,12 @@ Modified:
   dictionaries in its constructor, like `MissionControlWindow` does per window.
   Merging is cheap and keeps panes independent; sharing one merged set is a
   follow-up if many chat panes are ever open at once.
-- **Restore is blocked by a dependency advisory.** `dotnet restore` fails on
-  `main` and on this branch with NU1903 (`Microsoft.Bcl.Cryptography` 10.0.2,
-  pulled in by `Microsoft.IdentityModel.JsonWebTokens` 8.23.0). Build and test
-  use `-p:NuGetAudit=false` on the command line only; the repo configuration is
-  unchanged and the dependency is handled separately.
+- **Dependency advisory (resolved).** `dotnet restore` failed with NU1903
+  (`Microsoft.Bcl.Cryptography` 10.0.2, pulled in by
+  `Microsoft.IdentityModel.JsonWebTokens` 8.23.0). This branch now bumps
+  `Microsoft.IdentityModel.JsonWebTokens` to 8.25.0 and pins
+  `Microsoft.Bcl.Cryptography` 10.0.16 in `Modules/Ai/CanvasDesktop.Ai.csproj`;
+  all six `packages.lock.json` files were refreshed with
+  `dotnet restore --force-evaluate`. Plain `dotnet restore` and
+  `dotnet build` now pass without `-p:NuGetAudit=false`. The installed .NET
+  runtime (10.0.12) is still affected; update it to 10.0.16 or later.
