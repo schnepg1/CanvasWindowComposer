@@ -251,6 +251,11 @@ internal sealed partial class OverviewManager
                         onToggleResizeHandles: () => pass.BeginInvoke(() =>
                         {
                             if (!_disposed) ToggleAgentCardResizeHandles();
+                        }),
+                        consoleMode: note.AgentConsoleMode,
+                        onSetConsoleMode: mode => pass.BeginInvoke(() =>
+                        {
+                            if (!_disposed) SetAgentConsoleMode(note.Id, mode);
                         }));
                 }
                 else

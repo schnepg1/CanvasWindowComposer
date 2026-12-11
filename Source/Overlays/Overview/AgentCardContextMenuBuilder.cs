@@ -32,7 +32,9 @@ internal static class AgentCardContextMenuBuilder
         Action<int>? onCardSizeStep = null,
         Action<int>? onTerminalTextStep = null,
         bool? showResizeHandles = null,
-        Action? onToggleResizeHandles = null)
+        Action? onToggleResizeHandles = null,
+        AgentConsoleMode consoleMode = AgentConsoleMode.Terminal,
+        Action<AgentConsoleMode>? onSetConsoleMode = null)
     {
         var menu = new ContextMenuStrip();
         var activeProfile = HerdrSessions.FindAgent(note.AgentRole);
@@ -91,11 +93,31 @@ internal static class AgentCardContextMenuBuilder
         menu.Items.Add(editPrompt);
 
         // 5. Toggle In-Canvas Console / Watch Terminal
-        string consoleLabel = isLive ? "Watch Terminal" : "Toggle Live Console";
+        string consoleLabel = isLive
+            ? consoleMode == AgentConsoleMode.Chat ? "Watch Chat" : "Watch Terminal"
+            : "Toggle Live Console";
         var toggleConsole = new ToolStripMenuItem(consoleLabel);
         toggleConsole.AccessibleName = "Toggle In-Canvas Console";
         toggleConsole.Click += (_, _) => onToggleLiveConsole();
         menu.Items.Add(toggleConsole);
+
+        if (onSetConsoleMode != null)
+        {
+            var viewMenu = new ToolStripMenuItem($"Console view: {(consoleMode == AgentConsoleMode.Chat ? "Chat" : "Terminal")}");
+            var terminalItem = new ToolStripMenuItem("Terminal console")
+            {
+                Checked = consoleMode == AgentConsoleMode.Terminal
+            };
+            terminalItem.Click += (_, _) => onSetConsoleMode(AgentConsoleMode.Terminal);
+            viewMenu.DropDownItems.Add(terminalItem);
+            var chatItem = new ToolStripMenuItem("Chat transcript")
+            {
+                Checked = consoleMode == AgentConsoleMode.Chat
+            };
+            chatItem.Click += (_, _) => onSetConsoleMode(AgentConsoleMode.Chat);
+            viewMenu.DropDownItems.Add(chatItem);
+            menu.Items.Add(viewMenu);
+        }
 
         // 6. Expand to Full Card / Collapse to Satellite Pill
         if (note.Bounds.Height <= 60)
