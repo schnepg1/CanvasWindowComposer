@@ -5,6 +5,18 @@ namespace CanvasDesktop.Tests;
 
 public class ChatTranscriptEngineTests
 {
+    [Fact]
+    public void CompleteFlushesIncompleteUtf8AndPartialLineAndClosesStreaming()
+    {
+        var engine = new ChatTranscriptEngine();
+        engine.NoteSentPrompt("q");
+        engine.Feed("first\npartial ");
+        engine.Feed(new byte[] { 0xC3 });
+        engine.Complete();
+        var assistant = Assert.Single(engine.Snapshot(), entry => entry.Role == ChatRole.Assistant);
+        Assert.Equal("first\npartial \uFFFD", assistant.Text);
+        Assert.False(assistant.Streaming);
+    }
     private sealed class FakeClock : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
@@ -102,6 +114,22 @@ public class ChatTranscriptEngineTests
     }
 
     [Fact]
+    public void OutputAfterQuietWindowRestartsStreamingForPartialLine()
+    {
+        var clock = new FakeClock();
+        var engine = new ChatTranscriptEngine(clock);
+        engine.NoteSentPrompt("q");
+        engine.Feed("first\n");
+        clock.Now += TimeSpan.FromSeconds(1);
+        engine.Tick();
+        Assert.False(Assert.Single(engine.Snapshot(), e => e.Role == ChatRole.Assistant).Streaming);
+        engine.Feed("later");
+        Assert.True(Assert.Single(engine.Snapshot(), e => e.Role == ChatRole.Assistant).Streaming);
+        engine.Tick();
+        Assert.Contains("later", Assert.Single(engine.Snapshot(), e => e.Role == ChatRole.Assistant).Text);
+    }
+
+    [Fact]
     public void OverflowMarksEntryTruncatedAndAddsSystemNotice()
     {
         var engine = new ChatTranscriptEngine(new FakeClock());
@@ -113,6 +141,26 @@ public class ChatTranscriptEngineTests
         Assert.True(assistant.Text.Length <= 256 * 1024);
         Assert.Contains(engine.Snapshot(), entry => entry.Role == ChatRole.System
             && entry.Text.Contains("truncated", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void EntryCountCapReservesTruncationNotice()
+    {
+        var engine = new ChatTranscriptEngine(new FakeClock());
+        for (int i = 0; i < 1100; i++) engine.NoteSentPrompt("q");
+        var entries = engine.Snapshot();
+        Assert.True(entries.Count <= 1000);
+        Assert.Contains(entries, e => e.Role == ChatRole.System && e.Truncated && e.Text.Contains("truncated"));
+    }
+
+    [Fact]
+    public void TotalCapIncludesRawEntriesAndReservesTruncationNotice()
+    {
+        var engine = new ChatTranscriptEngine(new FakeClock());
+        for (int i = 0; i < 20; i++) engine.AppendSystem(new string('x', 256 * 1024));
+        var entries = engine.Snapshot();
+        Assert.True(entries.Sum(e => e.Text.Length) <= 4 * 1024 * 1024);
+        Assert.Contains(entries, e => e.Role == ChatRole.System && e.Truncated && e.Text.Contains("truncated"));
     }
 
     [Fact]

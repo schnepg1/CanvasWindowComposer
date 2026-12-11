@@ -17,6 +17,76 @@ namespace CanvasDesktop.Tests;
 public class AgentChatPaneTests
 {
     [Fact]
+    public async Task ChatTranscriptSource_WatchThenTakeControl_RemainsAttached()
+    {
+        var card = Guid.NewGuid();
+        var manager = new MockAgentSessionManager();
+        manager.Terminals[card] = MockAgentSessionManager.Live(card);
+        var firstStopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0;
+        using var source = new HerdrChatTranscriptSource(manager, card, connect: (observe, _) =>
+            Task.FromResult<HerdrChatTranscriptSource.IChatTransport>(
+                new TestChatTransport(observe, Interlocked.Increment(ref calls) == 1,
+                    firstStopped, releaseFirst, secondStarted)));
+
+        var watch = source.Attach(true);
+        Assert.True(source.IsAttached);
+        Assert.True(source.IsObserving);
+        var control = source.Attach(false);
+        await firstStopped.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(secondStarted.Task.IsCompleted);
+        releaseFirst.SetResult();
+        await secondStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await watch.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(source.IsAttached);
+        Assert.False(source.IsObserving);
+        source.Disconnect();
+        await control.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task ChatTranscriptSource_CompletedPumpFlushesPartialOutputBeforeDetached()
+    {
+        var card = Guid.NewGuid();
+        var manager = new MockAgentSessionManager();
+        manager.Terminals[card] = MockAgentSessionManager.Live(card);
+        using var source = new HerdrChatTranscriptSource(manager, card, connect: (_, _) =>
+            Task.FromResult<HerdrChatTranscriptSource.IChatTransport>(new EndingChatTransport()));
+        await source.Attach(false);
+        var entries = source.Engine.Snapshot();
+        Assert.Equal("partial", Assert.Single(entries, e => e.Role == ChatRole.History).Text);
+        Assert.Equal("Detached", entries.Last().Text);
+    }
+
+    private sealed class EndingChatTransport : HerdrChatTranscriptSource.IChatTransport
+    {
+        public bool IsObserver => false;
+        public Task Pump(Func<byte[], Task> output, Func<int, int, Task> resized, CancellationToken cancellation)
+            => output(System.Text.Encoding.UTF8.GetBytes("partial"));
+        public Task Send(byte[] bytes, CancellationToken cancellation) => Task.CompletedTask;
+        public void Dispose() { }
+    }
+
+    private sealed class TestChatTransport(bool observe, bool first, TaskCompletionSource stopped,
+        TaskCompletionSource release, TaskCompletionSource started) : HerdrChatTranscriptSource.IChatTransport
+    {
+        public bool IsObserver => observe;
+        public async Task Pump(Func<byte[], Task> output, Func<int, int, Task> resized, CancellationToken cancellation)
+        {
+            if (!first) started.TrySetResult();
+            try { await Task.Delay(Timeout.Infinite, cancellation); }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+            {
+                if (first) { stopped.TrySetResult(); await release.Task; }
+                throw;
+            }
+        }
+        public Task Send(byte[] bytes, CancellationToken cancellation) => Task.CompletedTask;
+        public void Dispose() { }
+    }
+    [Fact]
     public void Attach_EnablesComposerAndStreamsIntoTranscript()
     {
         WorkspaceViewTests.OnSta(() =>
