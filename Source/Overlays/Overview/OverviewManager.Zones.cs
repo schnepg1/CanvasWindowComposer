@@ -419,7 +419,9 @@ internal sealed partial class OverviewManager
         // all viewports, then service render-priority work once for the whole frame.
         UpdateAnnotationAnimationTimer();
         foreach (var p in _passes) if (p.Visible) p.PrepareAnnotations();
-        if (!MotionActive) firstPass?.FlushAnnotations();
+        // A card drag waits for the render just like camera motion does. The barrier costs a
+        // round trip per pointer move, and the drag must stay under the cursor.
+        if (!MotionActive && !IsAgentCardResizeActive) firstPass?.FlushAnnotations();
         RefreshAnnotationUi();
         RefreshTourUi();
     }

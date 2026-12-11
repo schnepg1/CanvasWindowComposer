@@ -129,6 +129,22 @@ public class AgentCardResizeTests
     }
 
     [Fact]
+    public void AClickOnACardButtonNeverStartsAResize()
+    {
+        // The terminal toggle sits close to the bottom corners. Opening the terminal used to
+        // start a corner drag and stretched the card, so buttons win over handles now.
+        var dip = new CanvasRect(100, 100, 280, 140);
+        var layout = new AgentCardLayout(new System.Windows.Rect(100, 100, 280, 140));
+
+        var toggle = layout.ConsoleToggleRect!.Value;
+        Assert.Null(AgentCardResizeLayout.HitTest(dip, new CanvasPoint(toggle.Right - 1, toggle.Bottom - 1)));
+        Assert.Null(AgentCardResizeLayout.HitTest(dip, new CanvasPoint(toggle.Left + 1, toggle.Top + 1)));
+
+        // The corner itself still resizes.
+        Assert.Equal(AgentCardResizeCorner.BottomRight, AgentCardResizeLayout.HitTest(dip, new CanvasPoint(380, 240)));
+    }
+
+    [Fact]
     public void SmallProjectedCardsShowNoHandles()
     {
         // At a low zoom the handles would cover the card controls, so they stay hidden.

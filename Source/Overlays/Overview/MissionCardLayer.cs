@@ -174,6 +174,14 @@ internal sealed class MissionCardLayer(
             resolved?.IgnoreTeamSkills == true || slot?.IgnoreTeamSkills == true);
     }
 
+    /// <summary>The retained card body for a card, or null when it has none yet.</summary>
+    internal DrawingGroup? CachedArtwork(Guid cardId) =>
+        _chromeArtwork.TryGetValue(cardId, out var entry) ? entry.Drawing : null;
+
+    /// <summary>The card box the retained body was built for.</summary>
+    internal Rect? CachedArtworkBox(Guid cardId) =>
+        _chromeArtwork.TryGetValue(cardId, out var entry) ? entry.Key.Box : null;
+
     private void PruneChromeArtwork(MissionAgentCard[] items)
     {
         if (_chromeArtwork.Count <= items.Length) return;

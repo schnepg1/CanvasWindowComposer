@@ -45,10 +45,15 @@ internal static class AgentCardResizeLayout
         if (!Shows(dipBounds)) return null;
         var card = new Rect(dipBounds.X, dipBounds.Y, dipBounds.Width, dipBounds.Height);
         var corners = Corners(card);
+        var layout = new AgentCardLayout(card);
+        var point = new Point(dipPoint.X, dipPoint.Y);
+        // Card buttons sit close to the bottom corners. A click on a button must act on that
+        // button, so it never starts a resize.
+        if (layout.ConsoleToggleRect?.Contains(point) == true || layout.CloseRect?.Contains(point) == true
+            || layout.PlayStopRect?.Contains(point) == true) return null;
         // A card with controls shows the plug gear badge at its top-left, so the badge and its
         // clicks stay free. The corner handle still draws, because the badge is inside the card.
-        var gear = new AgentCardLayout(card).PlugGearRect;
-        var point = new Point(dipPoint.X, dipPoint.Y);
+        var gear = layout.PlugGearRect;
         // The target stays a little larger than the drawn handle, so it is easy to grab.
         double distance = System.Math.Max(8, HandleSizeFor(card));
         AgentCardResizeCorner? nearest = null;
