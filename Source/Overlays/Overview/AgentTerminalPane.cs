@@ -12,7 +12,7 @@ using Microsoft.Web.WebView2.Wpf;
 
 namespace CanvasDesktop.Overlays;
 
-internal sealed class AgentTerminalPane : Grid, IDisposable
+internal sealed class AgentTerminalPane : Grid, IDisposable, IAgentConsolePane
 {
     private const string Page = "https://canvas-terminal.invalid/index.html";
 
@@ -45,6 +45,8 @@ internal sealed class AgentTerminalPane : Grid, IDisposable
     private double _fontSize = AgentCardScale.TerminalFontSize;
 
     public event Action<string>? StatusChanged;
+
+    public FrameworkElement Visual => this;
 
     /// <summary>
     /// Terminal font size in points. The page re-fits its grid and the console text scales;
