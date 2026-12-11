@@ -75,11 +75,11 @@ internal sealed class AgentTerminalOverlayHost
         var profile = sessions.FindAgent(card.AgentRole);
         var overlay = new AgentTerminalOverlayWindow(sessions, cardId, profile,
             onCollapse: () => _collapse(cardId),
-            mode: card.AgentConsoleMode,
-            onModeChange: _setMode)
+            mode: card.AgentConsoleMode)
         {
             ClampBelowTaskbar = _clampBelowTaskbar
         };
+        overlay.ModeChangeRequested += mode => _setMode(cardId, mode);
         _open[cardId] = overlay;
         Register(cardId, overlay);
 

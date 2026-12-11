@@ -109,6 +109,11 @@ public class AgentTerminalOverlayTests
             Assert.Equal("Chat Transcript", overlay.StatusText);
             Assert.Equal("Agent Chat (Codex)", overlay.Title);
 
+            AgentConsoleMode? requested = null;
+            overlay.ModeChangeRequested += mode => requested = mode;
+            overlay.RequestModeChange();
+            Assert.Equal(AgentConsoleMode.Terminal, requested);
+
             overlay.SetMode(AgentConsoleMode.Terminal);
 
             Assert.Equal(AgentConsoleMode.Terminal, overlay.Mode);

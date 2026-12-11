@@ -38,13 +38,13 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
     private readonly List<Button> _headerButtons = [];
     private double _appliedFontScale;
     private Action? _onCollapse;
-    private Action<Guid, AgentConsoleMode>? _onModeChange;
     private bool _disposed;
     private bool _isClosing;
 
     public event Action? CollapseRequested;
     public event Action? DetachRequested;
     public event Action? ClearRequested;
+    public event Action<AgentConsoleMode>? ModeChangeRequested;
 
     public Guid CardId { get; }
     public AgentProfile Profile { get; }
@@ -68,14 +68,12 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         AgentProfile profile,
         Action? onCollapse = null,
         IAgentConsolePane? customPane = null,
-        AgentConsoleMode mode = AgentConsoleMode.Terminal,
-        Action<Guid, AgentConsoleMode>? onModeChange = null)
+        AgentConsoleMode mode = AgentConsoleMode.Terminal)
     {
         CardId = cardId;
         Profile = profile;
         _herdr = herdr;
         _onCollapse = onCollapse;
-        _onModeChange = onModeChange;
         Mode = mode;
 
         Title = mode == AgentConsoleMode.Chat
@@ -161,13 +159,7 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         _modeButton = CreateHeaderButton(
             Mode == AgentConsoleMode.Chat ? "Terminal" : "Chat",
             Mode == AgentConsoleMode.Chat ? "Switch to terminal console" : "Switch to chat transcript",
-            () =>
-            {
-                var next = Mode == AgentConsoleMode.Chat
-                    ? AgentConsoleMode.Terminal
-                    : AgentConsoleMode.Chat;
-                _onModeChange?.Invoke(CardId, next);
-            });
+            RequestModeChange);
         var clearBtn = CreateHeaderButton("Clear", "Clear the console", () => ClearRequested?.Invoke());
         var detachBtn = CreateHeaderButton("Detach", "Detach the console", () =>
         {
@@ -285,6 +277,14 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
     }
 
     public void SetStatus(string status) => OnStatusChanged(status);
+
+    internal void RequestModeChange()
+    {
+        if (_disposed) return;
+        ModeChangeRequested?.Invoke(Mode == AgentConsoleMode.Chat
+            ? AgentConsoleMode.Terminal
+            : AgentConsoleMode.Chat);
+    }
 
     /// <summary>
     /// Swaps the embedded presentation without closing the drawer. The caller attaches

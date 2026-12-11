@@ -122,6 +122,19 @@ public class AgentChatPaneTests
 
             Assert.Empty(pane.Transcript.Items);
             Assert.Equal(1, source.ClearCount);
+            Assert.True(source.IsAttached);
+        });
+    }
+
+    [Fact]
+    public void Composer_IsCappedAtTenThousandCharacters()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+
+            Assert.Equal(10_000, pane.Composer.MaxLength);
         });
     }
 
