@@ -387,4 +387,16 @@ Modified:
   unrelated rendering/native failures (WorkspaceViewTests, ZoneResizeTests,
   PlaceholderIconRenderingTests, native overview tests, etc.) that reproduce on
   the base commit; the chat-specific suites (engine, pane, overlay, menu,
-  persistence) pass.
+  persistence) pass. Measured at `main` (`1258bc6`): 40 failures (32 unit, 8
+  native), including `AgentCardTests.AgentCardInteraction_DoesNotLaunchDetachedPopupWindow_AndHandlesInPlaceControls`
+  and `AgentCardTests.ExpandingCollapsedAgentCardAlsoFliesToIt`, which fail from
+  the monitor working-area assumption in the test harness, not from this change.
+- **Fluent dictionaries per pane.** Each `AgentChatPane` merges the `WPF-UI` theme
+  dictionaries in its constructor, like `MissionControlWindow` does per window.
+  Merging is cheap and keeps panes independent; sharing one merged set is a
+  follow-up if many chat panes are ever open at once.
+- **Restore is blocked by a dependency advisory.** `dotnet restore` fails on
+  `main` and on this branch with NU1903 (`Microsoft.Bcl.Cryptography` 10.0.2,
+  pulled in by `Microsoft.IdentityModel.JsonWebTokens` 8.23.0). Build and test
+  use `-p:NuGetAudit=false` on the command line only; the repo configuration is
+  unchanged and the dependency is handled separately.
