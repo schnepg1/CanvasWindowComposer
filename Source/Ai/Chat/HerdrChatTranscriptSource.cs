@@ -56,6 +56,7 @@ internal sealed class HerdrChatTranscriptSource : IChatTranscriptSource
         var token = attachment.Token;
         IChatTransport? connection = null;
         bool entered = false;
+        bool streamEstablished = false;
         try
         {
             await _attachGate.WaitAsync(token).ConfigureAwait(false);
@@ -71,6 +72,7 @@ internal sealed class HerdrChatTranscriptSource : IChatTranscriptSource
             token.ThrowIfCancellationRequested();
             Volatile.Write(ref _observing, observe ? 1 : 0);
             Volatile.Write(ref _attached, 1);
+            streamEstablished = true;
             StatusChanged?.Invoke(observe ? "Watching live" : "Chat ready");
             Changed?.Invoke();
 
@@ -97,6 +99,7 @@ internal sealed class HerdrChatTranscriptSource : IChatTranscriptSource
         {
             if (!token.IsCancellationRequested)
             {
+                if (streamEstablished) _engine.Complete();
                 string message = ex is EndOfStreamException
                     || ex.Message.Contains("beyond the end of the stream", StringComparison.OrdinalIgnoreCase)
                     ? "The agent terminal was stopped."

@@ -69,6 +69,34 @@ public class AgentChatPaneTests
         public void Dispose() { }
     }
 
+    [Fact]
+    public async Task ChatTranscriptSource_ErrorFlushesPartialOutputBeforeError()
+    {
+        var card = Guid.NewGuid();
+        var manager = new MockAgentSessionManager();
+        manager.Terminals[card] = MockAgentSessionManager.Live(card);
+        using var source = new HerdrChatTranscriptSource(manager, card, connect: (_, _) =>
+            Task.FromResult<HerdrChatTranscriptSource.IChatTransport>(new ErrorChatTransport()));
+
+        await source.Attach(false);
+
+        var entries = source.Engine.Snapshot();
+        Assert.Equal("partial \uFFFD", Assert.Single(entries, e => e.Role == ChatRole.History).Text);
+        Assert.Equal("The agent terminal was stopped.", entries.Last().Text);
+    }
+
+    private sealed class ErrorChatTransport : HerdrChatTranscriptSource.IChatTransport
+    {
+        public bool IsObserver => false;
+        public async Task Pump(Func<byte[], Task> output, Func<int, int, Task> resized, CancellationToken cancellation)
+        {
+            await output([.. System.Text.Encoding.UTF8.GetBytes("partial "), 0xC3]);
+            throw new System.IO.EndOfStreamException();
+        }
+        public Task Send(byte[] bytes, CancellationToken cancellation) => Task.CompletedTask;
+        public void Dispose() { }
+    }
+
     private sealed class TestChatTransport(bool observe, bool first, TaskCompletionSource stopped,
         TaskCompletionSource release, TaskCompletionSource started) : HerdrChatTranscriptSource.IChatTransport
     {
