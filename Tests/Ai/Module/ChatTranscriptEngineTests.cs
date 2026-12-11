@@ -1,0 +1,180 @@
+using System.Text;
+using CanvasDesktop.Ai;
+
+namespace CanvasDesktop.Tests;
+
+public class ChatTranscriptEngineTests
+{
+    private sealed class FakeClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    [Fact]
+    public void PromptStartsUserEntryAndAssistantStreams()
+    {
+        var engine = new ChatTranscriptEngine(new FakeClock());
+        engine.BeginHistory();
+        engine.Feed("banner\n");
+        engine.NoteSentPrompt("hello");
+        engine.Feed("world\n");
+
+        var entries = engine.Snapshot();
+        var user = Assert.Single(entries, entry => entry.Role == ChatRole.User);
+        Assert.Equal("hello", user.Text);
+        Assert.Equal(ChatDelivery.Pending, user.Delivery);
+
+        var history = Assert.Single(entries, entry => entry.Role == ChatRole.History);
+        Assert.Contains("banner", history.Text);
+
+        var assistant = Assert.Single(entries, entry => entry.Role == ChatRole.Assistant);
+        Assert.Contains("world", assistant.Text);
+        Assert.True(assistant.Streaming);
+    }
+
+    [Fact]
+    public void CsiOscAndCarriageReturnAreCleaned()
+    {
+        var engine = new ChatTranscriptEngine(new FakeClock());
+        engine.NoteSentPrompt("q");
+        engine.Feed("\u001b[31mred\u001b[0m\n");
+        engine.Feed("50%\r100%\n");
+
+        var assistant = Assert.Single(engine.Snapshot(), entry => entry.Role == ChatRole.Assistant);
+        Assert.Equal("red\n100%\n", assistant.Text);
+    }
+
+    [Fact]
+    public void MultibyteUtf8SplitAcrossChunksIsReassembled()
+    {
+        var engine = new ChatTranscriptEngine(new FakeClock());
+        engine.NoteSentPrompt("q");
+        byte[] bytes = Encoding.UTF8.GetBytes("héllo\n");
+        engine.Feed(bytes.AsSpan(0, 2));
+        engine.Feed(bytes.AsSpan(2));
+
+        var assistant = Assert.Single(engine.Snapshot(), entry => entry.Role == ChatRole.Assistant);
+        Assert.Contains("héllo", assistant.Text);
+    }
+
+    [Fact]
+    public void EchoedPromptIsSuppressed()
+    {
+        var engine = new ChatTranscriptEngine(new FakeClock());
+        engine.NoteSentPrompt("do it");
+        engine.Feed("> do it\n");
+
+        Assert.DoesNotContain(engine.Snapshot(), entry => entry.Role == ChatRole.Assistant);
+        Assert.Single(engine.Snapshot(), entry => entry.Role == ChatRole.User);
+    }
+
+    [Fact]
+    public void ConservativeTracePrefixesBecomeToolEntries()
+    {
+        var engine = new ChatTranscriptEngine(new FakeClock());
+        engine.NoteSentPrompt("q");
+        engine.Feed("\u23FA ran a tool\n");
+
+        var tool = Assert.Single(engine.Snapshot(), entry => entry.Role == ChatRole.Tool);
+        Assert.Contains("ran a tool", tool.Text);
+        Assert.DoesNotContain(engine.Snapshot(), entry => entry.Role == ChatRole.Assistant);
+    }
+
+    [Fact]
+    public void TickClosesStreamingEntryAfterQuietWindow()
+    {
+        var clock = new FakeClock();
+        var engine = new ChatTranscriptEngine(clock);
+        engine.NoteSentPrompt("q");
+        engine.Feed("working\n");
+
+        var assistant = Assert.Single(engine.Snapshot(), entry => entry.Role == ChatRole.Assistant);
+        Assert.True(assistant.Streaming);
+
+        clock.Now += TimeSpan.FromMilliseconds(100);
+        engine.Tick(clock.Now);
+        Assert.True(Assert.Single(engine.Snapshot(), entry => entry.Role == ChatRole.Assistant).Streaming);
+
+        clock.Now += TimeSpan.FromMilliseconds(600);
+        engine.Tick(clock.Now);
+        Assert.False(Assert.Single(engine.Snapshot(), entry => entry.Role == ChatRole.Assistant).Streaming);
+    }
+
+    [Fact]
+    public void OverflowMarksEntryTruncatedAndAddsSystemNotice()
+    {
+        var engine = new ChatTranscriptEngine(new FakeClock());
+        engine.NoteSentPrompt("q");
+        engine.Feed(new string('a', 300_000) + "\n");
+
+        var assistant = Assert.Single(engine.Snapshot(), entry => entry.Role == ChatRole.Assistant);
+        Assert.True(assistant.Truncated);
+        Assert.True(assistant.Text.Length <= 256 * 1024);
+        Assert.Contains(engine.Snapshot(), entry => entry.Role == ChatRole.System
+            && entry.Text.Contains("truncated", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void ResetClearsEntriesAndEmitsResetDelta()
+    {
+        var engine = new ChatTranscriptEngine(new FakeClock());
+        engine.NoteSentPrompt("q");
+        engine.Feed("x\n");
+        engine.DrainDeltas();
+
+        engine.Reset();
+
+        Assert.Empty(engine.Snapshot());
+        Assert.Contains(engine.DrainDeltas(), delta => delta.Kind == ChatTranscriptChangeKind.Reset);
+    }
+
+    [Fact]
+    public void DeliveryResultUpdatesUserEntryAndSurfacesFailure()
+    {
+        var engine = new ChatTranscriptEngine(new FakeClock());
+        engine.NoteSentPrompt("q");
+        engine.MarkSendResult(ChatDelivery.Rejected, "The agent rejected the prompt.");
+
+        var user = Assert.Single(engine.Snapshot(), entry => entry.Role == ChatRole.User);
+        Assert.Equal(ChatDelivery.Rejected, user.Delivery);
+        Assert.Contains(engine.Snapshot(), entry => entry.Role == ChatRole.System
+            && entry.Text.Contains("rejected", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void HistoryBeforeTheFirstPromptIsOneEntry()
+    {
+        var engine = new ChatTranscriptEngine(new FakeClock());
+        engine.BeginHistory();
+        engine.Feed("first\nsecond\n");
+
+        var history = Assert.Single(engine.Snapshot());
+        Assert.Equal(ChatRole.History, history.Role);
+        Assert.Equal("first\nsecond\n", history.Text);
+    }
+
+    [Fact]
+    public void DrainDeltasReturnsUpsertsSinceTheLastDrain()
+    {
+        var engine = new ChatTranscriptEngine(new FakeClock());
+        engine.NoteSentPrompt("q");
+
+        var deltas = engine.DrainDeltas();
+        Assert.Contains(deltas, delta => delta.Entry is { Role: ChatRole.User });
+        Assert.Empty(engine.DrainDeltas());
+    }
+
+    [Fact]
+    public void MarkdownParsesFencedAndInlineCode()
+    {
+        var blocks = ChatMarkdown.Parse("Use `code` here.\n```cs\nvar x = 1;\n```");
+
+        Assert.Equal(2, blocks.Count);
+        Assert.Equal(ChatBlockKind.Paragraph, blocks[0].Kind);
+        Assert.Contains(blocks[0].Inlines!, span => span.IsCode && span.Text == "code");
+        Assert.Equal(ChatBlockKind.Code, blocks[1].Kind);
+        Assert.Equal("cs", blocks[1].Language);
+        Assert.Equal("var x = 1;", blocks[1].Text);
+    }
+}
