@@ -73,7 +73,7 @@ public class AnnotationPersistenceTests : IDisposable
         store.Document.Put(terminal);Assert.True(store.Save());
         Assert.DoesNotContain("AgentConsoleMode",File.ReadAllText(FilePath),StringComparison.OrdinalIgnoreCase);
 
-        var chat=Item() with { AgentConsoleMode=AgentConsoleMode.Chat };
+        var chat=terminal with { AgentConsoleMode=AgentConsoleMode.Chat };
         store.Document.Put(chat);Assert.True(store.Save());
         Assert.Contains("AgentConsoleMode",File.ReadAllText(FilePath),StringComparison.OrdinalIgnoreCase);
 
