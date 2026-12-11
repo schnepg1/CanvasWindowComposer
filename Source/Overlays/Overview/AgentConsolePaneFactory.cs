@@ -8,5 +8,7 @@ internal static class AgentConsolePaneFactory
 {
     internal static IAgentConsolePane Create(IAgentSessionManager herdr, Guid cardId,
         AgentProfile profile, AgentConsoleMode mode) =>
-        new AgentTerminalPane(herdr, cardId);
+        mode == AgentConsoleMode.Chat
+            ? new AgentChatPane(herdr, cardId, profile)
+            : new AgentTerminalPane(herdr, cardId);
 }

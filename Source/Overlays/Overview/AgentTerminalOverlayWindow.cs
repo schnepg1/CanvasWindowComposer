@@ -26,15 +26,19 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
     private bool _hasApplied;
     private DispatcherTimer? _resizeSettleTimer;
 
-    private readonly AgentTerminalPane _pane;
+    private readonly IAgentSessionManager _herdr;
+    private IAgentConsolePane _pane;
+    private readonly Button _modeButton;
     private readonly TextBlock _statusText;
     private readonly Border _containerBorder;
     private readonly Border _badgeBorder;
     private readonly TextBlock _badgeText;
     private readonly Grid _headerGrid;
+    private readonly Grid _rootGrid;
     private readonly List<Button> _headerButtons = [];
     private double _appliedFontScale;
     private Action? _onCollapse;
+    private Action<Guid, AgentConsoleMode>? _onModeChange;
     private bool _disposed;
     private bool _isClosing;
 
@@ -44,7 +48,8 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
 
     public Guid CardId { get; }
     public AgentProfile Profile { get; }
-    public AgentTerminalPane TerminalPane => _pane;
+    public AgentConsoleMode Mode { get; private set; }
+    public IAgentConsolePane ConsolePane => _pane;
     public string StatusText => _statusText.Text;
     public TextBlock StatusTextBlock => _statusText;
     public CanvasRect LastScreenRect { get; private set; }
@@ -62,13 +67,20 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         Guid cardId,
         AgentProfile profile,
         Action? onCollapse = null,
-        AgentTerminalPane? customPane = null)
+        IAgentConsolePane? customPane = null,
+        AgentConsoleMode mode = AgentConsoleMode.Terminal,
+        Action<Guid, AgentConsoleMode>? onModeChange = null)
     {
         CardId = cardId;
         Profile = profile;
+        _herdr = herdr;
         _onCollapse = onCollapse;
+        _onModeChange = onModeChange;
+        Mode = mode;
 
-        Title = $"Agent Terminal ({profile.DisplayName})";
+        Title = mode == AgentConsoleMode.Chat
+            ? $"Agent Chat ({profile.DisplayName})"
+            : $"Agent Terminal ({profile.DisplayName})";
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
@@ -130,7 +142,7 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         // 2. Status text
         _statusText = new TextBlock
         {
-            Text = ">_ Live Terminal Console",
+            Text = Mode == AgentConsoleMode.Chat ? "Chat Transcript" : ">_ Live Terminal Console",
             FontSize = 10,
             Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184)), // #94A3B8
             VerticalAlignment = VerticalAlignment.Center,
@@ -146,8 +158,18 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         leftHeaderStack.Children.Add(_statusText);
 
         // 3. Action buttons
-        var clearBtn = CreateHeaderButton("Clear", "Clear terminal console", () => ClearRequested?.Invoke());
-        var detachBtn = CreateHeaderButton("Detach", "Detach terminal", () =>
+        _modeButton = CreateHeaderButton(
+            Mode == AgentConsoleMode.Chat ? "Terminal" : "Chat",
+            Mode == AgentConsoleMode.Chat ? "Switch to terminal console" : "Switch to chat transcript",
+            () =>
+            {
+                var next = Mode == AgentConsoleMode.Chat
+                    ? AgentConsoleMode.Terminal
+                    : AgentConsoleMode.Chat;
+                _onModeChange?.Invoke(CardId, next);
+            });
+        var clearBtn = CreateHeaderButton("Clear", "Clear the console", () => ClearRequested?.Invoke());
+        var detachBtn = CreateHeaderButton("Detach", "Detach the console", () =>
         {
             DetachRequested?.Invoke();
             _onCollapse?.Invoke();
@@ -158,6 +180,7 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
             _onCollapse?.Invoke();
         });
         collapseBtn.Width = 20;
+        _headerButtons.Add(_modeButton);
         _headerButtons.Add(clearBtn);
         _headerButtons.Add(detachBtn);
         _headerButtons.Add(collapseBtn);
@@ -168,6 +191,7 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center
         };
+        rightHeaderStack.Children.Add(_modeButton);
         rightHeaderStack.Children.Add(clearBtn);
         rightHeaderStack.Children.Add(detachBtn);
         rightHeaderStack.Children.Add(collapseBtn);
@@ -189,21 +213,21 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
             Padding = new Thickness(6, 0, 4, 0)
         };
 
-        // 4. Embedded Live Terminal UI
-        _pane = customPane ?? new AgentTerminalPane(herdr, cardId);
+        // 4. Embedded live session UI (terminal or chat transcript)
+        _pane = customPane ?? AgentConsolePaneFactory.Create(herdr, cardId, profile, mode);
         _pane.StatusChanged += OnStatusChanged;
         ClearRequested += () => _pane.Clear();
         DetachRequested += () => _pane.Disconnect();
 
-        var rootGrid = new Grid();
-        rootGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        _rootGrid = new Grid();
+        _rootGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
         Grid.SetRow(headerContainer, 0);
-        Grid.SetRow(_pane, 1);
+        Grid.SetRow(_pane.Visual, 1);
 
-        rootGrid.Children.Add(headerContainer);
-        rootGrid.Children.Add(_pane);
+        _rootGrid.Children.Add(headerContainer);
+        _rootGrid.Children.Add(_pane.Visual);
 
         _containerBorder = new Border
         {
@@ -212,7 +236,7 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(4),
             ClipToBounds = true,
-            Child = rootGrid
+            Child = _rootGrid
         };
 
         Content = _containerBorder;
@@ -261,6 +285,39 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
     }
 
     public void SetStatus(string status) => OnStatusChanged(status);
+
+    /// <summary>
+    /// Swaps the embedded presentation without closing the drawer. The caller attaches
+    /// the new pane to the same live session afterwards.
+    /// </summary>
+    public void SetMode(AgentConsoleMode mode)
+    {
+        if (_disposed || mode == Mode) return;
+        Mode = mode;
+
+        _pane.StatusChanged -= OnStatusChanged;
+        int index = _rootGrid.Children.IndexOf(_pane.Visual);
+        _rootGrid.Children.Remove(_pane.Visual);
+        _pane.Dispose();
+
+        _pane = AgentConsolePaneFactory.Create(_herdr, CardId, Profile, mode);
+        _pane.StatusChanged += OnStatusChanged;
+        _pane.FontSize = AgentCardScale.TerminalFontSize;
+        if (index >= 0) _rootGrid.Children.Insert(index, _pane.Visual);
+        else _rootGrid.Children.Add(_pane.Visual);
+        Grid.SetRow(_pane.Visual, 1);
+
+        _modeButton.Content = mode == AgentConsoleMode.Chat ? "Terminal" : "Chat";
+        _modeButton.ToolTip = mode == AgentConsoleMode.Chat
+            ? "Switch to terminal console"
+            : "Switch to chat transcript";
+        _statusText.Text = mode == AgentConsoleMode.Chat ? "Chat Transcript" : ">_ Live Terminal Console";
+        Title = mode == AgentConsoleMode.Chat
+            ? $"Agent Chat ({Profile.DisplayName})"
+            : $"Agent Terminal ({Profile.DisplayName})";
+        _appliedFontScale = 0;
+        ApplyFontScale();
+    }
 
     /// <summary>
     /// Applies the current terminal font size to the embedded terminal and to this window's

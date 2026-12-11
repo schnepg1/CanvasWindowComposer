@@ -50,7 +50,7 @@ internal sealed class MissionControlWindow : FluentWindow
     private readonly CancellationTokenSource _lifetime = new();
     private readonly IAgentSessionManager _herdr;
     private TextBox? _initialInput;
-    private AgentTerminalPane? _terminalPane;
+    private IAgentConsolePane? _terminalPane;
 
     private Button? _launchButton;
     private Button? _watchButton;
@@ -725,9 +725,11 @@ internal sealed class MissionControlWindow : FluentWindow
         {
             if (_terminalPane == null)
             {
-                _terminalPane = new(_herdr, card.Id);
+                var profile = _herdr.FindAgent(card.Layout.AgentRole);
+                _terminalPane = AgentConsolePaneFactory.Create(
+                    _herdr, card.Id, profile, card.Layout.AgentConsoleMode);
                 _terminalPane.StatusChanged += message => _feedback.Text = message;
-                _terminalHost.Child = _terminalPane;
+                _terminalHost.Child = _terminalPane.Visual;
                 settingsCard.Visibility = Visibility.Collapsed;
                 _content.RowDefinitions[0].Height = GridLength.Auto;
                 _details.MaxHeight = 220;
