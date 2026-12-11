@@ -65,4 +65,29 @@ public class AnnotationPersistenceTests : IDisposable
         var store=new AnnotationPersistence(FilePath);Directory.CreateDirectory(FilePath+".tmp");store.Document.Put(Item());
         Assert.False(store.Save());Assert.NotNull(store.Status);Directory.Delete(FilePath+".tmp");Assert.True(store.Save());Assert.Null(store.Status);
     }
+    [Fact]
+    public void ChatConsoleModeRoundTripsAndTerminalModeIsOmittedFromJson()
+    {
+        var store=new AnnotationPersistence(FilePath);
+        var terminal=Item();
+        store.Document.Put(terminal);Assert.True(store.Save());
+        Assert.DoesNotContain("AgentConsoleMode",File.ReadAllText(FilePath),StringComparison.OrdinalIgnoreCase);
+
+        var chat=Item() with { AgentConsoleMode=AgentConsoleMode.Chat };
+        store.Document.Put(chat);Assert.True(store.Save());
+        Assert.Contains("AgentConsoleMode",File.ReadAllText(FilePath),StringComparison.OrdinalIgnoreCase);
+
+        var saved=Assert.Single(new AnnotationPersistence(FilePath).Document.Items);
+        Assert.Equal(AgentConsoleMode.Chat,saved.AgentConsoleMode);
+
+        store.Document.Put(terminal);Assert.True(store.Save());
+        var reverted=Assert.Single(new AnnotationPersistence(FilePath).Document.Items);
+        Assert.Equal(AgentConsoleMode.Terminal,reverted.AgentConsoleMode);
+    }
+    [Fact]
+    public void UndefinedConsoleModeIsRejectedByValidation()
+    {
+        var item=Item() with { AgentConsoleMode=(AgentConsoleMode)99 };
+        Assert.Throws<ArgumentException>(()=>new AnnotationDocument([item]));
+    }
 }
