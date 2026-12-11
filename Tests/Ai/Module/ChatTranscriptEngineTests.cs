@@ -158,7 +158,7 @@ public class ChatTranscriptEngineTests
     {
         var engine = new ChatTranscriptEngine();
         engine.NoteSentPrompt("old");
-        engine.Feed(new string('x', 300_000));
+        engine.Feed(new string('x', 300_000) + "\n");
         Assert.Contains(engine.Snapshot(), e => e.Truncated);
 
         engine.NoteSentPrompt("new prompt");
