@@ -147,10 +147,30 @@ public class ChatTranscriptEngineTests
     public void EntryCountCapReservesTruncationNotice()
     {
         var engine = new ChatTranscriptEngine(new FakeClock());
-        for (int i = 0; i < 1100; i++) engine.NoteSentPrompt("q");
+        for (int i = 0; i < 1000; i++) engine.NoteSentPrompt("q");
         var entries = engine.Snapshot();
         Assert.True(entries.Count <= 1000);
         Assert.Contains(entries, e => e.Role == ChatRole.System && e.Truncated && e.Text.Contains("truncated"));
+    }
+
+    [Fact]
+    public void PromptAfterTruncationResumesWithinCaps()
+    {
+        var engine = new ChatTranscriptEngine();
+        engine.NoteSentPrompt("old");
+        engine.Feed(new string('x', 300_000));
+        Assert.Contains(engine.Snapshot(), e => e.Truncated);
+
+        engine.NoteSentPrompt("new prompt");
+        engine.Feed("new response\n");
+
+        var entries = engine.Snapshot();
+        Assert.Contains(entries, e => e.Role == ChatRole.System && e.Text.Contains("cleared"));
+        Assert.Contains(entries, e => e.Role == ChatRole.User && e.Text == "new prompt");
+        Assert.Contains(entries, e => e.Role == ChatRole.Assistant && e.Text.Contains("new response"));
+        Assert.True(entries.Count <= 1000);
+        Assert.All(entries, e => Assert.True(e.Text.Length <= 256 * 1024));
+        Assert.True(entries.Sum(e => e.Text.Length) <= 4 * 1024 * 1024);
     }
 
     [Fact]

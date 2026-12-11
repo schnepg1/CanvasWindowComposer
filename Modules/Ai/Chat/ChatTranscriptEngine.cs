@@ -62,6 +62,12 @@ public sealed class ChatTranscriptEngine
     {
         lock (_gate)
         {
+            if (_bufferingStopped)
+            {
+                ClearLocked(emitReset: true);
+                AddRawLocked(new ChatEntry(Guid.NewGuid(), ChatRole.System, ChatDelivery.None,
+                    "Earlier transcript cleared after truncation.", false, false));
+            }
             _echoPending = false;
             FlushLineLocked(newline: false);
             _sawUserPrompt = true;
@@ -279,7 +285,7 @@ public sealed class ChatTranscriptEngine
             return;
         }
 
-        int room = Math.Max(0, ContentLimit - _totalLength);
+        int room = Math.Min(MaximumEntryLength, Math.Max(0, ContentLimit - _totalLength));
         if (entry.Text.Length > room)
         {
             entry = entry with { Text = room > 0 ? entry.Text[..room] : "", Truncated = true };
