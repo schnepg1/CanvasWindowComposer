@@ -330,13 +330,8 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         if (Math.Abs(scale - _appliedFontScale) < 0.001) return;
         _appliedFontScale = scale;
 
-        _statusText.FontSize = 10 * scale;
-        _badgeText.FontSize = 9 * scale;
-        _badgeBorder.Width = 18 * scale;
-        _badgeBorder.Height = 18 * scale;
-        _badgeBorder.CornerRadius = new CornerRadius(9 * scale);
-        _headerGrid.Height = 26 * scale;
-        foreach (var button in _headerButtons) button.FontSize = 10 * scale;
+        // The header's first line (status text "Terminal input enabled" and its chrome) keeps
+        // its base size; only the embedded terminal text scales with the card/terminal size.
         _pane.FontSize = AgentCardScale.TerminalFontSize;
     }
 
