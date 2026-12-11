@@ -154,6 +154,37 @@ public class ChatTranscriptEngineTests
     }
 
     [Fact]
+    public void PromptAtTheEntryCapIsRecordedAfterTheTranscriptResets()
+    {
+        var engine = new ChatTranscriptEngine(new FakeClock());
+        for (int i = 0; i < 1000; i++) engine.NoteSentPrompt("q");
+
+        engine.NoteSentPrompt("prompt at the cap");
+
+        var entries = engine.Snapshot();
+        Assert.Contains(entries, e => e.Role == ChatRole.User && e.Text == "prompt at the cap");
+        Assert.Contains(entries, e => e.Role == ChatRole.System && e.Text.Contains("cleared"));
+        Assert.True(entries.Count <= 1000);
+    }
+
+    [Fact]
+    public void PromptAfterAPendingLineHitsTheCapIsRecorded()
+    {
+        var engine = new ChatTranscriptEngine(new FakeClock());
+        for (int i = 0; i < 999; i++) engine.NoteSentPrompt("q");
+        engine.Feed("partial line without newline");
+
+        engine.NoteSentPrompt("late prompt");
+        engine.Feed("late response\n");
+
+        var entries = engine.Snapshot();
+        Assert.Contains(entries, e => e.Role == ChatRole.User && e.Text == "late prompt");
+        Assert.Contains(entries, e => e.Role == ChatRole.Assistant && e.Text.Contains("late response"));
+        Assert.True(entries.Count <= 1000);
+        Assert.All(entries, e => Assert.True(e.Text.Length <= 256 * 1024));
+    }
+
+    [Fact]
     public void PromptAfterTruncationResumesWithinCaps()
     {
         var engine = new ChatTranscriptEngine();
