@@ -140,12 +140,15 @@ public class MissionControlWindowTests
                 window.WatchButton!.RaiseEvent(new RoutedEventArgs(
                     System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
 
-                Assert.Equal(AgentCardScale.ChatFontSize, window.TerminalPane!.FontSize, 3);
+                var chat = Assert.IsType<AgentChatPane>(window.TerminalPane);
+                // The getter is initialized from the saved scale in the constructor, so the
+                // transcript's rendered size is what proves the pane was scaled on creation.
+                Assert.Equal(AgentCardScale.ChatFontSize, chat.Transcript.FontSize, 3);
 
                 // A later size change is pushed into the already-expanded pane.
                 AgentCardScale.AdjustChatScale(1);
                 window.ApplyFontScale();
-                Assert.Equal(AgentCardScale.ChatFontSize, window.TerminalPane!.FontSize, 3);
+                Assert.Equal(AgentCardScale.ChatFontSize, chat.Transcript.FontSize, 3);
             }
             finally
             {

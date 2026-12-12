@@ -562,6 +562,87 @@ public class AgentTerminalOverlayTests
     }
 
     [Fact]
+    public void OverviewManager_DockAgentTerminalOverlay_ClosesCompactOverlayWithoutChangingHeight()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var desktop = Guid.NewGuid();
+            var folder = Path.Combine(Path.GetTempPath(), "overlay_dock_test_" + Guid.NewGuid().ToString("N"));
+            var card = new CanvasAnnotation(Guid.NewGuid(), desktop, AnnotationKind.Text,
+                new(100, 100), new(380, 140), Text: "Codex", AgentTaskId: "task-01", AgentRole: "codex");
+
+            Directory.CreateDirectory(folder);
+            try
+            {
+                var canvas = new Canvas();
+                var api = new FakeWindowApi();
+                var input = new FakeInputRouter();
+                var config = new FakeAppConfig { EnableStartupIntro = false };
+                var desktops = new FakeVirtualDesktops { CurrentDesktopId = desktop };
+                var wm = new WindowManager(canvas, api, config, input, new FakeClock());
+
+                using var overview = new OverviewManager(canvas, wm, api, input, config);
+                overview.HerdrSessions = new MockAgentSessionManager();
+                overview.AttachAnnotations(desktops, Path.Combine(folder, "annotations.json"));
+                overview.TransitionTo(OverviewMode.Zooming);
+                overview.Annotations!.Put(card);
+
+                overview.OpenAgentTerminalOverlay(card.Id);
+                Assert.Single(overview.ActiveTerminalOverlays);
+                if (overview.ActiveTerminalOverlay?.ConsolePane is AgentChatPane chat)
+                    chat.Composer.Text = "draft before dock";
+
+                double heightBefore = overview.Annotations!.Items.Single(i => i.Id == card.Id).Bounds.Height;
+                overview.DockAgentTerminalOverlay(card.Id);
+
+                Assert.Empty(overview.ActiveTerminalOverlays);
+                Assert.Null(overview.ActiveTerminalOverlay);
+                double heightAfter = overview.Annotations!.Items.Single(i => i.Id == card.Id).Bounds.Height;
+                Assert.Equal(heightBefore, heightAfter);
+            }
+            finally
+            {
+                if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            }
+        });
+    }
+
+    [Fact]
+    public void AgentTerminalOverlayHost_AssignsTheRuntimeStateProvider()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var cardId = Guid.NewGuid();
+            var card = new CanvasAnnotation(cardId, Guid.NewGuid(), AnnotationKind.Text,
+                new(100, 100), new(380, 240), Text: "Codex", AgentTaskId: "task-01", AgentRole: "codex");
+            var live = AgentExecutionState.Working;
+
+            var host = new AgentTerminalOverlayHost(
+                () => new MockAgentSessionManager(),
+                new CanvasLayerCoordinator(),
+                _ => card,
+                () => Array.Empty<OverviewOverlay>(),
+                () => new CanvasCamera(0, 0, 1),
+                () => false,
+                () => false,
+                _ => { },
+                (_, _) => { },
+                state: _ => live);
+
+            host.Show(cardId);
+            var overlay = host.Open[cardId];
+            Assert.Equal(AgentExecutionState.Working, overlay.AgentState);
+            Assert.Equal("Working", overlay.StateText.Text);
+
+            live = AgentExecutionState.Blocked;
+            overlay.RefreshAgentState();
+            Assert.Equal(AgentExecutionState.Blocked, overlay.AgentState);
+
+            host.Close(cardId);
+        });
+    }
+
+    [Fact]
     public void TerminalAssets_IncludeDarkModeAndCustomScrollHandleStyling()
     {
         var baseDir = AppContext.BaseDirectory;

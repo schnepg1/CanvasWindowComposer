@@ -21,6 +21,7 @@ internal sealed class AgentTerminalOverlayHost
     private readonly Func<bool> _clampBelowTaskbar;
     private readonly Func<bool> _isDisposed;
     private readonly Action<Guid> _collapse;
+    private readonly Action<Guid> _dock;
     private readonly Action<Guid, AgentConsoleMode> _setMode;
     private readonly Func<Guid, string, bool>? _fork;
     private readonly Action<Guid>? _inspect;
@@ -41,7 +42,8 @@ internal sealed class AgentTerminalOverlayHost
         Func<Guid, string, bool>? fork = null,
         Action<Guid>? inspect = null,
         Action<Guid, AgentCardTranscriptSummary>? summary = null,
-        Func<Guid, AgentExecutionState?>? state = null)
+        Func<Guid, AgentExecutionState?>? state = null,
+        Action<Guid>? dock = null)
     {
         _sessions = sessions;
         _layers = layers;
@@ -51,6 +53,7 @@ internal sealed class AgentTerminalOverlayHost
         _clampBelowTaskbar = clampBelowTaskbar;
         _isDisposed = isDisposed;
         _collapse = collapse;
+        _dock = dock ?? collapse;
         _setMode = setMode;
         _fork = fork;
         _inspect = inspect;
@@ -99,7 +102,7 @@ internal sealed class AgentTerminalOverlayHost
                     if (_open.TryGetValue(cardId, out var docked) && docked.ConsolePane is AgentChatPane chat)
                         chat.SaveDraft();
                     inspect(cardId);
-                    _collapse(cardId);
+                    _dock(cardId);
                 }
                 : null)
         {

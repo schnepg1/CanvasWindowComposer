@@ -395,7 +395,8 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
             id => _missionStatus.TerminalFor(id) is { IsLive: true, AgentState: { } raw }
                 && Enum.TryParse<AgentExecutionState>(raw, ignoreCase: true, out var state)
                     ? state
-                    : null);
+                    : null,
+            DockAgentTerminalOverlay);
         _trayDrops = new(this);
         _agentPlugTool = new(ProbeAgentPlugDrag, ClassifyAgentPlugDrop, CommitAgentPlugDrop, ClickAgentPlug);
         _agentCardResizeTool = new(ProbeAgentCardResize, PreviewAgentCardResize, CommitAgentCardResize);

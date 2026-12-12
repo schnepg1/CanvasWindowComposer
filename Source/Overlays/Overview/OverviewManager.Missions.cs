@@ -372,6 +372,26 @@ internal sealed partial class OverviewManager
 
     internal void CloseAgentTerminalOverlay(Guid cardId) => _terminalOverlays.Close(cardId);
 
+    /// <summary>
+    /// Docks a popped-out console back into Mission Control. A compact card keeps its height
+    /// and only loses the overlay; an expanded card collapses and closes the overlay.
+    /// </summary>
+    internal void DockAgentTerminalOverlay(Guid cardId)
+    {
+        if (_disposed || _annotationDocument == null) return;
+        var current = _annotationDocument.Items.FirstOrDefault(item => item.Id == cardId);
+        if (current == null) return;
+
+        if (Math.Abs(current.B.Y - current.A.Y) > 200 * AgentCardScale.CardScale)
+        {
+            ToggleAgentConsoleDrawer(cardId);
+            return;
+        }
+
+        CloseAgentTerminalOverlay(cardId);
+        _visualFrames.Request();
+    }
+
     internal void FocusAgentTerminalOverlay(Guid cardId)
     {
         // The docked chat pane saves on every composer change; flush once more so a pop-out
