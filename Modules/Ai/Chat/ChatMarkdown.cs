@@ -124,9 +124,7 @@ public static class ChatMarkdown
         foreach (var row in table.Rows)
         {
             output.Append('\n');
-            int before = output.Length;
             AppendRow(row.Cells);
-            _ = before;
         }
         return output.ToString();
 
@@ -560,7 +558,12 @@ public static class ChatMarkdown
                         {
                             AddPlain(spans, plain.ToString(), bold, italic);
                             plain.Clear();
-                            spans.Add(new ChatInlineSpan(text[(index + 1)..labelEnd], false, bold, italic, href));
+                            // The label can carry emphasis, so parse it and tag every span.
+                            var label = new List<ChatInlineSpan>();
+                            ParseInlineRange(text, index + 1, labelEnd, label, bold, italic, depth + 1);
+                            if (label.Count == 0)
+                                label.Add(new ChatInlineSpan(text[(index + 1)..labelEnd], false, bold, italic));
+                            foreach (var labelSpan in label) spans.Add(labelSpan with { LinkHref = href });
                             index = hrefEnd + 1;
                             continue;
                         }
@@ -578,11 +581,22 @@ public static class ChatMarkdown
         AddPlain(spans, plain.ToString(), bold, italic);
     }
 
-    /// <summary>Only web and mail links are offered; anything else stays plain text.</summary>
-    private static bool IsSafeLink(string href) =>
-        href.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
-        || href.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
-        || href.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase);
+    /// <summary>
+    /// Only web and mail links are offered; anything else, and any href with whitespace that
+    /// <see cref="Uri.TryCreate(string?, UriKind, out Uri)"/> would accept but the click could
+    /// not follow, stays plain text.
+    /// </summary>
+    private static bool IsSafeLink(string href)
+    {
+        if (href.Length == 0) return false;
+        foreach (char c in href)
+        {
+            if (char.IsWhiteSpace(c)) return false;
+        }
+        return href.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+            || href.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+            || href.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase);
+    }
 
     private static void AddPlain(List<ChatInlineSpan> spans, string text, bool bold, bool italic)
     {

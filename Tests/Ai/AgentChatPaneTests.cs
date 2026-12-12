@@ -362,7 +362,8 @@ public class AgentChatPaneTests
 
             Assert.Same(firstBlock, view.BlockVisuals[0]);
             Assert.Equal(3, view.BlockVisuals.Count);
-            Assert.True(view.RebuiltBlockVisuals <= 2);
+            // The closed first block is reused; only the open block and the new one are built.
+            Assert.Equal(2, view.RebuiltBlockVisuals);
         });
     }
 
@@ -386,6 +387,26 @@ public class AgentChatPaneTests
             Assert.True(view.Bubble.ActualWidth <= 500 * AgentChatLayout.UserBubbleWidthRatio + 1,
                 $"bubble width {view.Bubble.ActualWidth}");
             Assert.True(view.Bubble.ActualWidth > 0);
+        });
+    }
+
+    [Fact]
+    public void EntryView_StreamingDeltaKeepsTheCopiedLabel()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var id = Guid.NewGuid();
+            var view = new AgentChatEntryView
+            {
+                Entry = new ChatEntry(id, ChatRole.Assistant, ChatDelivery.None, "one", true, false),
+                ClipboardWriter = _ => true
+            };
+            Assert.True(view.CopyMessageText());
+            Assert.Equal("Copied", view.CopyButton.Content);
+
+            view.Entry = new ChatEntry(id, ChatRole.Assistant, ChatDelivery.None, "one two", true, false);
+
+            Assert.Equal("Copied", view.CopyButton.Content);
         });
     }
 

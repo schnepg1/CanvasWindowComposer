@@ -59,6 +59,23 @@ public class ChatMarkdownTests
     }
 
     [Fact]
+    public void LinkLabelKeepsItsEmphasis()
+    {
+        var spans = Assert.Single(ChatMarkdown.Parse("[**bold** label](https://example.com)")).Inlines!;
+
+        Assert.Contains(spans, span => span.Text == "bold" && span.IsBold && span.LinkHref == "https://example.com");
+        Assert.Contains(spans, span => span.Text == " label" && span.LinkHref == "https://example.com");
+    }
+
+    [Fact]
+    public void LinkWithWhitespaceInTheHrefStaysPlainText()
+    {
+        var spans = Assert.Single(ChatMarkdown.Parse("[a](https://exa mple.com)")).Inlines!;
+
+        Assert.DoesNotContain(spans, span => span.LinkHref is not null);
+    }
+
+    [Fact]
     public void UnbalancedSyntaxDegradesToParagraphText()
     {
         const string text = "**unclosed and *also and `tick";

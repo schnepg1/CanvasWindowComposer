@@ -156,7 +156,9 @@ internal sealed class AgentChatEntryView : Grid
             if (_rendered[index].Kind != ChatBlockKind.Code) continue;
             seen++;
             if (seen != codeBlockIndex) continue;
-            return WriteText(_rendered[index].Text, CodeCopyButton(_visuals[index]));
+            // The copy button always exists for a code visual; fall back to the message
+            // button so the label feedback never needs a null check.
+            return WriteText(_rendered[index].Text, CodeCopyButton(_visuals[index]) ?? _copyButton);
         }
         return false;
     }
@@ -191,7 +193,7 @@ internal sealed class AgentChatEntryView : Grid
 
         _streamingMark.Visibility = entry.Streaming ? Visibility.Visible : Visibility.Collapsed;
         _truncatedMark.Visibility = entry.Truncated ? Visibility.Visible : Visibility.Collapsed;
-        _copyButton.Content = "Copy";
+        // The "Copied" label is owned by its timer; a streaming delta must not clear it early.
         _copyButton.Visibility = entry.Role == ChatRole.System ? Visibility.Collapsed : Visibility.Visible;
         SizeBubble();
     }
@@ -363,9 +365,9 @@ internal sealed class AgentChatEntryView : Grid
             case ChatBlockKind.Code:
                 return BuildCodeBlock(block);
             case ChatBlockKind.Heading:
-                return CreateSelectableHost(Inlines(block), null, foreground, headingLevel: block.HeadingLevel);
+                return CreateSelectableHost(Inlines(block), foreground, headingLevel: block.HeadingLevel);
             case ChatBlockKind.List:
-                return CreateSelectableHost(Inlines(block), null, foreground,
+                return CreateSelectableHost(Inlines(block), foreground,
                     listMarker: block.Ordered ? block.ListNumber + ". " : "• ", listDepth: block.Depth);
             case ChatBlockKind.Quote:
                 return BuildQuote(Inlines(block), foreground);
@@ -379,7 +381,7 @@ internal sealed class AgentChatEntryView : Grid
                     Margin = new Thickness(0, 8, 0, 8)
                 };
             default:
-                return CreateSelectableHost(Inlines(block), null, foreground);
+                return CreateSelectableHost(Inlines(block), foreground);
         }
     }
 
@@ -487,7 +489,7 @@ internal sealed class AgentChatEntryView : Grid
         return CreateTextHost(new FlowDocument(paragraph), foreground, mono: false);
     }
 
-    private RichTextBox CreateSelectableHost(IReadOnlyList<ChatInlineSpan> inlines, FontFamily? font,
+    private RichTextBox CreateSelectableHost(IReadOnlyList<ChatInlineSpan> inlines,
         Brush foreground, int headingLevel = 0, string? listMarker = null, int listDepth = 0)
     {
         var paragraph = new Paragraph
@@ -500,8 +502,7 @@ internal sealed class AgentChatEntryView : Grid
         }
         foreach (var span in inlines) paragraph.Inlines.Add(CreateInline(span));
 
-        var host = CreateTextHost(new FlowDocument(paragraph), foreground, mono: font is not null);
-        if (font is not null) host.FontFamily = font;
+        var host = CreateTextHost(new FlowDocument(paragraph), foreground, mono: false);
         if (headingLevel > 0)
         {
             host.SetBinding(TextElement.FontSizeProperty, new System.Windows.Data.Binding
@@ -550,7 +551,10 @@ internal sealed class AgentChatEntryView : Grid
     {
         if (span.LinkHref is { } href && Uri.TryCreate(href, UriKind.Absolute, out var uri))
         {
-            var link = new Hyperlink(new Run(span.Text))
+            var label = new Run(span.Text);
+            if (span.IsBold) label.FontWeight = FontWeights.SemiBold;
+            if (span.IsItalic) label.FontStyle = FontStyles.Italic;
+            var link = new Hyperlink(label)
             {
                 NavigateUri = uri,
                 Foreground = MissionControlTheme.AccentBlue,
