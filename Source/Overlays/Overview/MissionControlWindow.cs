@@ -66,6 +66,8 @@ internal sealed class MissionControlWindow : FluentWindow
     private Button? _resendContext;
     private Func<AgentProfile>? _selectedProfile;
     private Action? _popOut;
+    private Action<AgentCardTranscriptSummary>? _publishSummary;
+    private Action<AgentCardTranscriptSummary>? _summaryRelay;
 
     internal event Action? TerminalLayoutChanged;
     internal event Action? ExternalTerminalOpened;
@@ -78,6 +80,22 @@ internal sealed class MissionControlWindow : FluentWindow
     internal AgentRuntimeView? RuntimeView => _runtimeView;
     internal IAgentConsolePane? TerminalPane => _terminalPane;
     internal Button? WatchButton => _watchButton;
+
+    /// <summary>Applies the current chat/terminal text size to the docked pane.</summary>
+    internal void ApplyFontScale()
+    {
+        if (_terminalPane is null) return;
+        _terminalPane.FontSize = _terminalPane is AgentChatPane
+            ? AgentCardScale.ChatFontSize
+            : AgentCardScale.TerminalFontSize;
+    }
+
+    private void DetachSummaryRelay()
+    {
+        if (_summaryRelay is { } relay && _terminalPane is AgentChatPane chat)
+            chat.SummaryChanged -= relay;
+        _summaryRelay = null;
+    }
 
     public MissionControlWindow(IntPtr owner, IAgentSessionManager herdr)
     {
@@ -129,7 +147,7 @@ internal sealed class MissionControlWindow : FluentWindow
         Content = root;
         System.Windows.Forms.Integration.ElementHost.EnableModelessKeyboardInterop(this);
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && !HasExpandedTerminal) Close(); };
-        Closed += (_, _) => { _terminalPane?.Dispose(); _lifetime.Cancel(); _lifetime.Dispose(); };
+        Closed += (_, _) => { DetachSummaryRelay(); _terminalPane?.Dispose(); _lifetime.Cancel(); _lifetime.Dispose(); };
     }
 
     public void Present()
@@ -470,9 +488,10 @@ internal sealed class MissionControlWindow : FluentWindow
         Func<bool, bool> setLocked, Func<string, bool>? saveFolder, Action showMission,
         Func<AgentProfile, string, CancellationToken, Task<AgentRuntimeResult>>? start = null,
         Func<CancellationToken, Task<AgentRuntimeResult>>? resend = null, Action? refresh = null,
-        Action? popOut = null)
+        Action? popOut = null, Action<AgentCardTranscriptSummary>? publishSummary = null)
     {
         _popOut = popOut;
+        _publishSummary = publishSummary;
         _body.Children.Clear();
 
         if (mission != null)
@@ -748,7 +767,13 @@ internal sealed class MissionControlWindow : FluentWindow
                     chat.WorkingFolderProvider = () => string.IsNullOrWhiteSpace(directory.Text)
                         ? folder ?? card.Layout.AgentWorkingFolder
                         : directory.Text.Trim();
+                    if (_publishSummary is { } publish)
+                    {
+                        _summaryRelay = publish;
+                        chat.SummaryChanged += _summaryRelay;
+                    }
                 }
+                ApplyFontScale();
                 _terminalPane.StatusChanged += message => _feedback.Text = message;
                 _terminalHost.Child = _terminalPane.Visual;
                 settingsCard.Visibility = Visibility.Collapsed;
@@ -763,6 +788,7 @@ internal sealed class MissionControlWindow : FluentWindow
 
         collapse.Click += (_, _) =>
         {
+            DetachSummaryRelay();
             _terminalPane?.Dispose();
             _terminalPane = null;
             _terminalHost.Child = null;

@@ -91,6 +91,7 @@ internal sealed partial class OverviewManager
                             if (_disposed) return;
                             RefreshTeamTelemetry();
                             ReconcileVisuals();
+                            _terminalOverlays.ApplyAgentStates();
                         };
                         if (_passes[0].InvokeRequired)
                             _passes[0].BeginInvoke(action);

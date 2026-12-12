@@ -46,7 +46,8 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
     private readonly Action<string>? _fork;
     private readonly Action? _onPopOut;
     private readonly Action? _onDock;
-    private AgentExecutionState _agentState = AgentExecutionState.Idle;
+    private AgentExecutionState? _agentState;
+    private Func<AgentExecutionState?>? _stateProvider;
     private Action? _onCollapse;
     private bool _disposed;
     private bool _isClosing;
@@ -165,14 +166,14 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
             Width = 7,
             Height = 7,
             CornerRadius = new CornerRadius(3.5),
-            Background = new SolidColorBrush(TelemetryStatusPill.ColorFor(AgentExecutionState.Idle)),
+            Background = StateBrushes[AgentExecutionState.Idle],
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(2, 0, 5, 0),
             ToolTip = "Agent state"
         };
         _stateText = new TextBlock
         {
-            Text = "Idle",
+            Text = "Unknown",
             FontSize = 10,
             Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184)), // #94A3B8
             VerticalAlignment = VerticalAlignment.Center,
@@ -355,7 +356,22 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
     internal static string FormatClock(DateTimeOffset now) =>
         now.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
 
-    internal AgentExecutionState AgentState => _agentState;
+    internal AgentExecutionState? AgentState => _agentState;
+
+    /// <summary>
+    /// Supplies the drawer header's agent state from live terminal/telemetry data. A null result
+    /// leaves the header honest ("Unknown") rather than guessing "Idle", and a chat pane that is
+    /// currently busy still reports Working even before the first telemetry update arrives.
+    /// </summary>
+    internal Func<AgentExecutionState?>? AgentStateProvider
+    {
+        get => _stateProvider;
+        set
+        {
+            _stateProvider = value;
+            RefreshAgentState();
+        }
+    }
 
     internal TextBlock ClockText => _clockText;
 
@@ -373,12 +389,44 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
     {
         if (_disposed) return;
         _agentState = state;
-        var brush = new SolidColorBrush(TelemetryStatusPill.ColorFor(state));
-        brush.Freeze();
-        _stateDot.Background = brush;
+        _stateDot.Background = StateBrushes[state];
         string label = string.IsNullOrWhiteSpace(detail) ? state.ToString() : detail;
         _stateText.Text = label;
         System.Windows.Automation.AutomationProperties.SetName(_stateDot, "Agent state: " + label);
+    }
+
+    /// <summary>Re-reads the host's state provider and repaints the header.</summary>
+    internal void RefreshAgentState()
+    {
+        if (_disposed) return;
+        if (_stateProvider?.Invoke() is { } state)
+        {
+            SetAgentState(state);
+            return;
+        }
+        if (_pane is AgentChatPane { IsBusy: true })
+        {
+            SetAgentState(AgentExecutionState.Working);
+            return;
+        }
+        _agentState = null;
+        _stateDot.Background = StateBrushes[AgentExecutionState.Idle];
+        _stateText.Text = "Unknown";
+        System.Windows.Automation.AutomationProperties.SetName(_stateDot, "Agent state: Unknown");
+    }
+
+    private static readonly Dictionary<AgentExecutionState, SolidColorBrush> StateBrushes = CreateStateBrushes();
+
+    private static Dictionary<AgentExecutionState, SolidColorBrush> CreateStateBrushes()
+    {
+        var brushes = new Dictionary<AgentExecutionState, SolidColorBrush>();
+        foreach (var state in Enum.GetValues<AgentExecutionState>())
+        {
+            var brush = new SolidColorBrush(TelemetryStatusPill.ColorFor(state));
+            brush.Freeze();
+            brushes[state] = brush;
+        }
+        return brushes;
     }
 
     public void SetStatus(string status) => OnStatusChanged(status);
@@ -478,6 +526,7 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
             if (!_disposed && !_isClosing)
             {
                 _statusText.Text = status;
+                RefreshAgentState();
             }
             return;
         }
@@ -489,6 +538,7 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
                 if (!_disposed && !_isClosing)
                 {
                     _statusText.Text = status;
+                    RefreshAgentState();
                 }
             });
         }

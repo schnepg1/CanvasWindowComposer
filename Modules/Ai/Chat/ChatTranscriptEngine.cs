@@ -39,6 +39,7 @@ public sealed class ChatTranscriptEngine
     private string _echoText = "";
     private bool _bufferingStopped;
     private DateTimeOffset _lastOutput;
+    private DateTimeOffset? _turnStartedAt;
 
     public ChatTranscriptEngine(TimeProvider? time = null) => _time = time ?? TimeProvider.System;
 
@@ -95,6 +96,9 @@ public sealed class ChatTranscriptEngine
             _sawUserPrompt = true;
             _assistantId = Guid.Empty;
             _toolId = Guid.Empty;
+            // The turn clock starts when the prompt is sent, so the footer's duration covers
+            // the whole wait, not just the time after the first answer byte arrived.
+            _turnStartedAt = _time.GetUtcNow();
             _echoPending = true;
             _echoText = NormalizePrompt(text);
             var entry = new ChatEntry(Guid.NewGuid(), ChatRole.User, ChatDelivery.Pending, text ?? "", false, false);
@@ -502,7 +506,7 @@ public sealed class ChatTranscriptEngine
         // StartedAt/CompletedAt are the turn's own timing for an answer; the pane reads the
         // duration into its footer instead of keeping a second clock.
         AddEntryLocked(new ChatEntry(_assistantId, ChatRole.Assistant, ChatDelivery.None, "", true, false,
-            StartedAt: _time.GetUtcNow()));
+            StartedAt: _turnStartedAt ?? _time.GetUtcNow()));
     }
 
     private void EnsureToolLocked()
@@ -658,6 +662,7 @@ public sealed class ChatTranscriptEngine
         _echoPending = false;
         _echoText = "";
         _bufferingStopped = false;
+        _turnStartedAt = null;
         if (!emitReset) return;
         _revision++;
         _pending.Add(new ChatTranscriptDelta(ChatTranscriptChangeKind.Reset, null, _revision));

@@ -390,7 +390,12 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
                     ShowMissionAgent(new MissionAgentCard(card));
             },
             // Collapsed cards read the summary the pane publishes on transcript change.
-            (id, summary) => _agentRuntime.PublishSummary(id, summary));
+            (id, summary) => _agentRuntime.PublishSummary(id, summary),
+            // The drawer header mirrors the live terminal state instead of a hard-coded idle dot.
+            id => _missionStatus.TerminalFor(id) is { IsLive: true, AgentState: { } raw }
+                && Enum.TryParse<AgentExecutionState>(raw, ignoreCase: true, out var state)
+                    ? state
+                    : null);
         _trayDrops = new(this);
         _agentPlugTool = new(ProbeAgentPlugDrag, ClassifyAgentPlugDrop, CommitAgentPlugDrop, ClickAgentPlug);
         _agentCardResizeTool = new(ProbeAgentCardResize, PreviewAgentCardResize, CommitAgentCardResize);

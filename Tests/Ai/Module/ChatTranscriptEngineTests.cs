@@ -89,7 +89,7 @@ public class ChatTranscriptEngineTests
 
         var assistant = Assert.Single(engine.Snapshot(), entry => entry.Role == ChatRole.Assistant);
         Assert.False(assistant.Streaming);
-        Assert.Equal(TimeSpan.FromSeconds(3), assistant.Duration);
+        Assert.Equal(TimeSpan.FromSeconds(5), assistant.Duration);
     }
 
     [Fact]

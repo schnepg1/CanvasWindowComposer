@@ -1237,6 +1237,88 @@ public class AgentChatPaneTests
     }
 
     [Fact]
+    public void Pane_DraftSurvivesAHandoverWithoutDisposingTheSourcePane()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var cardId = Guid.NewGuid();
+            AgentChatDraftStore.Clear(cardId);
+            using var first = new AgentChatPane(new MockAgentSessionManager(), cardId,
+                new MockAgentSessionManager().DefaultAgent, new FakeChatSource());
+            first.Attach(false).GetAwaiter().GetResult();
+            first.Composer.Text = "typed before a pop-out or a dock";
+
+            // The source pane is still alive; a pop-out or dock creates a second pane for the
+            // same card, and it must open with the text the user just typed.
+            using var second = new AgentChatPane(new MockAgentSessionManager(), cardId,
+                new MockAgentSessionManager().DefaultAgent, new FakeChatSource());
+            Assert.Equal("typed before a pop-out or a dock", second.Composer.Text);
+            AgentChatDraftStore.Clear(cardId);
+        });
+    }
+
+    [Fact]
+    public void Pane_LevelShortcutsSendAndStopWithoutComposerFocus()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+
+            pane.Composer.Text = "from a focused row";
+            Assert.True(pane.HandlePaneKey(Key.Enter, ModifierKeys.Control));
+            Pump();
+            Assert.Equal("from a focused row", source.LastSent);
+
+            source.Engine.NoteSentPrompt("busy");
+            pane.Refresh();
+            Assert.True(pane.HandlePaneKey(Key.Escape, ModifierKeys.None));
+            Pump();
+            Assert.Equal(1, source.CancelCount);
+        });
+    }
+
+    [Fact]
+    public void Pane_SendFailureKeepsTheErrorMessageInTheStatus()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource { SendFailure = new System.IO.IOException("send failed") };
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+
+            pane.Composer.Text = "will fail";
+            Assert.True(pane.HandleComposerKey(Key.Enter, ModifierKeys.None));
+            Pump();
+
+            Assert.Equal("send failed", pane.StatusText);
+        });
+    }
+
+    [Fact]
+    public void Pane_SearchMatchesRespectTheRoleFilter()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+            source.Engine.NoteSentPrompt("needle in the prompt");
+            source.Emit("needle in the answer\n");
+            pane.Refresh();
+
+            pane.SelectRoleFilter("Assistant");
+            pane.ToggleSearch();
+            pane.SearchBox.Text = "needle";
+
+            Assert.Equal(1, pane.SearchMatchCount);
+            Assert.True(pane.StepSearch(1));
+            Assert.Equal(ChatRole.Assistant, ((ChatEntry)pane.Transcript.SelectedItem!).Role);
+        });
+    }
+
+    [Fact]
     public void Pane_EmptyStateShowsAHintUntilATranscriptEntry()
     {
         WorkspaceViewTests.OnSta(() =>
@@ -1245,7 +1327,10 @@ public class AgentChatPaneTests
             using var pane = CreatePane(source);
             Assert.Equal(Visibility.Visible, pane.EmptyState.Visibility);
             Assert.Contains("Ask ", pane.EmptyState.Text);
-            Assert.Contains("Enter sends", pane.EmptyState.Text);
+            Assert.Contains("Ctrl+Enter sends", pane.EmptyState.Text);
+            Assert.Contains("Ctrl+Enter", pane.EmptyState.Text);
+            Assert.Contains("Ctrl+Shift+C", pane.EmptyState.Text);
+            Assert.Contains("Esc stops", pane.EmptyState.Text);
 
             pane.Attach(false).GetAwaiter().GetResult();
             source.Engine.NoteSentPrompt("hello");
@@ -1327,7 +1412,7 @@ public class AgentChatPaneTests
             Assert.True(all >= 3);
 
             pane.SelectRoleFilter("User");
-            Assert.Equal(1, pane.Transcript.Items.Count);
+            Assert.Single(pane.Transcript.Items.Cast<object>());
             // Hiding rows never removes them from the transcript state.
             Assert.Equal(entries, source.Engine.Snapshot().Count);
 
@@ -1587,6 +1672,7 @@ public class AgentChatPaneTests
         public int ClearCount { get; private set; }
         public bool Disposed { get; private set; }
         public Exception? AttachFailure { get; init; }
+        public Exception? SendFailure { get; init; }
         public IReadOnlyList<bool> AttachModes => _attachModes;
 
         public Task Attach(bool observe, CancellationToken cancellation = default)
@@ -1601,6 +1687,7 @@ public class AgentChatPaneTests
 
         public Task SendAsync(string text, CancellationToken cancellation = default)
         {
+            if (SendFailure != null) throw SendFailure;
             LastSent = text;
             SendCount++;
             return Task.CompletedTask;

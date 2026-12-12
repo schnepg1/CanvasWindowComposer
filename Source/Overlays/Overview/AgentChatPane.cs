@@ -214,7 +214,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
 
         _status = new TextBlock
         {
-            Text = "Enter sends · Shift+Enter adds a line · ↑ history · Ctrl+F search",
+            Text = "Enter or Ctrl+Enter sends · Shift+Enter adds a line · ↑ history · Ctrl+F search · Ctrl+Shift+C copy · Esc stops",
             FontSize = 11,
             Foreground = MissionControlTheme.TextMuted,
             VerticalAlignment = VerticalAlignment.Center,
@@ -281,7 +281,8 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         _emptyState = new TextBlock
         {
             Text = $"Ask {_profile.DisplayName} anything.\n"
-                + "Enter sends · Shift+Enter adds a line · ↑ recalls your last prompt · Ctrl+F searches",
+                + "Enter or Ctrl+Enter sends · Shift+Enter adds a line · ↑ recalls your last prompt · "
+                + "Ctrl+F searches · Ctrl+Shift+C copies the last answer · Esc stops",
             FontSize = 12,
             Foreground = MissionControlTheme.TextMuted,
             TextAlignment = TextAlignment.Center,
@@ -565,7 +566,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
             // The composer takes focus when the pane is shown, so typing starts at once.
             try
             {
-                Dispatcher.BeginInvoke(DispatcherPriority.Input, (Action)(() =>
+                _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, (Action)(() =>
                 {
                     if (!_disposed && _composer.IsEnabled) _composer.Focus();
                 }));
@@ -643,18 +644,27 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
     private void OnPanePreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (e.OriginalSource is TextBox) return;
-        var modifiers = Keyboard.Modifiers;
-        if ((modifiers & ModifierKeys.Control) != 0 && e.Key == Key.F)
+        if (HandlePaneKey(e.Key, Keyboard.Modifiers)) e.Handled = true;
+    }
+
+    /// <summary>
+    /// Shortcuts that work while a transcript row (not the composer) has focus. They mirror
+    /// the composer map so a user never has to click back into the text box to send or stop.
+    /// </summary>
+    internal bool HandlePaneKey(Key key, ModifierKeys modifiers)
+    {
+        bool control = (modifiers & ModifierKeys.Control) != 0;
+        bool shift = (modifiers & ModifierKeys.Shift) != 0;
+        if (control && key == Key.F) { ToggleSearch(); return true; }
+        if (control && shift && key == Key.C) { CopyLastAnswer(); return true; }
+        if (control && key == Key.Enter) { _ = SendAsync(); return true; }
+        if (key == Key.Escape)
         {
-            ToggleSearch();
-            e.Handled = true;
+            if (IsCompletionOpen) { CloseCompletion(); return true; }
+            if (IsSearchOpen) { CloseSearch(); return true; }
+            if (IsBusy) { _ = StopAsync(); return true; }
         }
-        else if ((modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) == (ModifierKeys.Control | ModifierKeys.Shift)
-            && e.Key == Key.C)
-        {
-            CopyLastAnswer();
-            e.Handled = true;
-        }
+        return false;
     }
 
     private async Task SendAsync()
@@ -695,6 +705,9 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         catch (Exception ex) when (ex is IOException or InvalidOperationException or ArgumentException)
         {
             _source.Engine.AppendSystem(ex.Message);
+            // The turn never started delivering an answer, so do not let the duration status
+            // replace the failure message.
+            _turnStartedAt = null;
             Status(ex.Message);
         }
         finally
@@ -733,7 +746,9 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
 
         _busyTimer?.Stop();
         if (_turnStartedAt is not { } started) return;
-        _lastTurnDuration = NonNegative(Clock() - started);
+        // Prefer the transcript's own answer timing; the local clock is the fallback for a
+        // turn that produced no assistant row at all.
+        _lastTurnDuration = CurrentTurnAnswerDuration() ?? NonNegative(Clock() - started);
         _turnStartedAt = null;
         // A turn with no output still ends and still reports its duration.
         Status("Answered in " + AgentChatLayout.FormatDuration(_lastTurnDuration.Value));
@@ -749,6 +764,19 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
     }
 
     private static TimeSpan NonNegative(TimeSpan value) => value < TimeSpan.Zero ? TimeSpan.Zero : value;
+
+    /// <summary>The duration of the newest answer in the current turn, if the transcript has one.</summary>
+    private TimeSpan? CurrentTurnAnswerDuration()
+    {
+        for (int index = _items.Count - 1; index >= 0; index--)
+        {
+            var item = _items[index];
+            if (item.Role == ChatRole.User) return null;
+            if (item.Role is ChatRole.Assistant or ChatRole.History && item.Duration is { } duration)
+                return NonNegative(duration);
+        }
+        return null;
+    }
 
     /// <summary>True once the current turn has some answer text, so the indicator moves on.</summary>
     private bool HasAnswerThisTurn()
@@ -806,6 +834,8 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
     {
         // An emptied composer is no longer an edit of the old prompt.
         if (string.IsNullOrWhiteSpace(_composer.Text)) CancelPendingEdit();
+        // Persist on every keystroke, so pop-out/dock handover never loses unsent text.
+        SaveDraft();
         if (_suppressComposerEvents) return;
         UpdateSizeHint();
         UpdateCompletion();
@@ -1094,10 +1124,12 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
     {
         _searchTerm = _searchBox.Text.Trim();
         _searchMatches.Clear();
+        var role = SelectedRole;
         if (_searchTerm.Length > 0)
         {
             foreach (var entry in _items)
-                if (entry.Text.Contains(_searchTerm, StringComparison.OrdinalIgnoreCase))
+                if (entry.Text.Contains(_searchTerm, StringComparison.OrdinalIgnoreCase)
+                    && (role is null || MatchesRole(entry, role.Value)))
                     _searchMatches.Add(entry);
         }
         _searchIndex = -1;
@@ -1106,6 +1138,9 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
             : $"{_searchMatches.Count} matches";
         _transcript.SelectedItem = null;
     }
+
+    /// <summary>Number of entries the current search can step through (after the role filter).</summary>
+    internal int SearchMatchCount => _searchMatches.Count;
 
     internal bool StepSearch(int direction)
     {
@@ -1164,7 +1199,17 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
             _view.Filter = item => item is ChatEntry entry && MatchesRole(entry, selected);
         }
         _view.Refresh();
+        if (IsSearchOpen) UpdateSearchMatches();
     }
+
+    /// <summary>The active role filter, or null when every role is visible.</summary>
+    private ChatRole? SelectedRole => _roleFilter.SelectedIndex switch
+    {
+        1 => ChatRole.User,
+        2 => ChatRole.Assistant,
+        3 => ChatRole.Tool,
+        _ => null
+    };
 
     private static bool MatchesRole(ChatEntry entry, ChatRole role) => role switch
     {
@@ -1191,7 +1236,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
     }
 
     /// <summary>Remembers the composer and its history while this pane is detached or disposed.</summary>
-    private void SaveDraft() => AgentChatDraftStore.Save(_cardId, _composer.Text, _history);
+    internal void SaveDraft() => AgentChatDraftStore.Save(_cardId, _composer.Text, _history);
 
     /// <summary>
     /// Adds a sent prompt to the history. Only sent prompts enter it, so a recalled prompt

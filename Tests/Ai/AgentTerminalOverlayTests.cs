@@ -521,7 +521,22 @@ public class AgentTerminalOverlayTests
             var herdr = new MockAgentSessionManager();
             using var overlay = new AgentTerminalOverlayWindow(herdr, Guid.NewGuid(), herdr.DefaultAgent);
 
-            Assert.Equal("Idle", overlay.StateText.Text);
+            Assert.Equal("Unknown", overlay.StateText.Text);
+            Assert.Null(overlay.AgentState);
+            // A provider turns the header into live state instead of a hard-coded idle dot.
+            var live = AgentExecutionState.Working;
+            overlay.AgentStateProvider = () => live;
+            Assert.Equal(AgentExecutionState.Working, overlay.AgentState);
+            Assert.Equal("Working", overlay.StateText.Text);
+
+            live = AgentExecutionState.Blocked;
+            overlay.RefreshAgentState();
+            Assert.Equal(AgentExecutionState.Blocked, overlay.AgentState);
+
+            live = AgentExecutionState.Idle;
+            overlay.RefreshAgentState();
+            Assert.Equal(AgentExecutionState.Idle, overlay.AgentState);
+
             overlay.SetAgentState(AgentExecutionState.Working, "Working");
             Assert.Equal(AgentExecutionState.Working, overlay.AgentState);
             Assert.Equal("Working", overlay.StateText.Text);

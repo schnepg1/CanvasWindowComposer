@@ -183,7 +183,8 @@ internal sealed partial class OverviewManager
             }, () => { if (mission != null) ShowMission(mission); },
             (profile, directory, token) => StartCardRuntimeAsync(card.Id, profile, directory, token),
             token => ResendAgentContextAsync(card.Id, token), _missionStatus.Refresh,
-            popOut: () => FocusAgentTerminalOverlay(card.Id));
+            popOut: () => FocusAgentTerminalOverlay(card.Id),
+            publishSummary: summary => _agentRuntime.PublishSummary(card.Id, summary));
         _missionWindows.TerminalCard = card.Id;
         if (_agentRuntimeViews.TryGetValue(card.Id, out var runtime)) window.UpdateAgentRuntime(runtime);
         window.UpdateObservedTerminal(_missionStatus.TerminalFor(card.Id), _missionStatus.Connected);
@@ -371,7 +372,13 @@ internal sealed partial class OverviewManager
 
     internal void CloseAgentTerminalOverlay(Guid cardId) => _terminalOverlays.Close(cardId);
 
-    internal void FocusAgentTerminalOverlay(Guid cardId) => _terminalOverlays.Focus(cardId);
+    internal void FocusAgentTerminalOverlay(Guid cardId)
+    {
+        // The docked chat pane saves on every composer change; flush once more so a pop-out
+        // never loses the last keystroke to a pending dispatcher turn.
+        if (_missionWindows.Window?.TerminalPane is AgentChatPane chat) chat.SaveDraft();
+        _terminalOverlays.Focus(cardId);
+    }
 
     internal void SetAgentConsoleMode(Guid cardId, AgentConsoleMode mode)
     {
@@ -418,6 +425,7 @@ internal sealed partial class OverviewManager
         if (_disposed || !AgentCardScale.AdjustCardScale(steps)) return;
         if (cardId is { } id && _agentCardController.ResizeAgentCardToScale(id)) SaveAndReconcileAgentCards();
         _terminalOverlays.ApplyFontScale();
+        _missionWindows.Window?.ApplyFontScale();
         _visualFrames.Request();
     }
 
@@ -426,6 +434,7 @@ internal sealed partial class OverviewManager
     {
         if (_disposed || !AgentCardScale.AdjustTerminalScale(steps)) return;
         _terminalOverlays.ApplyFontScale();
+        _missionWindows.Window?.ApplyFontScale();
         _visualFrames.Request();
     }
 
@@ -434,6 +443,7 @@ internal sealed partial class OverviewManager
     {
         if (_disposed || !AgentCardScale.AdjustChatScale(steps)) return;
         _terminalOverlays.ApplyFontScale();
+        _missionWindows.Window?.ApplyFontScale();
         _visualFrames.Request();
     }
 

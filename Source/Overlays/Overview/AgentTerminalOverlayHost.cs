@@ -25,6 +25,7 @@ internal sealed class AgentTerminalOverlayHost
     private readonly Func<Guid, string, bool>? _fork;
     private readonly Action<Guid>? _inspect;
     private readonly Action<Guid, AgentCardTranscriptSummary>? _summary;
+    private readonly Func<Guid, AgentExecutionState?>? _state;
 
     private readonly Dictionary<Guid, AgentTerminalOverlayWindow> _open = new();
 
@@ -39,7 +40,8 @@ internal sealed class AgentTerminalOverlayHost
         Action<Guid, AgentConsoleMode> setMode,
         Func<Guid, string, bool>? fork = null,
         Action<Guid>? inspect = null,
-        Action<Guid, AgentCardTranscriptSummary>? summary = null)
+        Action<Guid, AgentCardTranscriptSummary>? summary = null,
+        Func<Guid, AgentExecutionState?>? state = null)
     {
         _sessions = sessions;
         _layers = layers;
@@ -53,6 +55,7 @@ internal sealed class AgentTerminalOverlayHost
         _fork = fork;
         _inspect = inspect;
         _summary = summary;
+        _state = state;
     }
 
     internal IReadOnlyDictionary<Guid, AgentTerminalOverlayWindow> Open => _open;
@@ -88,10 +91,21 @@ internal sealed class AgentTerminalOverlayHost
             workingFolder: card.AgentWorkingFolder,
             fork: transcript => ForkChat(cardId, transcript),
             // A popped-out drawer docks back into Mission Control through the manager.
-            onDock: _inspect is { } inspect ? () => inspect(cardId) : null)
+            // The draft was already saved on the last composer change, so the docked
+            // pane opens with exactly what the user typed here.
+            onDock: _inspect is { } inspect
+                ? () =>
+                {
+                    if (_open.TryGetValue(cardId, out var docked) && docked.ConsolePane is AgentChatPane chat)
+                        chat.SaveDraft();
+                    inspect(cardId);
+                    _collapse(cardId);
+                }
+                : null)
         {
             ClampBelowTaskbar = _clampBelowTaskbar
         };
+        overlay.AgentStateProvider = _state is { } state ? () => state(cardId) : null;
         overlay.ModeChangeRequested += mode => _setMode(cardId, mode);
         if (_summary is { } publish)
             overlay.TranscriptSummaryChanged += summary => publish(cardId, summary);
@@ -148,6 +162,12 @@ internal sealed class AgentTerminalOverlayHost
     internal void ApplyFontScale()
     {
         foreach (var overlay in _open.Values) overlay.ApplyFontScale();
+    }
+
+    /// <summary>Re-reads live agent state into every open drawer header.</summary>
+    internal void ApplyAgentStates()
+    {
+        foreach (var overlay in _open.Values) overlay.RefreshAgentState();
     }
 
     internal void CloseAll()
