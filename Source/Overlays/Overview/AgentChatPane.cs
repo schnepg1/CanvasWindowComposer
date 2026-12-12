@@ -74,6 +74,9 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
     private string _searchTerm = "";
     private int _searchIndex = -1;
     private DispatcherTimer? _coalesceTimer;
+    private DispatcherTimer? _busyTimer;
+    private DateTimeOffset? _turnStartedAt;
+    private TimeSpan? _lastTurnDuration;
     private int _refreshQueued;
     private long _fileRevision = long.MinValue;
     // The prompt whose turn the next send replaces, or null. Null means "no edit in progress".
@@ -395,11 +398,20 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
     internal bool IsStopEnabled => _stop.IsEnabled;
 
     /// <summary>
-    /// One busy state for the whole pane: a send in flight, a streaming answer or a running
-    /// tool step. Stop is offered only while this is true.
+    /// One busy state for the whole pane: a send in flight, a prompt the engine still awaits,
+    /// a streaming answer or a running tool step. Stop is offered only while this is true.
     /// </summary>
-    internal bool IsBusy => _sending
+    internal bool IsBusy => _sending || _source.Engine.IsBusy
         || _items.Any(item => item.Streaming || item.ToolState == ChatToolStepState.Running);
+
+    internal bool IsBusyTimerRunning => _busyTimer?.IsEnabled == true;
+
+    /// <summary>The clock the busy indicator reads; tests replace it to keep elapsed stable.</summary>
+    internal Func<DateTimeOffset> Clock { get; set; } = () => DateTimeOffset.UtcNow;
+
+    internal TimeSpan? LastTurnDuration => _lastTurnDuration;
+
+    internal string StatusText => _status.Text;
 
     /// <summary>The card working folder that changed-file paths are resolved against.</summary>
     internal string? WorkingFolder
@@ -520,6 +532,9 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         if (_disposed) return;
         CancelPendingEdit();
         SaveDraft();
+        // A detached pane must not keep a one-second timer alive.
+        _busyTimer?.Stop();
+        _turnStartedAt = null;
         _attached = false;
         _source.Disconnect();
         UpdateInputState();
@@ -587,7 +602,9 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         if (string.IsNullOrWhiteSpace(text)) return;
 
         _sending = true;
+        _turnStartedAt ??= Clock();
         UpdateInputState();
+        UpdateBusyIndicator();
         try
         {
             if (_pendingEditId is { } editId)
@@ -615,8 +632,65 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         finally
         {
             _sending = false;
-            if (!_disposed) UpdateInputState();
+            if (!_disposed)
+            {
+                UpdateInputState();
+                UpdateBusyIndicator();
+            }
         }
+    }
+
+    /// <summary>
+    /// Starts or stops the one-second busy indicator. Nothing here runs per delta: the timer
+    /// only rewrites the status line, and it stops as soon as the turn is idle.
+    /// </summary>
+    private void UpdateBusyIndicator()
+    {
+        if (_disposed) return;
+        if (IsBusy)
+        {
+            _turnStartedAt ??= Clock();
+            if (_busyTimer is null)
+            {
+                _busyTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
+                {
+                    Interval = TimeSpan.FromSeconds(1)
+                };
+                _busyTimer.Tick += (_, _) => UpdateWorkingStatus();
+            }
+            if (!_busyTimer.IsEnabled) _busyTimer.Start();
+            UpdateWorkingStatus();
+            return;
+        }
+
+        _busyTimer?.Stop();
+        if (_turnStartedAt is not { } started) return;
+        _lastTurnDuration = NonNegative(Clock() - started);
+        _turnStartedAt = null;
+        // A turn with no output still ends and still reports its duration.
+        Status("Answered in " + AgentChatLayout.FormatDuration(_lastTurnDuration.Value));
+    }
+
+    private void UpdateWorkingStatus()
+    {
+        if (_disposed || !IsBusy || _turnStartedAt is not { } started) return;
+        _status.Text = HasAnswerThisTurn()
+            ? "Working " + AgentChatLayout.FormatElapsed(NonNegative(Clock() - started))
+            : "Thinking…";
+    }
+
+    private static TimeSpan NonNegative(TimeSpan value) => value < TimeSpan.Zero ? TimeSpan.Zero : value;
+
+    /// <summary>True once the current turn has some answer text, so the indicator moves on.</summary>
+    private bool HasAnswerThisTurn()
+    {
+        for (int index = _items.Count - 1; index >= 0; index--)
+        {
+            var item = _items[index];
+            if (item.Role == ChatRole.User) return false;
+            if (item.Role is ChatRole.Assistant or ChatRole.History && item.Text.Length > 0) return true;
+        }
+        return false;
     }
 
     internal Task RetryEntryAsync(ChatEntry entry) => RetryAsync(entry);
@@ -1154,9 +1228,11 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
     {
         if (_disposed) return;
         bool interactive = _attached && !_observing;
+        bool busy = IsBusy;
         _composer.IsEnabled = _attached;
-        _send.IsEnabled = interactive && !_sending;
-        _stop.IsEnabled = interactive;
+        // Send and Stop are a pair: exactly one of them is offered at a time.
+        _send.IsEnabled = interactive && !busy;
+        _stop.IsEnabled = interactive && busy;
         UpdateLiveActions();
     }
 
@@ -1250,6 +1326,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         UpdateTimer();
         UpdateFileChanges();
         UpdateLiveActions();
+        UpdateBusyIndicator();
         UpdateEmptyState();
         if (IsSearchOpen) UpdateSearchMatches();
         if (added) ScrollToEndIfSticky();
@@ -1460,6 +1537,8 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         try { _lifetime.Cancel(); } catch (ObjectDisposedException) { }
         _coalesceTimer?.Stop();
         _coalesceTimer = null;
+        _busyTimer?.Stop();
+        _busyTimer = null;
         foreach (var view in _liveViews)
         {
             view.RetryRequested -= OnEntryRetryRequested;

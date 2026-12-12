@@ -1117,6 +1117,103 @@ public class AgentChatPaneTests
     }
 
     [Fact]
+    public void Pane_StopIsOnlyEnabledWhileABusyTurnRuns()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+            Assert.True(pane.IsSendEnabled);
+            Assert.False(pane.IsStopEnabled);
+
+            source.Engine.NoteSentPrompt("q");
+            pane.Refresh();
+            Assert.False(pane.IsSendEnabled);
+            Assert.True(pane.IsStopEnabled);
+            Assert.Equal("Thinking…", pane.StatusText);
+            Assert.True(pane.IsBusyTimerRunning);
+
+            source.Emit("first line\n");
+            source.Engine.MarkSendResult(ChatDelivery.Accepted);
+            pane.Refresh();
+            Assert.StartsWith("Working ", pane.StatusText);
+
+            source.Engine.Tick(DateTimeOffset.UtcNow.AddSeconds(2));
+            pane.Refresh();
+            Assert.True(pane.IsSendEnabled);
+            Assert.False(pane.IsStopEnabled);
+            Assert.StartsWith("Answered in ", pane.StatusText);
+            Assert.NotNull(pane.LastTurnDuration);
+            Assert.False(pane.IsBusyTimerRunning);
+        });
+    }
+
+    [Fact]
+    public void Pane_BusyTimerStopsOnDisconnectAndDispose()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+            source.Engine.NoteSentPrompt("q");
+            pane.Refresh();
+            Assert.True(pane.IsBusyTimerRunning);
+
+            pane.Disconnect();
+            Assert.False(pane.IsBusyTimerRunning);
+
+            pane.Attach(false).GetAwaiter().GetResult();
+            pane.Refresh();
+            Assert.True(pane.IsBusyTimerRunning);
+            pane.Dispose();
+            Assert.False(pane.IsBusyTimerRunning);
+        });
+    }
+
+    [Fact]
+    public void Pane_ATurnWithNoOutputStillEndsAndReportsItsDuration()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+
+            pane.Composer.Text = "a prompt with no answer";
+            Assert.True(pane.HandleComposerKey(Key.Enter, ModifierKeys.None));
+            Pump();
+
+            Assert.NotNull(pane.LastTurnDuration);
+            Assert.StartsWith("Answered in ", pane.StatusText);
+            Assert.False(pane.IsStopEnabled);
+        });
+    }
+
+    [Fact]
+    public void EntryView_AssistantFooterShowsTheTurnDuration()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var started = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+            var answer = new AgentChatEntryView
+            {
+                Entry = new ChatEntry(Guid.NewGuid(), ChatRole.Assistant, ChatDelivery.None, "answer",
+                    false, false, StartedAt: started, CompletedAt: started.AddSeconds(12))
+            };
+            Assert.Equal("Answered in 12 s", answer.FooterText);
+
+            var step = new AgentChatEntryView
+            {
+                Entry = new ChatEntry(Guid.NewGuid(), ChatRole.Tool, ChatDelivery.None, "\u23FA dotnet test",
+                    false, false, ChatToolStepState.Done, started, started.AddSeconds(2))
+            };
+            Assert.Equal("", step.FooterText);
+        });
+    }
+
+    [Fact]
     public void Pane_HistoryWalksSentPromptsAndKeepsTheUnsentDraft()
     {
         WorkspaceViewTests.OnSta(() =>
