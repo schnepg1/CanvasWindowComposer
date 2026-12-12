@@ -268,9 +268,13 @@ Order: `P2-02` before `P2-01` (retry re-uses the step model) and before `P2-04`
   (fork path), tests.
 - **Owner**: Programmer. **Deps**: `P1-02`, `P2-02`.
 - **Accept**: retry sends exactly one prompt and never changes the original
-  user entry; edit truncates only later entries; fork yields a new card id with
-  the same prefix and leaves the original transcript byte-identical; actions are
-  absent while the turn is streaming (except `Copy`).
+  user entry; edit drops the edited entry **and** everything after it before the
+  edited prompt is sent again (the truncation is inclusive, so the old prompt is
+  not shown twice), and an edit that is left unfinished — detach, watch, clear,
+  retry, a transcript reset or an emptied composer — never truncates a later
+  prompt; fork yields a new card id with the same prefix as its first prompt and
+  leaves the original transcript byte-identical; actions are absent while the
+  turn is streaming (except `Copy`).
 - **Verify**: engine tests for `TruncateFrom`; pane tests for action
   availability; build; the chat test run from `P1-01`.
 
@@ -589,6 +593,7 @@ git worktree add "..\CanvasWindowComposer-agent-ui-phase<n>-<name>" -b "agent/ag
 | P2-02 | `agent/agent-ui-phase2-interaction` | `c0259ac` | `TestResults/run-20261212-144035-21412` | One step owns one entry: consecutive tool-prefixed lines still group into one entry, so the fold-out has real output. The step is Running from its first line until the first non-tool line, `Complete()` or `Cancel()`; it is not closed by the quiet window, so a step that never ends keeps its live duration. Failed is read from a leading `✗`/`✘`/`⚠` glyph only. Duration text is formatted with `InvariantCulture` so `1.2 s` does not become `1,2 s` on a German locale. |
 | P2-03 | `agent/agent-ui-phase2-interaction` | `c0259ac` | `TestResults/run-20261212-144035-21412` | No delivery result carried a command, so `MarkSendResult` gained an optional `pendingCommand` display parameter and the card shows the honest "no approval channel" notice when it is absent. No `AgentApprovalRequest`, no `Approve`/`Deny` control, no decision path. `ConfirmationRequired` is still labelled as an unconfirmed delivery. |
 | P2-04 | `agent/agent-ui-phase2-interaction` | `c0259ac` | module run (`dotnet test Tests/Ai/Module/CanvasDesktop.Ai.Tests.csproj`, 219/219) | No general file-open helper existed; `AiServices.OpenFile` sits next to `OpenBrowser` and is called only after the path is resolved inside the card folder. The strip is a pane row above the composer, not a transcript row; the diff block is a `ChatRole.FileDiff` entry rendered with the assistant shape and the `diff` tokens. File changes are parsed once per finished entry, never per delta. |
+| P2 review 1 | `agent/agent-ui-phase2-interaction` | `fefee3a` | `TestResults/run-20261212-151458-19560` (52 module + 82 main) | Review iteration 1: the three Majors (edit cue lifecycle, Mission Control working folder, bubble fits the action row) and five Minors (cancelled step state, idempotent diff row, six deviations, fork-card test). 9 new tests. Build 0 errors, 1 pre-existing warning; module 221/221. The full serialized suite was **not** re-run for this fix. |
 | P3-01 | | | | |
 | P3-02 | | | | |
 | P3-03 | | | | |
@@ -709,6 +714,46 @@ git worktree add "..\CanvasWindowComposer-agent-ui-phase<n>-<name>" -b "agent/ag
    one. The field and the render path exist, and the honest unsupported notice is what the
    user sees now.
 4. **`AiServices.OpenFile` is new.** No reusable file-open path existed for a local file.
+   It starts the shell for a path that was already resolved inside the card folder.
+5. **`TruncateFrom` is inclusive, not "later entries only".** It drops the edited prompt too,
+   because the edited text is sent again as a new entry and the old prompt would then show
+   twice. This replaces the earlier "truncates only later entries" wording in the P2-01
+   accept line.
+6. **A one-line tool step shows no `Output` button.** With a single line there is nothing to
+   fold out, so the row is the whole step. The button appears as soon as the step emits a
+   second line.
+
+### Phase 2 review iteration 1 (Reviewer `5ebf03b`, CHANGES_REQUESTED)
+
+All three Majors are fixed on `agent/agent-ui-phase2-interaction` in `fefee3a`. The
+Reviewer accepted all six deviations and named no blocker. Nothing visual was viewed.
+
+- **Major 1, an abandoned edit truncated the transcript.** The pending edit is now a
+  nullable id with one lifecycle. Every path that ends an edit without sending clears it:
+  `Attach` (which covers watch), `Disconnect`, `Clear`, `RetryAsync`, a `Reset` delta,
+  removal of the edited entry and an emptied composer. A stale id can no longer truncate a
+  later prompt. Tests: `Pane_AnAbandonedEditDoesNotTruncateALaterPrompt` (edit, detach,
+  watch, unrelated send, both entries intact) and `Pane_ClearingTheComposerCancelsTheEdit`.
+- **Major 2, the Mission Control host had no working folder.** `MissionControlWindow` now
+  passes its resolved folder (`folder ?? card.Layout.AgentWorkingFolder`) to the pane. All
+  three production creation sites pass a folder: the overlay constructor and `SetMode` use
+  `card.AgentWorkingFolder` through `AgentTerminalOverlayHost`, Mission Control uses its
+  resolved folder. A chip on a card that has no folder now says "This card has no working
+  folder" instead of the false "outside the card folder". Tests:
+  `ExpandedChatPaneUsesTheCardWorkingFolderForFileChips`,
+  `Pane_ChipWithoutAWorkingFolderSaysSoPlainly`.
+- **Major 3, the action row overflowed the user bubble.** `SizeBubble` takes the wider of
+  the prompt text and the measured action row, and refits when the row appears, disappears
+  or changes width (`Fork` hidden, a label becomes `Copied`, `Copied` resets). Test:
+  `EntryView_UserBubbleFitsItsActionRow` (500 px row, `hi` prompt: the bubble is at least
+  the action row, gets narrower when `Fork` hides and wider on `Copied`).
+- **Minors.** A stopped step has its own `ChatToolStepState.Cancelled`; the row shows `⊘`
+  and `Cancelled · <duration>`. `AppendFileDiff` replaces the last row for the same path, so
+  a repeated chip click does not duplicate it. The two missing deviations and the inclusive
+  accept line are above. A manager-level fork test was added:
+  `OverviewManager_ForkAgentChat_CreatesACardWithThePrefixAsItsFirstPrompt`.
+- **Left alone as instructed:** the fork prefix cap, the retry test's fake and the approval
+  card contract.
 
 ### Review iteration 1 (Reviewer `8d36990`, CHANGES_REQUESTED)
 
