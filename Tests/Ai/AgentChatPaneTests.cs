@@ -1,21 +1,27 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using CanvasDesktop.Agent;
 using CanvasDesktop.Ai;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace CanvasDesktop.Tests;
 
 [Collection("ShellViews")]
 public class AgentChatPaneTests
 {
+    private readonly ITestOutputHelper _output;
+
+    public AgentChatPaneTests(ITestOutputHelper output) => _output = output;
     [Fact]
     public async Task ChatTranscriptSource_WatchThenTakeControl_RemainsAttached()
     {
@@ -543,6 +549,78 @@ public class AgentChatPaneTests
                 ScrollViewer.GetHorizontalScrollBarVisibility(pane.Transcript));
             Assert.Equal("prompt 0", Assert.IsType<ChatEntry>(pane.Transcript.Items[0]).Text);
         });
+    }
+
+    [Fact]
+    public void Transcript_FiveHundredEntriesWithThreeBlocksEachAreMeasured()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+            var host = new Grid { Width = 640, Height = 480 };
+            host.Children.Add(pane.Visual);
+            host.Measure(new Size(640, 480));
+            host.Arrange(new Rect(0, 0, 640, 480));
+            host.UpdateLayout();
+
+            long before = GC.GetTotalMemory(forceFullCollection: true);
+            var build = Stopwatch.StartNew();
+            // 250 prompts plus 250 answers give the 500-entry transcript of the accept line.
+            for (int index = 0; index < 250; index++)
+            {
+                source.Engine.NoteSentPrompt("prompt " + index);
+                source.Engine.Feed("Answer paragraph one.\n\nAnswer with `code` and **bold**.\n\n```cs\nvar x = 1;\n```\n");
+            }
+            Pump();
+            host.UpdateLayout();
+            Pump();
+            host.UpdateLayout();
+            build.Stop();
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            long after = GC.GetTotalMemory(forceFullCollection: true);
+
+            int realized = 0;
+            int hosts = 0;
+            for (int index = 0; index < pane.Transcript.Items.Count; index++)
+            {
+                if (pane.Transcript.ItemContainerGenerator.ContainerFromIndex(index) is not DependencyObject container)
+                    continue;
+                realized++;
+                hosts += CountVisualDescendants<System.Windows.Controls.RichTextBox>(container);
+            }
+
+            var scroll = Stopwatch.StartNew();
+            pane.Transcript.ScrollIntoView(pane.Transcript.Items[pane.Transcript.Items.Count - 1]);
+            host.UpdateLayout();
+            scroll.Stop();
+
+            _output.WriteLine(
+                $"CHAT_MEASURE entries={pane.Transcript.Items.Count} engine={source.Engine.Snapshot().Count} "
+                + $"truncated={source.Engine.Snapshot().Any(entry => entry.Truncated)} assistantBlocks=3 "
+                + $"buildMs={build.ElapsedMilliseconds} scrollMs={scroll.ElapsedMilliseconds} "
+                + $"realized={realized} textHosts={hosts} managedKb={(after - before) / 1024}");
+
+            Assert.Equal(500, pane.Transcript.Items.Count);
+            Assert.True(realized is > 0 and < 100, $"realized containers: {realized}");
+            Assert.True(build.Elapsed < TimeSpan.FromSeconds(60), $"build took {build.Elapsed}");
+        });
+    }
+
+    private static int CountVisualDescendants<T>(DependencyObject root) where T : DependencyObject
+    {
+        int count = 0;
+        int children = VisualTreeHelper.GetChildrenCount(root);
+        for (int index = 0; index < children; index++)
+        {
+            var child = VisualTreeHelper.GetChild(root, index);
+            if (child is T) count++;
+            count += CountVisualDescendants<T>(child);
+        }
+        return count;
     }
 
     private static IEnumerable<DependencyObject> LogicalDescendants(DependencyObject root)
