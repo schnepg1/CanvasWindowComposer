@@ -240,6 +240,9 @@ Order: `P1-03` before `P1-02` and `P1-04` (both consume the incremental parser).
 **Phase 1 gate**: all five items ticked, build clean, the three chat test runs
 green, and the transcript still virtualizes at 500 entries.
 
+**Phase 1 merge gate: MET** — merged into `main` as `050ce24`; post-merge build
+clean, post-merge suite not above the desktop baseline. Record in §9.
+
 ---
 
 ## 5. Phase 2 — Interaction (actions, tool steps, approval, file changes)
@@ -512,6 +515,10 @@ review fix is required) · Worktree: `..\CanvasWindowComposer-agent-ui-phase4-re
 - **Verify**: report section "Manual UX pass" filled in.
 
 ### [ ] P4-03 — Merge approved branches into `main`
+
+**Status**: phase 1 is merged into `main` (`050ce24`). Phases 2 and 3 are pending,
+so this item stays open.
+
 - **Build**: Merger verifies `APPROVED`, checks out `main` clean, merges each
   phase with `--no-ff`, rebuilds and runs the full serialized suite. A conflict
   aborts the merge and routes to the Conflict Resolver.
@@ -590,7 +597,7 @@ git worktree add "..\CanvasWindowComposer-agent-ui-phase<n>-<name>" -b "agent/ag
 | P3-06 | | | | |
 | P4-01 | | | | |
 | P4-02 | | | | |
-| P4-03 | | | | |
+| P4-03 | `agent/agent-ui-phase1-foundation` -> `main` | `050ce24` (merge commit) | `TestResults/run-20261212-141118-24620` | Phase 1 only. Merge not pushed. Baseline on `8f55ba0`: `TestResults/run-20261212-141516-9780` (29 failures). Merged tree: 28 failures, all inside the known desktop baseline except `BackgroundOverviewIntegrationTests.PickerRemainsClickableAndKeepsItsDraftAcrossCanvasTogglesAndPassRebuilds`, which passes 2/2 on both trees when re-run alone (flaky under full-suite load). See "Phase 1 merge gate (Merger)". |
 | P4-04 | | | | |
 
 ### Phase 1 gate result (Programmer)
@@ -614,6 +621,46 @@ git worktree add "..\CanvasWindowComposer-agent-ui-phase<n>-<name>" -b "agent/ag
   No chat, markdown or syntax-highlight test fails.
 - Visual behaviour (selection, copy, row shapes, highlighting) was **not viewed**;
   it is covered by template/visual-tree tests only and needs the `P4-02` pass.
+
+### Phase 1 merge gate (Merger)
+
+- Approval checked first: `.agents/reviews/REVIEW_REPORT_agent_ui_upgrade_phase1.md`
+  (`3f41d89`) iteration 2 gives `APPROVED` for head `4b6bb94`. No other verdict is
+  taken as approval.
+- Merge: `git merge --no-ff agent/agent-ui-phase1-foundation` into `main` from the
+  base `8f55ba0`. Clean merge, no conflict, no squash. Merge commit `050ce24`
+  names phase 1 and cites `3f41d89`. **Not pushed and no PR opened.**
+- Post-merge build, in a detached worktree at `050ce24` (not the primary
+  checkout): `dotnet restore CanvasDesktop.slnx --locked-mode` then
+  `dotnet build CanvasDesktop.slnx -c Release --no-restore` — 0 errors, 1 warning
+  (the pre-existing `xUnit2013` in `Tests/Workspace/WorkspaceLinkCandidateTests.cs`).
+- Post-merge suite, same worktree, `CanvasDesktop.exe --exit` first, one run at a
+  time under the runner's mutex: `TestResults/run-20261212-141118-24620` —
+  **28 failing tests** (20 in the unit phase, 8 in the native phase); runner
+  verdict `FAILED: unit tests; native tests`.
+- Baseline measured on unmodified `main` `8f55ba0` with the same full-suite
+  command, in its own worktree: `TestResults/run-20261212-141516-9780` —
+  **29 failing tests**. The merged tree is therefore **not above the baseline**.
+  The earlier "25 of 216" figure came from a class filter; the full suite on
+  `8f55ba0` gives 29. Use the full-suite number from now on.
+- Beyond the baseline class list (card glow, placeholder icon, zone resize, shape,
+  dock, card click, `DynamicLodTests`, `WorkspaceApplicationSettingsTests`,
+  `WorkspaceViewTests`, `AgentContextRadiusOverlayTests`,
+  `AnnotationTextReviewRegressionTests`, desktop/DPI): merged tree only added
+  `BackgroundOverviewIntegrationTests.PickerRemainsClickableAndKeepsItsDraftAcrossCanvasTogglesAndPassRebuilds`.
+  Re-run alone on both trees (`-Filter "FullyQualifiedName~BackgroundOverviewIntegrationTests"`,
+  `-NoBuild`): 2 of 2 pass on each. It is flaky under full-suite load, **not** a
+  phase 1 regression. It is reported here, not hidden.
+- Failing on the baseline but not after the merge (known flaky, do not rely on
+  them): `HerdrSessionsTests.ReadinessExpiryPreservesReportingTerminalWithoutSending(status: null)`
+  and `TemporaryDrawerViewTests.StartingAnotherDragCancelsThePendingSingleClickNavigation`.
+- No chat, Markdown, incremental-parse or syntax-highlight test fails on either
+  tree.
+- Visual behaviour was still **not viewed**. The `P4-02` manual pass and its seven
+  carried-forward steps stay open.
+- Worktrees left in place for the Branch Cleaner: the phase 1 foundation worktree
+  and the review worktree. `CWC-postmerge-phase1` and `CWC-baseline-8f55ba0` are
+  merger scratch worktrees and can go with them.
 
 ### Review iteration 1 (Reviewer `8d36990`, CHANGES_REQUESTED)
 
@@ -641,6 +688,13 @@ was started. Deviations to know about:
   replace `SyncLine` with the step model rather than extend the string.
 - `ChatMarkdownSnapshot` is per view instance and is dropped when the entry id
   changes, so recycled containers never show stale blocks.
+- The user bubble width is measured only on entry change and size change. `P3-06`
+  changes the chat font size at runtime, so it must force a re-measure of the
+  bubble, or a long prompt keeps the old width.
+- `ChatIncrementalMarkdown.Parse` now equals `ChatMarkdown.Parse` after shrink and
+  edit (reviewer fuzz, 0 divergences), so `P2-01` `TruncateFrom` may start on it.
+  Parsing is incremental but the per-tick text scans are still O(n), so avoid new
+  per-delta string work in phase 2.
 
 ## 10. Risks and open decisions
 
