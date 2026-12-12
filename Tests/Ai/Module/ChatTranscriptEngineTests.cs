@@ -349,6 +349,23 @@ public class ChatTranscriptEngineTests
     }
 
     [Fact]
+    public void ACancelledToolStepIsNotRecordedAsDone()
+    {
+        var clock = new FakeClock();
+        var engine = new ChatTranscriptEngine(clock);
+        engine.NoteSentPrompt("q");
+        clock.Now += TimeSpan.FromSeconds(2);
+        engine.Feed("\u23FA running tests\n");
+
+        clock.Now += TimeSpan.FromSeconds(5);
+        engine.Cancel();
+
+        var step = Assert.Single(engine.Snapshot(), entry => entry.Role == ChatRole.Tool);
+        Assert.Equal(ChatToolStepState.Cancelled, step.ToolState);
+        Assert.Equal(TimeSpan.FromSeconds(5), step.Duration);
+    }
+
+    [Fact]
     public void ToolOutputProducesFileChangesOnlyForTheCurrentTurn()
     {
         var clock = new FakeClock();
@@ -464,6 +481,18 @@ public class ChatTranscriptEngineTests
         var entry = Assert.Single(engine.Snapshot(), e => e.Role == ChatRole.FileDiff);
         Assert.Contains("```diff", entry.Text);
         Assert.Contains("Changes in src/App.cs", entry.Text);
+    }
+
+    [Fact]
+    public void AppendFileDiffReplacesTheSamePathInsteadOfDuplicatingIt()
+    {
+        var engine = new ChatTranscriptEngine(new FakeClock());
+
+        engine.AppendFileDiff("src/App.cs", "@@ -1 +1 @@\n-old\n+new");
+        engine.AppendFileDiff("src/App.cs", "@@ -1 +1 @@\n-old\n+newer");
+
+        var entry = Assert.Single(engine.Snapshot(), e => e.Role == ChatRole.FileDiff);
+        Assert.Contains("+newer", entry.Text);
     }
 
     [Fact]

@@ -184,6 +184,9 @@ internal sealed class AgentChatEntryView : Grid
 
     internal Button ForkButton => _forkButton;
 
+    /// <summary>The width the visible action row needs, exposed for the bubble geometry test.</summary>
+    internal double ActionRowWidth => MeasureActionRowWidth();
+
     /// <summary>Raised by the Retry action; the pane owns the send path.</summary>
     internal event EventHandler? RetryRequested;
 
@@ -342,8 +345,20 @@ internal sealed class AgentChatEntryView : Grid
 
         double padding = _bubble.Padding.Left + _bubble.Padding.Right;
         double cap = Math.Max(AgentChatLayout.MinimumUserBubbleWidth, rowWidth * AgentChatLayout.UserBubbleWidthRatio) - padding;
-        double textWidth = MeasurePromptWidth(cap);
-        _bubble.Width = Math.Ceiling(Math.Min(cap, textWidth)) + padding;
+        // The action row sits inside the bubble, so the bubble fits the wider of the prompt
+        // text and its own buttons. Text alone gave a 60 px bubble around a 106 px row.
+        double content = Math.Max(MeasurePromptWidth(cap), MeasureActionRowWidth());
+        _bubble.Width = Math.Ceiling(Math.Min(rowWidth - padding, content)) + padding;
+    }
+
+    /// <summary>
+    /// The width the visible action buttons need. Measured with an unbounded width so the row
+    /// reports what it needs instead of what the current bubble width allows.
+    /// </summary>
+    private double MeasureActionRowWidth()
+    {
+        _actionRow.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        return _actionRow.DesiredSize.Width;
     }
 
     private double MeasurePromptWidth(double cap)
@@ -465,8 +480,11 @@ internal sealed class AgentChatEntryView : Grid
 
         bool failed = entry.ToolState == ChatToolStepState.Failed;
         bool running = entry.ToolState == ChatToolStepState.Running;
-        _lineGlyph.Text = failed ? "\u2717" : running ? "\u25D0" : "\u2713";
-        _lineGlyph.Foreground = failed ? MissionControlTheme.WarningText : MissionControlTheme.AccentBlue;
+        bool cancelled = entry.ToolState == ChatToolStepState.Cancelled;
+        _lineGlyph.Text = failed ? "\u2717" : cancelled ? "\u2298" : running ? "\u25D0" : "\u2713";
+        _lineGlyph.Foreground = failed ? MissionControlTheme.WarningText
+            : cancelled ? MissionControlTheme.TextMuted
+            : MissionControlTheme.AccentBlue;
         _lineText.Foreground = failed ? MissionControlTheme.WarningText : MissionControlTheme.TextMuted;
         ToolTip = entry.Text;
 
@@ -536,6 +554,8 @@ internal sealed class AgentChatEntryView : Grid
         }
         if (entry.ToolState == ChatToolStepState.Failed)
             return "Failed" + (entry.Duration is { } failed ? " \u00B7 " + FormatDuration(failed) : "");
+        if (entry.ToolState == ChatToolStepState.Cancelled)
+            return "Cancelled" + (entry.Duration is { } cancelled ? " \u00B7 " + FormatDuration(cancelled) : "");
         return entry.Duration is { } duration ? FormatDuration(duration) : "";
     }
 
@@ -641,6 +661,8 @@ internal sealed class AgentChatEntryView : Grid
         _editButton.Visibility = role == ChatRole.User && available ? Visibility.Visible : Visibility.Collapsed;
         _forkButton.Visibility = _forkVisible && conversational && available
             ? Visibility.Visible : Visibility.Collapsed;
+        // Buttons appearing or disappearing change the row width, so the bubble re-fits.
+        SizeBubble();
     }
 
     private static string FirstLine(string text)
@@ -963,6 +985,8 @@ internal sealed class AgentChatEntryView : Grid
     private void ShowCopied(Button button)
     {
         button.Content = "Copied";
+        // "Copied" is wider than "Copy": refit the bubble that holds this button.
+        SizeBubble();
         if (_copiedResetTimer is null)
         {
             _copiedResetTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
@@ -978,6 +1002,7 @@ internal sealed class AgentChatEntryView : Grid
                     var codeCopy = CodeCopyButton(visual);
                     if (codeCopy is not null) ResetCopiedLabel(codeCopy);
                 }
+                SizeBubble();
             };
         }
         _copiedResetTimer.Stop();

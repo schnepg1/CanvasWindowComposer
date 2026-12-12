@@ -293,14 +293,25 @@ public sealed class ChatTranscriptEngine
         }
     }
 
-    /// <summary>Adds a diff block for the file the user opened from the changed-file strip.</summary>
+    /// <summary>
+    /// Adds a diff block for the file the user opened from the changed-file strip. A second
+    /// click on the same chip replaces the diff row it added before, so repeated clicks do
+    /// not grow the transcript with duplicates.
+    /// </summary>
     public void AppendFileDiff(string path, string diff)
     {
         lock (_gate)
         {
             string label = (path ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
             if (label.Length == 0 || string.IsNullOrWhiteSpace(diff)) return;
-            string text = "### Changes in " + label + "\n\n```diff\n" + diff.TrimEnd('\n') + "\n```";
+            string header = "### Changes in " + label + "\n";
+            string text = header + "\n```diff\n" + diff.TrimEnd('\n') + "\n```";
+            if (_entries.Count > 0 && _entries[^1] is { Role: ChatRole.FileDiff } last
+                && last.Text.StartsWith(header, StringComparison.Ordinal))
+            {
+                UpdateEntryLocked(_entries.Count - 1, last with { Text = text });
+                return;
+            }
             AddRawLocked(new ChatEntry(Guid.NewGuid(), ChatRole.FileDiff, ChatDelivery.None, text, false, false));
         }
     }
@@ -312,7 +323,8 @@ public sealed class ChatTranscriptEngine
             int user = IndexOf(_userPendingId);
             if (user >= 0) UpdateEntryLocked(user, _entries[user] with { Delivery = ChatDelivery.Cancelled, Streaming = false });
             _userPendingId = Guid.Empty;
-            CloseToolStepLocked();
+            // A stopped step did not finish, so it must not claim Done and its clean duration.
+            CloseToolStepLocked(cancelled: true);
             int assistant = IndexOf(_assistantId);
             if (assistant >= 0 && _entries[assistant].Streaming)
                 UpdateEntryLocked(assistant, _entries[assistant] with { Streaming = false });
@@ -470,7 +482,7 @@ public sealed class ChatTranscriptEngine
     /// stays visible while its row is collapsed. File changes are parsed once here, not on every
     /// appended line.
     /// </summary>
-    private void CloseToolStepLocked(DateTimeOffset? now = null)
+    private void CloseToolStepLocked(DateTimeOffset? now = null, bool cancelled = false)
     {
         if (_toolId == Guid.Empty) return;
         int index = IndexOf(_toolId);
@@ -485,7 +497,9 @@ public sealed class ChatTranscriptEngine
         var changes = ChatFileChanges.Parse(entry.Text);
         UpdateEntryLocked(index, entry with
         {
-            ToolState = IsFailedStep(entry.Text) ? ChatToolStepState.Failed : ChatToolStepState.Done,
+            ToolState = cancelled ? ChatToolStepState.Cancelled
+                : IsFailedStep(entry.Text) ? ChatToolStepState.Failed
+                : ChatToolStepState.Done,
             CompletedAt = completed,
             FileChanges = changes.Count == 0 ? null : changes
         });

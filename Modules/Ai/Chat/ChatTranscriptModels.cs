@@ -36,7 +36,9 @@ public enum ChatToolStepState
     None = 0,
     Running = 1,
     Done = 2,
-    Failed = 3
+    Failed = 3,
+    /// <summary>The turn was stopped before the step reported a result, so it did not finish.</summary>
+    Cancelled = 4
 }
 
 /// <summary>One immutable line group in the transcript.</summary>

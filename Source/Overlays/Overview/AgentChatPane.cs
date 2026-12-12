@@ -48,7 +48,8 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
     private DispatcherTimer? _coalesceTimer;
     private int _refreshQueued;
     private long _fileRevision = long.MinValue;
-    private Guid _pendingEditId;
+    // The prompt whose turn the next send replaces, or null. Null means "no edit in progress".
+    private Guid? _pendingEditId;
     private Action<string>? _forkHandler;
     private bool _attached;
     private bool _observing;
@@ -100,6 +101,8 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
             Margin = new Thickness(0)
         };
         _composer.PreviewKeyDown += OnComposerPreviewKeyDown;
+        _composer.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent,
+            new TextChangedEventHandler(OnComposerTextChanged));
 
         _send = new Button
         {
@@ -281,6 +284,9 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
     public async Task Attach(bool observe)
     {
         if (_disposed) return;
+        // Attaching or watching starts a new view of the session, so an unfinished edit
+        // must not stay armed across it.
+        CancelPendingEdit();
         _observing = observe;
         UpdateInputState();
         try
@@ -311,6 +317,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
     public void Disconnect()
     {
         if (_disposed) return;
+        CancelPendingEdit();
         _attached = false;
         _source.Disconnect();
         UpdateInputState();
@@ -319,6 +326,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
     public void Clear()
     {
         if (_disposed) return;
+        CancelPendingEdit();
         _source.Clear();
         RefreshNow();
     }
@@ -356,7 +364,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         {
             if (_pendingEditId is { } editId)
             {
-                _pendingEditId = Guid.Empty;
+                _pendingEditId = null;
                 _source.Engine.TruncateFrom(editId);
             }
             await _source.SendAsync(text, _lifetime.Token);
@@ -388,6 +396,8 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
     {
         if (_disposed || _sending || !_attached || _observing) return;
         if (_source.Engine.FindPrecedingPrompt(entry.Id) is not { Length: > 0 } prompt) return;
+        // Retry is its own operation; it must not carry an earlier Edit into this send.
+        CancelPendingEdit();
         _source.Engine.MarkSuperseded(entry.Id);
         await SendTextAsync(prompt);
     }
@@ -399,6 +409,24 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         _pendingEditId = entry.Id;
         _composer.Focus();
         Status("Edit the prompt, then Send to replace that turn.");
+    }
+
+    /// <summary>
+    /// Ends an edit without sending. Every path that leaves an edit unfinished calls this:
+    /// detach, watch, clear, retry, a transcript reset and an emptied composer. A cue that
+    /// outlives its turn would truncate a later, unrelated prompt with no warning.
+    /// </summary>
+    private void CancelPendingEdit()
+    {
+        if (_pendingEditId is null) return;
+        _pendingEditId = null;
+        Status("Edit cancelled. Send a prompt to continue.");
+    }
+
+    private void OnComposerTextChanged(object sender, TextChangedEventArgs e)
+    {
+        // An emptied composer is no longer an edit of the old prompt.
+        if (string.IsNullOrWhiteSpace(_composer.Text)) CancelPendingEdit();
     }
 
     private void OnEntryViewLoaded(object sender, RoutedEventArgs e)
@@ -530,6 +558,8 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         {
             if (delta.Kind == ChatTranscriptChangeKind.Reset)
             {
+                // The edited turn is gone with the reset, so the cue cannot survive it.
+                CancelPendingEdit();
                 _items.Clear();
                 _itemIndex.Clear();
                 _fileRevision = long.MinValue;
@@ -539,6 +569,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
             if (delta.Kind == ChatTranscriptChangeKind.Remove)
             {
                 if (delta.Entry is not { } removed || !_itemIndex.TryGetValue(removed.Id, out int at)) continue;
+                if (_pendingEditId == removed.Id) CancelPendingEdit();
                 _items.RemoveAt(at);
                 Reindex();
                 _fileRevision = long.MinValue;
@@ -617,11 +648,14 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
     {
         if (_disposed) return;
         _source.Engine.AppendFileDiff(file.Path, file.DiffText);
-        string? full = ResolveFilePath(file.Path);
-        if (full is null)
-            Status($"Diff shown. {file.Path} is outside the card folder, so it was not opened.");
-        else
+        // A card without a working folder cannot resolve any path. Say that plainly instead
+        // of blaming the path, which is what a false "outside the card folder" did.
+        if (string.IsNullOrWhiteSpace(WorkingFolder))
+            Status($"Diff shown. This card has no working folder, so {file.Path} was not opened.");
+        else if (ResolveFilePath(file.Path) is { } full)
             OpenFile(full, file.Path);
+        else
+            Status($"Diff shown. {file.Path} is outside the card folder, so it was not opened.");
         RefreshNow();
     }
 
@@ -761,6 +795,8 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         _source.Changed -= OnSourceChanged;
         _source.StatusChanged -= OnSourceStatusChanged;
         _composer.PreviewKeyDown -= OnComposerPreviewKeyDown;
+        _composer.RemoveHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent,
+            new TextChangedEventHandler(OnComposerTextChanged));
         try { _lifetime.Cancel(); } catch (ObjectDisposedException) { }
         _coalesceTimer?.Stop();
         _coalesceTimer = null;

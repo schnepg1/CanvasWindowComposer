@@ -440,7 +440,7 @@ internal sealed partial class OverviewManager
     /// planner and receives the transcript prefix as its first prompt. The source card, its
     /// transcript and its git state stay untouched, and no worktree is created.
     /// </summary>
-    private bool ForkAgentChat(Guid cardId, string transcript)
+    internal bool ForkAgentChat(Guid cardId, string transcript)
     {
         if (_disposed || _annotationDocument is not { } document || string.IsNullOrWhiteSpace(transcript))
             return false;
