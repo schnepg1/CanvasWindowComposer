@@ -323,8 +323,7 @@ internal sealed class AgentChatEntryView : Grid
         switch (block.Kind)
         {
             case ChatBlockKind.Code:
-                return BuildCodeBlock(block, CreateSelectableHost(
-                    [new ChatInlineSpan(block.Text, false)], MonoFont, MissionControlTheme.TextSecondary));
+                return BuildCodeBlock(block);
             case ChatBlockKind.Heading:
                 return CreateSelectableHost(Inlines(block), null, foreground, headingLevel: block.HeadingLevel);
             case ChatBlockKind.List:
@@ -406,8 +405,18 @@ internal sealed class AgentChatEntryView : Grid
         };
     }
 
-    private FrameworkElement BuildCodeBlock(ChatBlock block, RichTextBox code)
+    private FrameworkElement BuildCodeBlock(ChatBlock block)
     {
+        var paragraph = new Paragraph { Margin = new Thickness(0) };
+        foreach (var token in ChatSyntaxHighlight.Tokenize(block.Text, block.Language))
+        {
+            // Copy always reads block.Text, so highlighting never changes the payload.
+            var run = new Run(block.Text.Substring(token.Start, token.Length));
+            if (ChatSyntaxPalette.Brush(token.Kind) is { } brush) run.Foreground = brush;
+            paragraph.Inlines.Add(run);
+        }
+        var code = CreateTextHost(new FlowDocument(paragraph), MissionControlTheme.TextSecondary, mono: true);
+
         var copy = CreateActionButton("Copy", 10);
         copy.HorizontalAlignment = HorizontalAlignment.Right;
         copy.VerticalAlignment = VerticalAlignment.Top;
@@ -652,6 +661,37 @@ internal static class AgentChatLayout
 {
     /// <summary>A prompt bubble never grows past this fraction of the transcript width.</summary>
     internal const double UserBubbleWidthRatio = 0.78;
+}
+
+/// <summary>The single code palette. Unknown kinds keep the default code colour.</summary>
+internal static class ChatSyntaxPalette
+{
+    internal static Brush? Brush(ChatTokenKind kind) => kind switch
+    {
+        ChatTokenKind.Keyword => Keyword,
+        ChatTokenKind.String => Literal,
+        ChatTokenKind.Number => Number,
+        ChatTokenKind.Comment => Comment,
+        ChatTokenKind.Type => Type,
+        ChatTokenKind.Addition => Addition,
+        ChatTokenKind.Deletion => Deletion,
+        _ => null
+    };
+
+    private static readonly SolidColorBrush Keyword = Freeze("#C792EA");
+    private static readonly SolidColorBrush Literal = Freeze("#A3BE8C");
+    private static readonly SolidColorBrush Number = Freeze("#F78C6C");
+    private static readonly SolidColorBrush Comment = Freeze("#64748B");
+    private static readonly SolidColorBrush Type = Freeze("#7DD3FC");
+    private static readonly SolidColorBrush Addition = Freeze("#86EFAC");
+    private static readonly SolidColorBrush Deletion = Freeze("#FCA5A5");
+
+    private static SolidColorBrush Freeze(string hex)
+    {
+        var brush = (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!;
+        brush.Freeze();
+        return brush;
+    }
 }
 
 /// <summary>Scales heading text with the chat font size instead of hard-coding it.</summary>

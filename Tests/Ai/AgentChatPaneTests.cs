@@ -469,6 +469,30 @@ public class AgentChatPaneTests
     }
 
     [Fact]
+    public void EntryView_HighlightsCodeButCopyStaysRaw()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            const string code = "var x = 1; // note";
+            string? written = null;
+            var view = new AgentChatEntryView
+            {
+                Entry = Entry(ChatRole.Assistant, "```cs\n" + code + "\n```"),
+                ClipboardWriter = text => { written = text; return true; }
+            };
+
+            var border = Assert.IsType<Border>(Assert.Single(view.BlockVisuals));
+            var grid = Assert.IsType<Grid>(border.Child);
+            var host = Assert.IsType<System.Windows.Controls.RichTextBox>(grid.Children[0]);
+            var paragraph = Assert.IsType<System.Windows.Documents.Paragraph>(host.Document.Blocks.FirstBlock);
+            Assert.True(paragraph.Inlines.Count > 1);
+
+            Assert.True(view.CopyCodeText(0));
+            Assert.Equal(code, written);
+        });
+    }
+
+    [Fact]
     public void Transcript_StaysVirtualizedWithFiveHundredEntries()
     {
         WorkspaceViewTests.OnSta(() =>
