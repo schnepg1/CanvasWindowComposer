@@ -34,6 +34,7 @@ internal static class MissionControlTheme
     public static readonly SolidColorBrush TextFeedback = Brush("#CBD5E1");
 
     public static readonly SolidColorBrush AccentBlue = Brush("#60A5FA");
+    public static readonly SolidColorBrush WarningText = Brush("#FDE68A");
     public static readonly SolidColorBrush AccentPurple = Brush("#A78BFA");
 
     public static SolidColorBrush AgentAccent(string hex) => Brush(hex);

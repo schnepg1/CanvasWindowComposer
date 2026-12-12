@@ -360,6 +360,103 @@ public class AgentChatPaneTests
         });
     }
 
+    [Fact]
+    public void EntryView_UserMessageIsARightAlignedNarrowBubble()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var view = new AgentChatEntryView
+            {
+                Entry = Entry(ChatRole.User, new string('x', 400))
+            };
+            view.Measure(new Size(500, 800));
+            view.Arrange(new Rect(0, 0, 500, 800));
+
+            Assert.Equal(ChatRowLayout.User, view.Layout);
+            Assert.NotNull(view.Bubble);
+            Assert.Equal(new Thickness(0), view.Bubble!.BorderThickness);
+            Assert.Equal(HorizontalAlignment.Right, view.Bubble.HorizontalAlignment);
+            Assert.True(view.Bubble.ActualWidth <= 500 * AgentChatLayout.UserBubbleWidthRatio + 1,
+                $"bubble width {view.Bubble.ActualWidth}");
+            Assert.True(view.Bubble.ActualWidth > 0);
+        });
+    }
+
+    [Fact]
+    public void EntryView_AssistantMessageIsBorderlessAndFullWidth()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var view = new AgentChatEntryView { Entry = Entry(ChatRole.Assistant, "plain answer") };
+
+            Assert.Equal(ChatRowLayout.Assistant, view.Layout);
+            Assert.Null(view.Bubble);
+            Assert.DoesNotContain(LogicalDescendants(view), element => element is Border);
+            Assert.Equal(HorizontalAlignment.Stretch, view.HorizontalAlignment);
+        });
+    }
+
+    [Fact]
+    public void EntryView_ToolRowIsOneThinLineWithoutBlocks()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var view = new AgentChatEntryView
+            {
+                Entry = Entry(ChatRole.Tool, "\u23FA ran a tool\nsecond line")
+            };
+
+            Assert.Equal(ChatRowLayout.Tool, view.Layout);
+            Assert.Null(view.Bubble);
+            Assert.Empty(view.BlockVisuals);
+            Assert.NotNull(view.LineSummary);
+            Assert.Equal("\u23FA ran a tool", view.LineSummary!.Text);
+            Assert.DoesNotContain('\n', view.LineSummary.Text);
+        });
+    }
+
+    [Fact]
+    public void EntryView_SystemRowIsAThinRowWithoutCopy()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var view = new AgentChatEntryView { Entry = Entry(ChatRole.System, "No live terminal") };
+
+            Assert.Equal(ChatRowLayout.Tool, view.Layout);
+            Assert.Equal(Visibility.Collapsed, view.CopyButton.Visibility);
+            Assert.Equal("No live terminal", view.LineSummary!.Text);
+        });
+    }
+
+    [Fact]
+    public void Transcript_StaysVirtualizedWithFiveHundredEntries()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+            for (int index = 0; index < 500; index++) source.Engine.NoteSentPrompt("prompt " + index);
+            Pump();
+
+            Assert.Equal(500, pane.Transcript.Items.Count);
+            Assert.True(VirtualizingPanel.GetIsVirtualizing(pane.Transcript));
+            Assert.Equal(VirtualizationMode.Recycling, VirtualizingPanel.GetVirtualizationMode(pane.Transcript));
+            Assert.Equal(ScrollBarVisibility.Disabled,
+                ScrollViewer.GetHorizontalScrollBarVisibility(pane.Transcript));
+            Assert.Equal("prompt 0", Assert.IsType<ChatEntry>(pane.Transcript.Items[0]).Text);
+        });
+    }
+
+    private static IEnumerable<DependencyObject> LogicalDescendants(DependencyObject root)
+    {
+        foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+        {
+            yield return child;
+            foreach (var nested in LogicalDescendants(child)) yield return nested;
+        }
+    }
+
     private static ChatEntry Entry(ChatRole role, string text) =>
         new(Guid.NewGuid(), role, ChatDelivery.None, text, false, false);
 
