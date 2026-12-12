@@ -324,6 +324,13 @@ internal sealed class AgentChatEntryView : Grid
     }
 
     /// <summary>
+    /// Re-fits the prompt bubble after the chat font size changed. The text measurement uses
+    /// the inherited font size, and the row width does not change with the font, so nothing
+    /// would re-measure the bubble on its own.
+    /// </summary>
+    internal void RefreshFontMetrics() => SizeBubble();
+
+    /// <summary>
     /// Sizes the prompt bubble to its text, capped at the readable fraction of the row. The
     /// text host reports the whole available width as its desired width, so the bubble needs
     /// an explicit width; otherwise a one-word prompt would still be a wide block.

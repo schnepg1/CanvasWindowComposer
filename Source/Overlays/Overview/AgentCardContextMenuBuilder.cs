@@ -31,6 +31,7 @@ internal static class AgentCardContextMenuBuilder
         Action? onToggleOutput = null,
         Action<int>? onCardSizeStep = null,
         Action<int>? onTerminalTextStep = null,
+        Action<int>? onChatTextStep = null,
         bool? showResizeHandles = null,
         Action? onToggleResizeHandles = null,
         AgentConsoleMode consoleMode = AgentConsoleMode.Terminal,
@@ -149,6 +150,15 @@ internal static class AgentCardContextMenuBuilder
             AddSizeItem(terminalMenu, "Smaller terminal text (-25%)", -1, onTerminalTextStep);
             AddSizeItem(terminalMenu, "Reset terminal text", 0, onTerminalTextStep);
             menu.Items.Add(terminalMenu);
+        }
+        if (onChatTextStep != null)
+        {
+            // Chat text is its own setting: the two sizes never move each other.
+            var chatMenu = new ToolStripMenuItem($"Chat text: {AgentCardScale.ChatFontSize:0.#} pt");
+            AddSizeItem(chatMenu, "Bigger chat text (+1 pt)", 1, onChatTextStep);
+            AddSizeItem(chatMenu, "Smaller chat text (-1 pt)", -1, onChatTextStep);
+            AddSizeItem(chatMenu, "Reset chat text", 0, onChatTextStep);
+            menu.Items.Add(chatMenu);
         }
 
         // 8. Corner handles for a manual resize, like text cards show

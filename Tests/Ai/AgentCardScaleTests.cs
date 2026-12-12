@@ -145,6 +145,79 @@ public class AgentCardScaleTests
     }
 
     [Fact]
+    public void ChatTextFollowsTheCardSizeButNotTheTerminalSize()
+    {
+        Assert.Equal(13.0, AgentCardScale.ComputeChatFontSize(1.0, AgentCardScale.DefaultChatFontSize), 6);
+        // 13 x 1.25 = 16.25, rounded to one decimal, exactly like the terminal formula.
+        Assert.Equal(16.2, AgentCardScale.ComputeChatFontSize(1.25, 13), 6);
+        // The terminal scale is not an input, so it cannot move the chat text.
+        Assert.Equal(13.0, AgentCardScale.ComputeChatFontSize(1.0, AgentCardScale.DefaultChatFontSize), 6);
+        // And the chat size does not enter the terminal formula.
+        Assert.Equal(16.2, AgentCardScale.ComputeTerminalFontSize(1.0, 1.25), 6);
+        Assert.Equal(13.0, AgentCardScale.ComputeTerminalFontSize(1.0, 1.0), 6);
+    }
+
+    [Fact]
+    public void ChatSizeStepsStayInsideTheirOwnRange()
+    {
+        Assert.Equal(14.0, AgentCardScale.NextChatFontSize(13, 1), 6);
+        Assert.Equal(12.0, AgentCardScale.NextChatFontSize(13, -1), 6);
+        // The upper and lower bounds hold.
+        Assert.Equal(AgentCardScale.MaximumChatFontSize, AgentCardScale.NextChatFontSize(AgentCardScale.MaximumChatFontSize, 1), 6);
+        Assert.Equal(AgentCardScale.MinimumChatFontSize, AgentCardScale.NextChatFontSize(AgentCardScale.MinimumChatFontSize, -1), 6);
+        // Zero means reset to the default size.
+        Assert.Equal(AgentCardScale.DefaultChatFontSize, AgentCardScale.NextChatFontSize(20, 0), 6);
+    }
+
+    [Fact]
+    public void ChatSizePersistsAndAnOldSettingsFileKeepsTheDefault()
+    {
+        string path = AgentCardScale.SettingsPath;
+        try
+        {
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
+            // A file written before chat text existed has no ChatFontSize key.
+            System.IO.File.WriteAllText(path, "{\"CardScale\":1.0,\"TerminalScale\":1.0}");
+            AgentCardScale.ResetForTests();
+            Assert.Equal(AgentCardScale.DefaultChatFontSize, AgentCardScale.ChatTextSize, 6);
+
+            Assert.True(AgentCardScale.AdjustChatScale(2));
+            Assert.Equal(15.0, AgentCardScale.ChatTextSize, 6);
+            Assert.Equal(15.0, AgentCardScale.ChatFontSize, 6);
+            AgentCardScale.ResetForTests();
+            Assert.Equal(15.0, AgentCardScale.ChatTextSize, 6);
+            // The terminal size is untouched by a chat change.
+            Assert.Equal(1.0, AgentCardScale.TerminalScale, 6);
+        }
+        finally
+        {
+            if (System.IO.File.Exists(path)) System.IO.File.Delete(path);
+            AgentCardScale.ResetForTests();
+        }
+    }
+
+    [Fact]
+    public void ContextMenuOffersAChatTextSizeNextToTheTerminalOne()
+    {
+        int? chatSteps = null;
+        var note = new CanvasAnnotation(Guid.NewGuid(), Guid.NewGuid(), AnnotationKind.Text,
+            new(100, 100), new(380, 240), Text: "Codex", AgentTaskId: "task-chat-size", AgentRole: "codex");
+
+        using var menu = AgentCardContextMenuBuilder.Build(note, isLive: false,
+            _ => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { },
+            onChatTextStep: steps => chatSteps = steps);
+
+        var chatMenu = Assert.Single(menu.Items.OfType<ToolStripMenuItem>(),
+            i => i.Text!.StartsWith("Chat text:", StringComparison.Ordinal));
+        Assert.Contains("pt", chatMenu.Text);
+        Assert.Equal(3, chatMenu.DropDownItems.Count);
+        var bigger = chatMenu.DropDownItems.OfType<ToolStripMenuItem>()
+            .Single(i => i.Text!.Contains("Bigger", StringComparison.Ordinal));
+        bigger.PerformClick();
+        Assert.Equal(1, chatSteps);
+    }
+
+    [Fact]
     public void CardAndTerminalScalesAreIndependentOfTheLayoutScale()
     {
         // The layout scale comes from the card box only, so terminal text can grow without the card.

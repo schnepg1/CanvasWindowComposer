@@ -182,7 +182,8 @@ internal sealed partial class OverviewManager
                 return true;
             }, () => { if (mission != null) ShowMission(mission); },
             (profile, directory, token) => StartCardRuntimeAsync(card.Id, profile, directory, token),
-            token => ResendAgentContextAsync(card.Id, token), _missionStatus.Refresh);
+            token => ResendAgentContextAsync(card.Id, token), _missionStatus.Refresh,
+            popOut: () => FocusAgentTerminalOverlay(card.Id));
         _missionWindows.TerminalCard = card.Id;
         if (_agentRuntimeViews.TryGetValue(card.Id, out var runtime)) window.UpdateAgentRuntime(runtime);
         window.UpdateObservedTerminal(_missionStatus.TerminalFor(card.Id), _missionStatus.Connected);
@@ -424,6 +425,14 @@ internal sealed partial class OverviewManager
     internal void AdjustAgentTerminalTextSize(int steps)
     {
         if (_disposed || !AgentCardScale.AdjustTerminalScale(steps)) return;
+        _terminalOverlays.ApplyFontScale();
+        _visualFrames.Request();
+    }
+
+    /// <summary>Changes chat text size on its own. The terminal size does not move.</summary>
+    internal void AdjustAgentChatTextSize(int steps)
+    {
+        if (_disposed || !AgentCardScale.AdjustChatScale(steps)) return;
         _terminalOverlays.ApplyFontScale();
         _visualFrames.Request();
     }

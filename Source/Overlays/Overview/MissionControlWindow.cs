@@ -65,6 +65,7 @@ internal sealed class MissionControlWindow : FluentWindow
     private TextBlock? _runtimeFeedback;
     private Button? _resendContext;
     private Func<AgentProfile>? _selectedProfile;
+    private Action? _popOut;
 
     internal event Action? TerminalLayoutChanged;
     internal event Action? ExternalTerminalOpened;
@@ -468,8 +469,10 @@ internal sealed class MissionControlWindow : FluentWindow
     public void ShowAgent(ZoneView? mission, MissionAgentCard card, AgentStatusReport? status, string? folder,
         Func<bool, bool> setLocked, Func<string, bool>? saveFolder, Action showMission,
         Func<AgentProfile, string, CancellationToken, Task<AgentRuntimeResult>>? start = null,
-        Func<CancellationToken, Task<AgentRuntimeResult>>? resend = null, Action? refresh = null)
+        Func<CancellationToken, Task<AgentRuntimeResult>>? resend = null, Action? refresh = null,
+        Action? popOut = null)
     {
+        _popOut = popOut;
         _body.Children.Clear();
 
         if (mission != null)

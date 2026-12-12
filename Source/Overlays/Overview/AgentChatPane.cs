@@ -56,7 +56,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
     private bool _sending;
     private bool _stickToBottom = true;
     private bool _disposed;
-    private double _fontSize = AgentCardScale.TerminalFontSize;
+    private double _fontSize = AgentCardScale.ChatFontSize;
 
     public AgentChatPane(IAgentSessionManager herdr, Guid cardId, AgentProfile profile,
         IChatTranscriptSource? customSource = null, string? workingFolder = null)
@@ -272,12 +272,14 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         get => _fontSize;
         set
         {
-            _fontSize = Math.Clamp(value, AgentCardScale.MinimumTerminalFontSize,
-                AgentCardScale.MaximumTerminalFontSize);
+            _fontSize = Math.Clamp(value, AgentCardScale.MinimumChatFontSize,
+                AgentCardScale.MaximumChatFontSize);
             _transcript.FontSize = _fontSize;
             _composer.FontSize = Math.Max(12, _fontSize - 1);
             _status.FontSize = Math.Max(10, _fontSize - 3);
             _fileStripLabel.FontSize = Math.Max(10, _fontSize - 2);
+            // The prompt bubbles are measured from text, so a size change must re-fit them.
+            foreach (var view in _liveViews) view.RefreshFontMetrics();
         }
     }
 

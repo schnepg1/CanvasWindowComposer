@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -1076,6 +1077,42 @@ public class AgentChatPaneTests
             Assert.Equal("Copied", view.CopyButton.Content);
             Assert.True(bubble.Width >= beforeCopy);
             Assert.True(bubble.Width >= view.ActionRowWidth);
+        });
+    }
+
+    [Fact]
+    public void Pane_ChatFontSizeRefitsThePromptBubble()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var view = new AgentChatEntryView
+            {
+                Entry = Entry(ChatRole.User, "a prompt that is long enough to measure its own width")
+            };
+            var host = new Border { Width = 500, Height = 200, Child = view };
+            TextElement.SetFontSize(host, 13);
+            host.Measure(new Size(500, 200));
+            host.Arrange(new Rect(0, 0, 500, 200));
+            view.UpdateLayout();
+            var bubble = Assert.IsType<Border>(view.Bubble);
+            double before = bubble.Width;
+
+            TextElement.SetFontSize(host, 22);
+            view.RefreshFontMetrics();
+            host.Measure(new Size(500, 200));
+            host.Arrange(new Rect(0, 0, 500, 200));
+            view.UpdateLayout();
+
+            Assert.True(before > 0);
+            Assert.True(bubble.Width > before,
+                $"bubble stayed {bubble.Width} after the chat font grew from 13 to 22");
+
+            // The pane reads the chat size, and its setter clamps to the chat range.
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.FontSize = 999;
+            Assert.Equal(AgentCardScale.MaximumChatFontSize, pane.FontSize, 3);
+            Assert.Equal(AgentCardScale.MaximumChatFontSize, pane.Transcript.FontSize, 3);
         });
     }
 

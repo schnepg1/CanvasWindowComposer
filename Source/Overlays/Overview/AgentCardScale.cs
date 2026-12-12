@@ -26,6 +26,13 @@ internal static class AgentCardScale
     public const double MaximumTerminalScale = 2.5;
     public const double TerminalScaleStep = 0.25;
 
+    // Chat text has its own size. It follows the card box, but not the terminal scale, so
+    // enlarging the terminal never changes the transcript and the reverse is also true.
+    public const double DefaultChatFontSize = 13;
+    public const double MinimumChatFontSize = 9;
+    public const double MaximumChatFontSize = 24;
+    public const double ChatFontSizeStep = 1;
+
     // Only larger cards scale: a card at or below the base box keeps the established layout, so
     // its controls stay exactly where they are today.
     private const double MinimumLayoutScale = 1.0;
@@ -38,6 +45,7 @@ internal static class AgentCardScale
     private static bool _loaded;
     private static double _cardScale = 1.0;
     private static double _terminalScale = 1.0;
+    private static double _chatFontSize = DefaultChatFontSize;
     private static bool _showResizeHandles = true;
 
     /// <summary>Size multiplier for a full agent card (1.0 = the 280x140 base card).</summary>
@@ -47,6 +55,16 @@ internal static class AgentCardScale
         {
             Load();
             lock (Gate) return _cardScale;
+        }
+    }
+
+    /// <summary>The stored chat text size at 100% card scale, in points.</summary>
+    public static double ChatTextSize
+    {
+        get
+        {
+            Load();
+            lock (Gate) return _chatFontSize;
         }
     }
 
@@ -79,6 +97,13 @@ internal static class AgentCardScale
     /// <summary>Font size of the native terminal overlay: follows the cards, then the terminal scale.</summary>
     public static double TerminalFontSize => ComputeTerminalFontSize(CardScale, TerminalScale);
 
+    /// <summary>Chat font size: follows the cards, never the terminal scale.</summary>
+    public static double ChatFontSize => ComputeChatFontSize(CardScale, ChatTextSize);
+
+    /// <summary>Chat font for the given card scale and stored chat size, kept readable.</summary>
+    public static double ComputeChatFontSize(double cardScale, double chatSize) => Math.Round(
+        Math.Clamp(chatSize * cardScale, MinimumChatFontSize, MaximumChatFontSize), 1);
+
     /// <summary>Terminal font for the given scales, kept inside the readable range.</summary>
     public static double ComputeTerminalFontSize(double cardScale, double terminalScale) => Math.Round(
         Math.Clamp(DefaultTerminalFontSize * cardScale * terminalScale,
@@ -94,6 +119,11 @@ internal static class AgentCardScale
         ? 1.0
         : Math.Round(Math.Clamp(current + steps * TerminalScaleStep, MinimumTerminalScale, MaximumTerminalScale), 2);
 
+    /// <summary>Chat font size after whole steps. Zero resets to the default.</summary>
+    public static double NextChatFontSize(double current, int steps) => steps == 0
+        ? DefaultChatFontSize
+        : Math.Round(Math.Clamp(current + steps * ChatFontSizeStep, MinimumChatFontSize, MaximumChatFontSize), 1);
+
     /// <summary>Layout scale of a card box, so rows and text follow the box (1.0 .. 3.0).</summary>
     public static double ForSize(double width, double height) => Math.Clamp(
         Math.Min(width / SubagentPlacementPlanner.FullCardWidth, height / SubagentPlacementPlanner.FullCardHeight),
@@ -101,11 +131,27 @@ internal static class AgentCardScale
 
     public static double ForBounds(CanvasRect bounds) => ForSize(bounds.Width, bounds.Height);
 
+    /// <summary>Drops the cached settings so the next read loads the file again. Tests only.</summary>
+    internal static void ResetForTests()
+    {
+        lock (Gate)
+        {
+            _loaded = false;
+            _cardScale = 1.0;
+            _terminalScale = 1.0;
+            _chatFontSize = DefaultChatFontSize;
+            _showResizeHandles = true;
+        }
+    }
+
     /// <summary>Changes the card scale by whole steps. Zero resets to the default.</summary>
     public static bool AdjustCardScale(int steps) => SetCardScale(NextCardScale(CardScale, steps));
 
     /// <summary>Changes the terminal text scale by whole steps. Zero resets to the default.</summary>
     public static bool AdjustTerminalScale(int steps) => SetTerminalScale(NextTerminalScale(TerminalScale, steps));
+
+    /// <summary>Changes the chat text size by whole steps. Zero resets to the default.</summary>
+    public static bool AdjustChatScale(int steps) => SetChatFontSize(NextChatFontSize(ChatTextSize, steps));
 
     /// <summary>Shows or hides the corner resize handles and remembers the choice.</summary>
     public static bool ToggleResizeHandles() => SetResizeHandles(!ShowResizeHandles);
@@ -130,6 +176,19 @@ internal static class AgentCardScale
         {
             if (Math.Abs(_cardScale - value) < 0.001) return false;
             _cardScale = value;
+            Write();
+        }
+        return true;
+    }
+
+    private static bool SetChatFontSize(double value)
+    {
+        value = Math.Round(Math.Clamp(value, MinimumChatFontSize, MaximumChatFontSize), 1);
+        Load();
+        lock (Gate)
+        {
+            if (Math.Abs(_chatFontSize - value) < 0.001) return false;
+            _chatFontSize = value;
             Write();
         }
         return true;
@@ -170,6 +229,9 @@ internal static class AgentCardScale
                 _cardScale = Math.Clamp(settings.CardScale, MinimumCardScale, MaximumCardScale);
             if (double.IsFinite(settings.TerminalScale))
                 _terminalScale = Math.Clamp(settings.TerminalScale, MinimumTerminalScale, MaximumTerminalScale);
+            // Files written before the chat size existed keep the default.
+            if (settings.ChatFontSize is { } chat && double.IsFinite(chat))
+                _chatFontSize = Math.Clamp(chat, MinimumChatFontSize, MaximumChatFontSize);
             if (settings.ShowResizeHandles is bool showHandles)
                 _showResizeHandles = showHandles;
         }
@@ -190,6 +252,7 @@ internal static class AgentCardScale
             {
                 CardScale = _cardScale,
                 TerminalScale = _terminalScale,
+                ChatFontSize = _chatFontSize,
                 ShowResizeHandles = _showResizeHandles
             }));
         }
@@ -204,6 +267,8 @@ internal static class AgentCardScale
     {
         public double CardScale { get; set; } = 1.0;
         public double TerminalScale { get; set; } = 1.0;
+        // Null keeps the default for files written before chat text had its own size.
+        public double? ChatFontSize { get; set; }
         // Null keeps the default for files written before the handles existed.
         public bool? ShowResizeHandles { get; set; }
     }

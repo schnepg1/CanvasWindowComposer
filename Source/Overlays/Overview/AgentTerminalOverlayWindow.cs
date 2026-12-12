@@ -37,6 +37,7 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
     private readonly Grid _rootGrid;
     private readonly List<Button> _headerButtons = [];
     private double _appliedFontScale;
+    private double _appliedFontSize;
     private readonly string? _workingFolder;
     private readonly Action<string>? _fork;
     private Action? _onCollapse;
@@ -321,7 +322,7 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         _pane = AgentConsolePaneFactory.Create(_herdr, CardId, Profile, mode, _workingFolder);
         _pane.StatusChanged += OnStatusChanged;
         ApplyChatHost();
-        _pane.FontSize = AgentCardScale.TerminalFontSize;
+        _pane.FontSize = PaneFontSize;
         if (index >= 0) _rootGrid.Children.Insert(index, _pane.Visual);
         else _rootGrid.Children.Add(_pane.Visual);
         Grid.SetRow(_pane.Visual, 1);
@@ -345,14 +346,23 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
     public void ApplyFontScale()
     {
         if (_disposed) return;
+        double size = PaneFontSize;
         double scale = AgentCardScale.TerminalFontSize / AgentCardScale.DefaultTerminalFontSize;
-        if (Math.Abs(scale - _appliedFontScale) < 0.001) return;
+        // Chat and terminal sizes move independently, so a change in either one reapplies.
+        if (Math.Abs(scale - _appliedFontScale) < 0.001 && Math.Abs(size - _appliedFontSize) < 0.001)
+            return;
         _appliedFontScale = scale;
+        _appliedFontSize = size;
 
         // The header's first line (status text "Terminal input enabled" and its chrome) keeps
-        // its base size; only the embedded terminal text scales with the card/terminal size.
-        _pane.FontSize = AgentCardScale.TerminalFontSize;
+        // its base size; only the embedded text scales with the card and its own size setting.
+        _pane.FontSize = size;
     }
+
+    /// <summary>The chat pane follows the chat size; the terminal pane follows the terminal size.</summary>
+    private double PaneFontSize => _pane is AgentChatPane
+        ? AgentCardScale.ChatFontSize
+        : AgentCardScale.TerminalFontSize;
 
     private void OnStatusChanged(string status)
     {
