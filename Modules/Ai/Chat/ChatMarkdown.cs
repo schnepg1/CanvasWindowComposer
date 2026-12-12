@@ -38,12 +38,30 @@ public sealed record ChatBlock(
     int ListNumber = 0,
     ChatTable? Table = null);
 
+/// <summary>What ended a block. Only a blank line or a fence is a stable boundary.</summary>
+/// <remarks>
+/// A paragraph or quote ended by a structural line (heading, list, table, rule) may absorb
+/// that line again when the text shrinks, because the line can lose its role.
+/// </remarks>
+internal enum ChatBlockTerminator
+{
+    None = 0,
+    BlankLine = 1,
+    Fence = 2,
+    Structural = 3
+}
+
 /// <summary>Where a parsed block sits in the source text, so an incremental parse can reuse it.</summary>
 /// <remarks>
 /// <see cref="Closed"/> is false when the text ended while the block could still grow.
 /// <see cref="End"/> includes the line terminator of a closed block.
 /// </remarks>
-internal readonly record struct ChatBlockSpan(ChatBlock Block, int Start, int End, bool Closed);
+internal readonly record struct ChatBlockSpan(
+    ChatBlock Block,
+    int Start,
+    int End,
+    bool Closed,
+    ChatBlockTerminator Terminator);
 
 /// <summary>
 /// Dependency-free transcript markup: paragraphs, headings, lists, quotes, rules, tables,
@@ -168,7 +186,7 @@ public static class ChatMarkdown
             {
                 if (trimmedStart.StartsWith("```", StringComparison.Ordinal))
                 {
-                    AddCode(lineEnd, closed: true);
+                    AddCode(lineEnd, ChatBlockTerminator.Fence);
                     inCode = false;
                     language = null;
                 }
@@ -182,8 +200,8 @@ public static class ChatMarkdown
 
             if (trimmedStart.StartsWith("```", StringComparison.Ordinal))
             {
-                FlushParagraph(closed: true);
-                FlushQuote(closed: true);
+                FlushParagraph(ChatBlockTerminator.Fence);
+                FlushQuote(ChatBlockTerminator.Fence);
                 inCode = true;
                 codeStart = position;
                 code.Clear();
@@ -195,16 +213,16 @@ public static class ChatMarkdown
 
             if (trimmed.Length == 0)
             {
-                FlushParagraph(closed: true);
-                FlushQuote(closed: true);
+                FlushParagraph(ChatBlockTerminator.BlankLine);
+                FlushQuote(ChatBlockTerminator.BlankLine);
                 position = lineEnd + 1;
                 continue;
             }
 
             if (TryHeading(trimmed, out int level, out string headingText))
             {
-                FlushParagraph(closed: true);
-                FlushQuote(closed: true);
+                FlushParagraph(ChatBlockTerminator.Structural);
+                FlushQuote(ChatBlockTerminator.Structural);
                 AddSingle(new ChatBlock(ChatBlockKind.Heading, headingText, null,
                     ParseInline(headingText), HeadingLevel: level), position, lineEnd, closed);
                 position = lineEnd + 1;
@@ -213,8 +231,8 @@ public static class ChatMarkdown
 
             if (IsRule(trimmed))
             {
-                FlushParagraph(closed: true);
-                FlushQuote(closed: true);
+                FlushParagraph(ChatBlockTerminator.Structural);
+                FlushQuote(ChatBlockTerminator.Structural);
                 AddSingle(new ChatBlock(ChatBlockKind.Rule, ""), position, lineEnd, closed);
                 position = lineEnd + 1;
                 continue;
@@ -222,7 +240,7 @@ public static class ChatMarkdown
 
             if (IsQuoteLine(trimmedStart))
             {
-                FlushParagraph(closed: true);
+                FlushParagraph(ChatBlockTerminator.Structural);
                 if (quoteStart < 0) quoteStart = position;
                 quote.Append(trimmedStart.Length > 1 ? trimmedStart[1..].TrimStart(' ') : "").Append('\n');
                 quoteEnd = lineEnd;
@@ -232,8 +250,8 @@ public static class ChatMarkdown
 
             if (TryTable(text, position, lineEnd, trimmed, out var table, out int tableEnd, out bool tableClosed))
             {
-                FlushParagraph(closed: true);
-                FlushQuote(closed: true);
+                FlushParagraph(ChatBlockTerminator.Structural);
+                FlushQuote(ChatBlockTerminator.Structural);
                 AddSingle(new ChatBlock(ChatBlockKind.Table, "", null, null, Table: table), position, tableEnd, tableClosed);
                 position = tableEnd + 1;
                 continue;
@@ -241,46 +259,50 @@ public static class ChatMarkdown
 
             if (TryListItem(line, out bool ordered, out int depth, out int number, out string itemText))
             {
-                FlushParagraph(closed: true);
-                FlushQuote(closed: true);
+                FlushParagraph(ChatBlockTerminator.Structural);
+                FlushQuote(ChatBlockTerminator.Structural);
                 AddSingle(new ChatBlock(ChatBlockKind.List, itemText, null, ParseInline(itemText),
                     Ordered: ordered, Depth: depth, ListNumber: number), position, lineEnd, closed);
                 position = lineEnd + 1;
                 continue;
             }
 
-            FlushQuote(closed: true);
+            FlushQuote(ChatBlockTerminator.Structural);
             if (paragraphStart < 0) paragraphStart = position;
             paragraph.Append(line).Append('\n');
             paragraphEnd = lineEnd;
             position = lineEnd + 1;
         }
 
-        if (inCode) AddCode(text.Length, closed: false);
-        FlushParagraph(closed: false);
-        FlushQuote(closed: false);
+        if (inCode) AddCode(text.Length, ChatBlockTerminator.None);
+        FlushParagraph(ChatBlockTerminator.None);
+        FlushQuote(ChatBlockTerminator.None);
         return spans;
 
         void AddSingle(ChatBlock block, int start, int end, bool closed)
         {
             if (spans.Count >= MaximumBlocks) return;
-            spans.Add(new ChatBlockSpan(block, start, closed && end < text.Length ? end + 1 : end, closed));
+            var terminator = closed ? ChatBlockTerminator.Structural : ChatBlockTerminator.None;
+            spans.Add(new ChatBlockSpan(block, start,
+                closed && end < text.Length ? end + 1 : end, closed, terminator));
         }
 
-        void AddCode(int lineEnd, bool closed)
+        void AddCode(int lineEnd, ChatBlockTerminator terminator)
         {
             if (spans.Count >= MaximumBlocks) return;
+            bool closed = terminator != ChatBlockTerminator.None;
             string body = code.ToString().TrimEnd('\n');
             code.Clear();
             int end = closed && lineEnd < text.Length ? lineEnd + 1 : lineEnd;
             spans.Add(new ChatBlockSpan(new ChatBlock(ChatBlockKind.Code, body, language),
-                codeStart < 0 ? 0 : codeStart, Math.Max(end, 0), closed));
+                codeStart < 0 ? 0 : codeStart, Math.Max(end, 0), closed, terminator));
             codeStart = -1;
         }
 
-        void FlushParagraph(bool closed)
+        void FlushParagraph(ChatBlockTerminator terminator)
         {
             if (paragraph.Length == 0) return;
+            bool closed = terminator != ChatBlockTerminator.None;
             string body = paragraph.ToString().TrimEnd('\n');
             int start = paragraphStart < 0 ? 0 : paragraphStart;
             int contentEnd = paragraphEnd < 0 ? start + body.Length : paragraphEnd;
@@ -291,12 +313,14 @@ public static class ChatMarkdown
             if (spans.Count >= MaximumBlocks) return;
             int end = closed && contentEnd < text.Length ? contentEnd + 1 : contentEnd;
             spans.Add(new ChatBlockSpan(
-                new ChatBlock(ChatBlockKind.Paragraph, body, null, ParseInline(body)), start, end, closed));
+                new ChatBlock(ChatBlockKind.Paragraph, body, null, ParseInline(body)),
+                start, end, closed, terminator));
         }
 
-        void FlushQuote(bool closed)
+        void FlushQuote(ChatBlockTerminator terminator)
         {
             if (quote.Length == 0) return;
+            bool closed = terminator != ChatBlockTerminator.None;
             string body = quote.ToString().TrimEnd('\n');
             int start = quoteStart < 0 ? 0 : quoteStart;
             int contentEnd = quoteEnd < 0 ? start + body.Length : quoteEnd;
@@ -307,7 +331,8 @@ public static class ChatMarkdown
             if (spans.Count >= MaximumBlocks) return;
             int end = closed && contentEnd < text.Length ? contentEnd + 1 : contentEnd;
             spans.Add(new ChatBlockSpan(
-                new ChatBlock(ChatBlockKind.Quote, body, null, ParseInline(body)), start, end, closed));
+                new ChatBlock(ChatBlockKind.Quote, body, null, ParseInline(body)),
+                start, end, closed, terminator));
         }
     }
 
