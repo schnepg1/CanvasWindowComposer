@@ -1,0 +1,764 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using CanvasDesktop.Ai;
+using Wpf.Ui.Controls;
+using Button = Wpf.Ui.Controls.Button;
+using RichTextBox = System.Windows.Controls.RichTextBox;
+using TextBlock = System.Windows.Controls.TextBlock;
+
+namespace CanvasDesktop.Overlays;
+
+/// <summary>
+/// Renders one transcript entry as a chat row: the user prompt is a narrow, right-aligned
+/// bubble, assistant output is full width without any border, and tool or system work is a
+/// thin single line. Text is hosted in read-only <see cref="RichTextBox"/> blocks, so output
+/// can be selected and copied with Ctrl+C. The view caches the entry's parsed Markdown
+/// snapshot and only creates visuals for blocks that changed.
+/// </summary>
+internal sealed class AgentChatEntryView : Grid
+{
+    internal static readonly FontFamily MonoFont = new("Cascadia Mono, Consolas, Courier New");
+    private static readonly TimeSpan CopiedLabelDuration = TimeSpan.FromSeconds(1.2);
+
+    public static readonly DependencyProperty EntryProperty = DependencyProperty.Register(
+        nameof(Entry), typeof(ChatEntry), typeof(AgentChatEntryView),
+        new PropertyMetadata(null, (dependencyObject, args) =>
+            ((AgentChatEntryView)dependencyObject).Render((ChatEntry?)args.NewValue)));
+
+    private readonly StackPanel _root = new();
+    private readonly StackPanel _blockHost = new();
+    private readonly StackPanel _tail = new();
+    private readonly StackPanel _actionRow = new();
+    private readonly StackPanel _lineRow = new();
+    private readonly TextBlock _lineGlyph;
+    private readonly TextBlock _lineText;
+    private readonly TextBlock _streamingMark;
+    private readonly TextBlock _truncatedMark;
+    private readonly Button _copyButton;
+    private readonly List<ChatBlock> _rendered = [];
+    private readonly List<UIElement> _visuals = [];
+    private Border? _bubble;
+    private ChatMarkdownSnapshot? _snapshot;
+    private Guid _entryId;
+    private ChatRowLayout? _chromeLayout;
+    private double _lastRowWidth;
+    private DispatcherTimer? _copiedResetTimer;
+
+    public AgentChatEntryView()
+    {
+        Margin = new Thickness(0, 0, 0, 12);
+        HorizontalAlignment = HorizontalAlignment.Stretch;
+        Children.Add(_root);
+
+        _lineGlyph = new TextBlock
+        {
+            Text = "●",
+            FontSize = 10,
+            Foreground = MissionControlTheme.TextMuted,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 6, 0)
+        };
+        _lineText = new TextBlock
+        {
+            FontSize = 11,
+            Foreground = MissionControlTheme.TextMuted,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.NoWrap,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        _lineRow.Orientation = Orientation.Horizontal;
+        _lineRow.Margin = new Thickness(2, 1, 2, 1);
+        _lineRow.Children.Add(_lineGlyph);
+        _lineRow.Children.Add(_lineText);
+
+        _streamingMark = new TextBlock
+        {
+            Text = "…",
+            Foreground = MissionControlTheme.TextMuted,
+            Margin = new Thickness(0, 2, 0, 0)
+        };
+        _truncatedMark = new TextBlock
+        {
+            Text = "Output truncated",
+            FontSize = 11,
+            Foreground = MissionControlTheme.TextMuted,
+            Margin = new Thickness(0, 4, 0, 0)
+        };
+        _tail.Children.Add(_streamingMark);
+        _tail.Children.Add(_truncatedMark);
+
+        _copyButton = CreateActionButton("Copy");
+        _copyButton.Click += (_, _) => CopyMessageText();
+        _copyButton.HorizontalAlignment = HorizontalAlignment.Left;
+        _actionRow.Orientation = Orientation.Horizontal;
+        _actionRow.Margin = new Thickness(0, 2, 0, 0);
+        _actionRow.Children.Add(_copyButton);
+
+        _root.Orientation = Orientation.Vertical;
+        Unloaded += (_, _) => StopCopiedTimer();
+    }
+
+    public ChatEntry? Entry
+    {
+        get => (ChatEntry?)GetValue(EntryProperty);
+        set => SetValue(EntryProperty, value);
+    }
+
+    /// <summary>The last parsed snapshot, exposed for tests.</summary>
+    internal ChatMarkdownSnapshot? Snapshot => _snapshot;
+
+    /// <summary>How many block visuals the last render created.</summary>
+    internal int RebuiltBlockVisuals { get; private set; }
+
+    /// <summary>The block visuals in display order, exposed for tests.</summary>
+    internal IReadOnlyList<UIElement> BlockVisuals => _visuals;
+
+    internal Button CopyButton => _copyButton;
+
+    /// <summary>The user bubble, or null for the borderless assistant and tool shapes.</summary>
+    internal Border? Bubble => _bubble;
+
+    /// <summary>The thin single line a tool or system row shows, or null.</summary>
+    internal TextBlock? LineSummary => _chromeLayout == ChatRowLayout.Tool ? _lineText : null;
+
+    /// <summary>How this row is laid out; set from the entry role.</summary>
+    internal ChatRowLayout Layout { get; private set; }
+
+    /// <summary>The plain text the message Copy action writes.</summary>
+    internal string MessageCopyPayload =>
+        ChatMarkdown.ToPlainText(_snapshot?.Blocks) is { Length: > 0 } text ? text : Entry?.Text ?? "";
+
+    /// <summary>The raw code of every code block, in display order.</summary>
+    internal IReadOnlyList<string> CodeBlocks => _snapshot is null
+        ? []
+        : _snapshot.Blocks.Where(block => block.Kind == ChatBlockKind.Code)
+            .Select(block => block.Text).ToArray();
+
+    /// <summary>Clipboard writer, replaceable so tests can simulate a locked clipboard.</summary>
+    internal Func<string, bool> ClipboardWriter { get; set; } = WriteClipboard;
+
+    internal bool CopyMessageText() => WriteText(MessageCopyPayload, _copyButton);
+
+    internal bool CopyCodeText(int codeBlockIndex)
+    {
+        if (codeBlockIndex < 0) return false;
+        int seen = -1;
+        for (int index = 0; index < _rendered.Count && index < _visuals.Count; index++)
+        {
+            if (_rendered[index].Kind != ChatBlockKind.Code) continue;
+            seen++;
+            if (seen != codeBlockIndex) continue;
+            // The copy button always exists for a code visual; fall back to the message
+            // button so the label feedback never needs a null check.
+            return WriteText(_rendered[index].Text, CodeCopyButton(_visuals[index]) ?? _copyButton);
+        }
+        return false;
+    }
+
+    private void Render(ChatEntry? entry)
+    {
+        if (entry is null)
+        {
+            Reset();
+            return;
+        }
+
+        if (_entryId != entry.Id)
+        {
+            _entryId = entry.Id;
+            Reset();
+        }
+
+        var layout = LayoutFor(entry.Role);
+        Layout = layout;
+        if (_chromeLayout != layout) BuildChrome(layout);
+
+        _snapshot = ChatIncrementalMarkdown.Parse(_snapshot, entry.Text);
+        if (layout == ChatRowLayout.Tool)
+        {
+            SyncLine(entry);
+        }
+        else
+        {
+            SyncBlocks(_snapshot.Blocks, entry.Role);
+        }
+
+        _streamingMark.Visibility = entry.Streaming ? Visibility.Visible : Visibility.Collapsed;
+        _truncatedMark.Visibility = entry.Truncated ? Visibility.Visible : Visibility.Collapsed;
+        // The "Copied" label is owned by its timer; a streaming delta must not clear it early.
+        _copyButton.Visibility = entry.Role == ChatRole.System ? Visibility.Collapsed : Visibility.Visible;
+        SizeBubble();
+    }
+
+    protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
+    {
+        base.OnRenderSizeChanged(sizeInfo);
+        SizeBubble();
+    }
+
+    /// <summary>
+    /// Sizes the prompt bubble to its text, capped at the readable fraction of the row. The
+    /// text host reports the whole available width as its desired width, so the bubble needs
+    /// an explicit width; otherwise a one-word prompt would still be a wide block.
+    /// </summary>
+    private void SizeBubble()
+    {
+        if (_bubble is null)
+        {
+            return;
+        }
+
+        double rowWidth = ActualWidth > 0 ? ActualWidth : _lastRowWidth;
+        if (rowWidth <= 0)
+        {
+            _bubble.ClearValue(WidthProperty);
+            return;
+        }
+        _lastRowWidth = rowWidth;
+
+        double padding = _bubble.Padding.Left + _bubble.Padding.Right;
+        double cap = Math.Max(AgentChatLayout.MinimumUserBubbleWidth, rowWidth * AgentChatLayout.UserBubbleWidthRatio) - padding;
+        double textWidth = MeasurePromptWidth(cap);
+        _bubble.Width = Math.Ceiling(Math.Min(cap, textWidth)) + padding;
+    }
+
+    private double MeasurePromptWidth(double cap)
+    {
+        string text = MessageCopyPayload.TrimEnd('\n');
+        if (text.Length == 0) return AgentChatLayout.MinimumUserBubbleWidth;
+        double fontSize = TextElement.GetFontSize(this);
+        if (fontSize <= 0) fontSize = 13;
+        var typeface = new Typeface(TextElement.GetFontFamily(this), FontStyles.Normal,
+            FontWeights.Normal, FontStretches.Normal);
+        var formatted = new FormattedText(text, System.Globalization.CultureInfo.CurrentUICulture,
+            FlowDirection.LeftToRight, typeface, fontSize, MissionControlTheme.TextPrimary,
+            1.0)
+        {
+            MaxTextWidth = Math.Max(40, cap)
+        };
+        return Math.Max(40, Math.Min(cap, formatted.WidthIncludingTrailingWhitespace));
+    }
+
+    private void Reset()
+    {
+        _snapshot = null;
+        _rendered.Clear();
+        _visuals.Clear();
+        _blockHost.Children.Clear();
+        _chromeLayout = null;
+        _bubble = null;
+        _root.Children.Clear();
+    }
+
+    /// <summary>Builds the row shape for a role. Assistant output has no border at all.</summary>
+    private void BuildChrome(ChatRowLayout layout)
+    {
+        Detach(_blockHost);
+        Detach(_tail);
+        Detach(_actionRow);
+        Detach(_lineRow);
+        _root.Children.Clear();
+        _bubble = null;
+
+        var body = new StackPanel { Orientation = Orientation.Vertical };
+        if (layout == ChatRowLayout.Tool)
+        {
+            body.Children.Add(_lineRow);
+        }
+        else
+        {
+            body.Children.Add(_blockHost);
+            body.Children.Add(_tail);
+        }
+        body.Children.Add(_actionRow);
+
+        if (layout == ChatRowLayout.User)
+        {
+            _bubble = new Border
+            {
+                Background = MissionControlTheme.AvatarBackground,
+                BorderThickness = new Thickness(0),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(10, 7, 10, 6),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Child = body
+            };
+            _root.Children.Add(_bubble);
+        }
+        else
+        {
+            _root.Children.Add(body);
+        }
+
+        _actionRow.Margin = layout == ChatRowLayout.Tool
+            ? new Thickness(8, 0, 0, 0)
+            : new Thickness(0, 2, 0, 0);
+        _chromeLayout = layout;
+    }
+
+    private static void Detach(FrameworkElement element)
+    {
+        if (element.Parent is Panel parent) parent.Children.Remove(element);
+    }
+
+    private void SyncLine(ChatEntry entry)
+    {
+        string line = FirstLine(entry.Text);
+        bool system = entry.Role == ChatRole.System;
+        _lineText.Text = line;
+        _lineText.ToolTip = entry.Text;
+        _lineGlyph.Text = system ? "!" : "●";
+        _lineGlyph.Foreground = system ? MissionControlTheme.WarningText : MissionControlTheme.AccentBlue;
+        _lineText.Foreground = system ? MissionControlTheme.WarningText : MissionControlTheme.TextMuted;
+        ToolTip = system ? entry.Text : null;
+    }
+
+    private static string FirstLine(string text)
+    {
+        foreach (var line in text.Replace("\r\n", "\n").Split('\n'))
+        {
+            string trimmed = line.Trim();
+            if (trimmed.Length > 0) return trimmed;
+        }
+        return "";
+    }
+
+    /// <summary>
+    /// Keeps every visual whose block is the same instance as before and rebuilds only the
+    /// blocks the incremental parse produced.
+    /// </summary>
+    private void SyncBlocks(IReadOnlyList<ChatBlock> blocks, ChatRole role)
+    {
+        int reuse = 0;
+        while (reuse < _rendered.Count && reuse < blocks.Count
+            && ReferenceEquals(_rendered[reuse], blocks[reuse])) reuse++;
+        RebuiltBlockVisuals = 0;
+        for (int index = _rendered.Count - 1; index >= reuse; index--)
+        {
+            _blockHost.Children.RemoveAt(index);
+            _rendered.RemoveAt(index);
+            _visuals.RemoveAt(index);
+        }
+        for (int index = reuse; index < blocks.Count; index++)
+        {
+            var visual = CreateBlockVisual(blocks[index], role);
+            _blockHost.Children.Add(visual);
+            _rendered.Add(blocks[index]);
+            _visuals.Add(visual);
+            RebuiltBlockVisuals++;
+        }
+    }
+
+    private FrameworkElement CreateBlockVisual(ChatBlock block, ChatRole role)
+    {
+        var foreground = role == ChatRole.History ? MissionControlTheme.TextMuted : MissionControlTheme.TextPrimary;
+        switch (block.Kind)
+        {
+            case ChatBlockKind.Code:
+                return BuildCodeBlock(block);
+            case ChatBlockKind.Heading:
+                return CreateSelectableHost(Inlines(block), foreground, headingLevel: block.HeadingLevel);
+            case ChatBlockKind.List:
+                return CreateSelectableHost(Inlines(block), foreground,
+                    listMarker: block.Ordered ? block.ListNumber + ". " : "• ", listDepth: block.Depth);
+            case ChatBlockKind.Quote:
+                return BuildQuote(Inlines(block), foreground);
+            case ChatBlockKind.Table:
+                return BuildTable(block, foreground);
+            case ChatBlockKind.Rule:
+                return new Border
+                {
+                    Height = 1,
+                    Background = MissionControlTheme.CardBorder,
+                    Margin = new Thickness(0, 8, 0, 8)
+                };
+            default:
+                return CreateSelectableHost(Inlines(block), foreground);
+        }
+    }
+
+    private static IReadOnlyList<ChatInlineSpan> Inlines(ChatBlock block) =>
+        block.Inlines is { Count: > 0 } spans ? spans : [new ChatInlineSpan(block.Text, false)];
+
+    private static FrameworkElement BuildQuote(IReadOnlyList<ChatInlineSpan> inlines, Brush foreground) =>
+        new Border
+        {
+            BorderBrush = MissionControlTheme.CardBorder,
+            BorderThickness = new Thickness(2, 0, 0, 0),
+            Padding = new Thickness(8, 0, 0, 0),
+            Margin = new Thickness(0, 2, 0, 6),
+            Child = CreateStaticSelectableHost(inlines, MissionControlTheme.TextMuted)
+        };
+
+    private FrameworkElement BuildTable(ChatBlock block, Brush foreground)
+    {
+        int columns = block.Table?.Header.Count ?? 0;
+        var table = new Table { CellSpacing = 0, Margin = new Thickness(0) };
+        for (int index = 0; index < columns; index++) table.Columns.Add(new TableColumn());
+        var group = new TableRowGroup();
+        if (block.Table is { } model)
+        {
+            var header = new TableRow();
+            foreach (var cell in model.Header) header.Cells.Add(CreateCell(cell.Text, bold: true));
+            group.Rows.Add(header);
+            foreach (var row in model.Rows)
+            {
+                var tableRow = new TableRow();
+                foreach (var cell in row.Cells) tableRow.Cells.Add(CreateCell(cell.Text, bold: false));
+                group.Rows.Add(tableRow);
+            }
+        }
+        table.RowGroups.Add(group);
+
+        var document = new FlowDocument(table)
+        {
+            PagePadding = new Thickness(0),
+            Foreground = foreground,
+            TextAlignment = TextAlignment.Left
+        };
+        var host = CreateTextHost(document, foreground, mono: false);
+        return new Border
+        {
+            Background = MissionControlTheme.BannerBackground,
+            BorderBrush = MissionControlTheme.CardBorder,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(8),
+            Margin = new Thickness(0, 4, 0, 6),
+            Child = host
+        };
+
+        static TableCell CreateCell(string text, bool bold) => new(new Paragraph(new Run(text)))
+        {
+            Padding = new Thickness(6, 3, 6, 3),
+            BorderBrush = MissionControlTheme.CardBorder,
+            BorderThickness = new Thickness(0, 0, 1, 1),
+            FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal
+        };
+    }
+
+    private FrameworkElement BuildCodeBlock(ChatBlock block)
+    {
+        var paragraph = new Paragraph { Margin = new Thickness(0) };
+        foreach (var token in ChatSyntaxHighlight.Tokenize(block.Text, block.Language))
+        {
+            // Copy always reads block.Text, so highlighting never changes the payload.
+            var run = new Run(block.Text.Substring(token.Start, token.Length));
+            if (ChatSyntaxPalette.Brush(token.Kind) is { } brush) run.Foreground = brush;
+            paragraph.Inlines.Add(run);
+        }
+        var code = CreateTextHost(new FlowDocument(paragraph), MissionControlTheme.TextSecondary, mono: true);
+
+        var copy = CreateActionButton("Copy", 10);
+        copy.HorizontalAlignment = HorizontalAlignment.Right;
+        copy.VerticalAlignment = VerticalAlignment.Top;
+        copy.Margin = new Thickness(0, 2, 2, 0);
+        copy.Click += (_, _) => WriteText(block.Text, copy);
+        copy.Name = "CodeCopy";
+
+        var host = new Grid();
+        host.Children.Add(code);
+        host.Children.Add(copy);
+        return new Border
+        {
+            Background = MissionControlTheme.BannerBackground,
+            BorderBrush = MissionControlTheme.CardBorder,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(8),
+            Margin = new Thickness(0, 4, 0, 4),
+            Child = host
+        };
+    }
+
+    private static Button? CodeCopyButton(UIElement visual) =>
+        visual is Border { Child: Grid grid } ? grid.Children.OfType<Button>().FirstOrDefault() : null;
+
+    private static RichTextBox CreateStaticSelectableHost(IReadOnlyList<ChatInlineSpan> inlines, Brush foreground)
+    {
+        var paragraph = new Paragraph { Margin = new Thickness(0) };
+        foreach (var span in inlines) paragraph.Inlines.Add(CreateInline(span));
+        return CreateTextHost(new FlowDocument(paragraph), foreground, mono: false);
+    }
+
+    private RichTextBox CreateSelectableHost(IReadOnlyList<ChatInlineSpan> inlines,
+        Brush foreground, int headingLevel = 0, string? listMarker = null, int listDepth = 0)
+    {
+        var paragraph = new Paragraph
+        {
+            Margin = new Thickness(listDepth * 14, 0, 0, 0)
+        };
+        if (listMarker is not null)
+        {
+            paragraph.Inlines.Add(new Run(listMarker) { Foreground = MissionControlTheme.TextMuted });
+        }
+        foreach (var span in inlines) paragraph.Inlines.Add(CreateInline(span));
+
+        var host = CreateTextHost(new FlowDocument(paragraph), foreground, mono: false);
+        if (headingLevel > 0)
+        {
+            host.SetBinding(TextElement.FontSizeProperty, new System.Windows.Data.Binding
+            {
+                Path = new PropertyPath(TextElement.FontSizeProperty),
+                Source = this,
+                Converter = new HeadingFontSizeConverter(),
+                ConverterParameter = headingLevel
+            });
+        }
+        return host;
+    }
+
+    private static RichTextBox CreateTextHost(FlowDocument document, Brush foreground, bool mono)
+    {
+        document.PagePadding = new Thickness(0);
+        document.Foreground = foreground;
+        document.TextAlignment = TextAlignment.Left;
+        if (mono) document.FontFamily = MonoFont;
+
+        var host = new RichTextBox
+        {
+            Document = document,
+            IsReadOnly = true,
+            IsReadOnlyCaretVisible = true,
+            IsUndoEnabled = false,
+            IsDocumentEnabled = true,
+            BorderThickness = new Thickness(0),
+            Background = Brushes.Transparent,
+            Padding = new Thickness(0),
+            Margin = new Thickness(0, 1, 0, 1),
+            Foreground = foreground,
+            CaretBrush = MissionControlTheme.TextPrimary,
+            SelectionBrush = MissionControlTheme.AccentBlue,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
+            // Keyboard focus reaches every block, so selection does not need a mouse click.
+            IsTabStop = true
+        };
+        SpellCheck.SetIsEnabled(host, false);
+        host.PreviewMouseWheel += ForwardMouseWheel;
+        return host;
+    }
+
+    private static Inline CreateInline(ChatInlineSpan span)
+    {
+        if (span.LinkHref is { } href && Uri.TryCreate(href, UriKind.Absolute, out var uri))
+        {
+            var label = new Run(span.Text);
+            if (span.IsBold) label.FontWeight = FontWeights.SemiBold;
+            if (span.IsItalic) label.FontStyle = FontStyles.Italic;
+            var link = new Hyperlink(label)
+            {
+                NavigateUri = uri,
+                Foreground = MissionControlTheme.AccentBlue,
+                TextDecorations = null
+            };
+            link.RequestNavigate += (_, args) =>
+            {
+                args.Handled = true;
+                OpenExternal(args.Uri);
+            };
+            return link;
+        }
+
+        var run = new Run(span.Text);
+        if (span.IsCode)
+        {
+            run.FontFamily = MonoFont;
+            run.Foreground = MissionControlTheme.AccentBlue;
+        }
+        if (span.IsBold) run.FontWeight = FontWeights.SemiBold;
+        if (span.IsItalic) run.FontStyle = FontStyles.Italic;
+        return run;
+    }
+
+    /// <summary>Opens a link in the default browser. The app window never navigates.</summary>
+    private static void OpenExternal(Uri uri)
+    {
+        try
+        {
+            CanvasDesktop.Agent.AiServices.OpenBrowser(uri);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception
+            or InvalidOperationException or NotSupportedException)
+        {
+        }
+    }
+
+    /// <summary>Lets the transcript scroll while the pointer is over a text host.</summary>
+    private static void ForwardMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (sender is not DependencyObject source) return;
+        DependencyObject? parent = VisualTreeHelper.GetParent(source);
+        while (parent is not null and not ScrollViewer) parent = VisualTreeHelper.GetParent(parent);
+        if (parent is not ScrollViewer viewer) return;
+        viewer.RaiseEvent(new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta)
+        {
+            RoutedEvent = UIElement.MouseWheelEvent,
+            Source = source
+        });
+        e.Handled = true;
+    }
+
+    private bool WriteText(string text, Button feedback)
+    {
+        if (string.IsNullOrEmpty(text)) return false;
+        bool copied;
+        try
+        {
+            copied = ClipboardWriter(text);
+        }
+        catch (Exception)
+        {
+            // A locked clipboard is normal on Windows and must never escape the UI event.
+            copied = false;
+        }
+        if (copied) ShowCopied(feedback);
+        return copied;
+    }
+
+    private static bool WriteClipboard(string text)
+    {
+        try
+        {
+            Clipboard.SetText(text);
+            return true;
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.ExternalException
+            or ThreadStateException)
+        {
+            return false;
+        }
+    }
+
+    private void ShowCopied(Button button)
+    {
+        button.Content = "Copied";
+        if (_copiedResetTimer is null)
+        {
+            _copiedResetTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
+            {
+                Interval = CopiedLabelDuration
+            };
+            _copiedResetTimer.Tick += (_, _) =>
+            {
+                StopCopiedTimer();
+                ResetCopiedLabel(_copyButton);
+                foreach (var visual in _visuals)
+                {
+                    var codeCopy = CodeCopyButton(visual);
+                    if (codeCopy is not null) ResetCopiedLabel(codeCopy);
+                }
+            };
+        }
+        _copiedResetTimer.Stop();
+        _copiedResetTimer.Start();
+    }
+
+    private static void ResetCopiedLabel(Button button)
+    {
+        if (button.Content is "Copied") button.Content = "Copy";
+    }
+
+    private void StopCopiedTimer()
+    {
+        _copiedResetTimer?.Stop();
+        _copiedResetTimer = null;
+    }
+
+    private static Button CreateActionButton(string text, double fontSize = 11) => new()
+    {
+        Content = text,
+        Appearance = ControlAppearance.Secondary,
+        FontSize = fontSize,
+        Padding = new Thickness(6, 1, 6, 1),
+        MinWidth = 0,
+        Focusable = true
+    };
+
+    private static ChatRowLayout LayoutFor(ChatRole role) => role switch
+    {
+        ChatRole.User => ChatRowLayout.User,
+        ChatRole.Assistant or ChatRole.History => ChatRowLayout.Assistant,
+        _ => ChatRowLayout.Tool
+    };
+}
+
+/// <summary>The three transcript row shapes.</summary>
+internal enum ChatRowLayout
+{
+    User,
+    Assistant,
+    Tool
+}
+
+/// <summary>Row geometry shared by the transcript rows.</summary>
+internal static class AgentChatLayout
+{
+    /// <summary>A prompt bubble never grows past this fraction of the transcript width.</summary>
+    internal const double UserBubbleWidthRatio = 0.78;
+
+    /// <summary>A prompt bubble never shrinks past this width, so a glyph stays readable.</summary>
+    internal const double MinimumUserBubbleWidth = 48;
+}
+
+/// <summary>The single code palette. Unknown kinds keep the default code colour.</summary>
+internal static class ChatSyntaxPalette
+{
+    internal static Brush? Brush(ChatTokenKind kind) => kind switch
+    {
+        ChatTokenKind.Keyword => Keyword,
+        ChatTokenKind.String => Literal,
+        ChatTokenKind.Number => Number,
+        ChatTokenKind.Comment => Comment,
+        ChatTokenKind.Type => Type,
+        ChatTokenKind.Addition => Addition,
+        ChatTokenKind.Deletion => Deletion,
+        _ => null
+    };
+
+    private static readonly SolidColorBrush Keyword = Freeze("#C792EA");
+    private static readonly SolidColorBrush Literal = Freeze("#A3BE8C");
+    private static readonly SolidColorBrush Number = Freeze("#F78C6C");
+    private static readonly SolidColorBrush Comment = Freeze("#64748B");
+    private static readonly SolidColorBrush Type = Freeze("#7DD3FC");
+    private static readonly SolidColorBrush Addition = Freeze("#86EFAC");
+    private static readonly SolidColorBrush Deletion = Freeze("#FCA5A5");
+
+    private static SolidColorBrush Freeze(string hex)
+    {
+        var brush = (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!;
+        brush.Freeze();
+        return brush;
+    }
+}
+
+/// <summary>Scales heading text with the chat font size instead of hard-coding it.</summary>
+internal sealed class HeadingFontSizeConverter : System.Windows.Data.IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
+    {
+        double size = value is double sizeValue && sizeValue > 0 ? sizeValue : 13;
+        int level = parameter is int levelValue ? levelValue : 3;
+        double scale = level switch
+        {
+            1 => 1.45,
+            2 => 1.3,
+            3 => 1.18,
+            _ => 1.06
+        };
+        return Math.Round(size * scale, 1);
+    }
+
+    public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) =>
+        throw new NotSupportedException();
+}
+
+
