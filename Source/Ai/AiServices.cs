@@ -16,4 +16,10 @@ internal static class AiServices
             "CanvasWindowComposer", "AI", "chatgpt.dat")), new LoopbackOAuthBrowser(OpenBrowser)));
     internal static IChatGptAccounts Accounts => SavedAccounts.Value;
     internal static void OpenBrowser(Uri uri) => Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+
+    /// <summary>
+    /// Opens a local file with its default application. The path must already be resolved and
+    /// checked by the caller; this method only starts the shell.
+    /// </summary>
+    internal static void OpenFile(string path) => Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
 }

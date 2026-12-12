@@ -1,5 +1,4 @@
 using System;
-using CanvasDesktop.CanvasView;
 
 namespace CanvasDesktop.Overlays;
 
@@ -7,8 +6,8 @@ namespace CanvasDesktop.Overlays;
 internal static class AgentConsolePaneFactory
 {
     internal static IAgentConsolePane Create(IAgentSessionManager herdr, Guid cardId,
-        AgentProfile profile, AgentConsoleMode mode) =>
-        mode == AgentConsoleMode.Chat
-            ? new AgentChatPane(herdr, cardId, profile)
+        AgentProfile profile, AgentConsoleMode mode, string? workingFolder = null)
+        => mode == AgentConsoleMode.Chat
+            ? new AgentChatPane(herdr, cardId, profile, workingFolder: workingFolder)
             : new AgentTerminalPane(herdr, cardId);
 }

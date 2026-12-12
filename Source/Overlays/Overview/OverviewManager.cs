@@ -378,7 +378,7 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
             id => _annotationDocument?.Items.FirstOrDefault(item => item.Id == id),
             () => _passes, () => new CanvasCamera(_camera.X, _camera.Y, _camera.Zoom),
             () => ShouldClampCanvasPanelsBelowTaskbar,
-            () => _disposed, ToggleAgentConsoleDrawer, SetAgentConsoleMode);
+            () => _disposed, ToggleAgentConsoleDrawer, SetAgentConsoleMode, ForkAgentChat);
         _trayDrops = new(this);
         _agentPlugTool = new(ProbeAgentPlugDrag, ClassifyAgentPlugDrop, CommitAgentPlugDrop, ClickAgentPlug);
         _agentCardResizeTool = new(ProbeAgentCardResize, PreviewAgentCardResize, CommitAgentCardResize);

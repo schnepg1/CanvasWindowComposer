@@ -41,8 +41,15 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
     private readonly Button _stop;
     private readonly TextBlock _status;
     private readonly Button _jump;
+    private readonly Border _fileStrip;
+    private readonly TextBlock _fileStripLabel;
+    private readonly WrapPanel _fileStripItems;
+    private readonly HashSet<AgentChatEntryView> _liveViews = [];
     private DispatcherTimer? _coalesceTimer;
     private int _refreshQueued;
+    private long _fileRevision = long.MinValue;
+    private Guid _pendingEditId;
+    private Action<string>? _forkHandler;
     private bool _attached;
     private bool _observing;
     private bool _sending;
@@ -51,9 +58,10 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
     private double _fontSize = AgentCardScale.TerminalFontSize;
 
     public AgentChatPane(IAgentSessionManager herdr, Guid cardId, AgentProfile profile,
-        IChatTranscriptSource? customSource = null)
+        IChatTranscriptSource? customSource = null, string? workingFolder = null)
     {
         _cardId = cardId;
+        WorkingFolder = workingFolder;
         _profile = profile;
         _source = customSource ?? new HerdrChatTranscriptSource(herdr, cardId);
 
@@ -169,13 +177,39 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         statusRow.Children.Add(_status);
         statusRow.Children.Add(_jump);
 
+        _fileStripLabel = new TextBlock
+        {
+            FontSize = 11,
+            Foreground = MissionControlTheme.TextSecondary,
+            Margin = new Thickness(0, 0, 0, 4),
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        _fileStripItems = new WrapPanel { Orientation = Orientation.Horizontal };
+        var fileStripStack = new StackPanel { Orientation = Orientation.Vertical };
+        fileStripStack.Children.Add(_fileStripLabel);
+        fileStripStack.Children.Add(_fileStripItems);
+        _fileStrip = new Border
+        {
+            Background = MissionControlTheme.BannerBackground,
+            BorderBrush = MissionControlTheme.CardBorder,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Margin = new Thickness(8, 0, 8, 4),
+            Padding = new Thickness(6),
+            Visibility = Visibility.Collapsed,
+            Child = fileStripStack
+        };
+
         RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Grid.SetRow(_transcript, 0);
-        Grid.SetRow(composerBorder, 1);
-        Grid.SetRow(statusRow, 2);
+        Grid.SetRow(_fileStrip, 1);
+        Grid.SetRow(composerBorder, 2);
+        Grid.SetRow(statusRow, 3);
         Children.Add(_transcript);
+        Children.Add(_fileStrip);
         Children.Add(composerBorder);
         Children.Add(statusRow);
 
@@ -199,6 +233,37 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
     internal Button StopButton => _stop;
     internal bool IsSendEnabled => _send.IsEnabled;
 
+    /// <summary>The card working folder that changed-file paths are resolved against.</summary>
+    internal string? WorkingFolder { get; set; }
+
+    /// <summary>Opens a resolved file path; replaceable so tests do not touch the shell.</summary>
+    internal Func<string, bool>? FileOpener { get; set; }
+
+    /// <summary>
+    /// Creates a forked card from the transcript prefix. Null when the host cannot fork, which
+    /// hides the action instead of showing a dead button.
+    /// </summary>
+    internal Action<string>? ForkHandler
+    {
+        get => _forkHandler;
+        set
+        {
+            _forkHandler = value;
+            UpdateLiveActions();
+        }
+    }
+
+    /// <summary>True while the coalesce timer runs; it drives streaming text and step durations.</summary>
+    internal bool IsAnimating => _coalesceTimer?.IsEnabled == true;
+
+    internal Border FileStrip => _fileStrip;
+
+    /// <summary>The realized entry views, in no particular order.</summary>
+    internal IReadOnlyCollection<AgentChatEntryView> LiveViews => _liveViews;
+
+    /// <summary>Applies pending engine changes now. Used by tests without a live source.</summary>
+    internal void Refresh() => RefreshNow();
+
     public double FontSize
     {
         get => _fontSize;
@@ -209,6 +274,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
             _transcript.FontSize = _fontSize;
             _composer.FontSize = Math.Max(12, _fontSize - 1);
             _status.FontSize = Math.Max(10, _fontSize - 3);
+            _fileStripLabel.FontSize = Math.Max(10, _fontSize - 2);
         }
     }
 
@@ -273,17 +339,28 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
     }
 
     private async Task SendAsync()
+        => await SendTextAsync(_composer.Text, clearComposer: true);
+
+    /// <summary>
+    /// The one send path. A pending edit truncates the old prompt and its answer first, so the
+    /// edited text replaces the turn instead of appending a duplicate.
+    /// </summary>
+    private async Task SendTextAsync(string text, bool clearComposer = false)
     {
         if (_disposed || _sending || !_attached || _observing) return;
-        string text = _composer.Text;
         if (string.IsNullOrWhiteSpace(text)) return;
 
         _sending = true;
         UpdateInputState();
         try
         {
+            if (_pendingEditId is { } editId)
+            {
+                _pendingEditId = Guid.Empty;
+                _source.Engine.TruncateFrom(editId);
+            }
             await _source.SendAsync(text, _lifetime.Token);
-            if (!_disposed) _composer.Text = "";
+            if (!_disposed && clearComposer) _composer.Text = "";
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or ArgumentException)
@@ -295,6 +372,87 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         {
             _sending = false;
             if (!_disposed) UpdateInputState();
+        }
+    }
+
+    internal Task RetryEntryAsync(ChatEntry entry) => RetryAsync(entry);
+
+    internal void EditEntry(ChatEntry entry) => BeginEdit(entry);
+
+    internal void ForkEntry(ChatEntry entry) => Fork(entry);
+
+    /// <summary>The changed-file chips of the current turn, in display order.</summary>
+    internal IReadOnlyList<Button> FileChips => _fileStripItems.Children.OfType<Button>().ToArray();
+
+    private async Task RetryAsync(ChatEntry entry)
+    {
+        if (_disposed || _sending || !_attached || _observing) return;
+        if (_source.Engine.FindPrecedingPrompt(entry.Id) is not { Length: > 0 } prompt) return;
+        _source.Engine.MarkSuperseded(entry.Id);
+        await SendTextAsync(prompt);
+    }
+
+    private void BeginEdit(ChatEntry entry)
+    {
+        if (_disposed || entry.Role != ChatRole.User) return;
+        _composer.Text = entry.Text;
+        _pendingEditId = entry.Id;
+        _composer.Focus();
+        Status("Edit the prompt, then Send to replace that turn.");
+    }
+
+    private void OnEntryViewLoaded(object sender, RoutedEventArgs e)
+    {
+        if (_disposed || sender is not AgentChatEntryView view || !_liveViews.Add(view)) return;
+        view.RetryRequested += OnEntryRetryRequested;
+        view.EditRequested += OnEntryEditRequested;
+        view.ForkRequested += OnEntryForkRequested;
+        view.Unloaded += OnEntryViewUnloaded;
+        UpdateLiveActions();
+    }
+
+    private void OnEntryViewUnloaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is not AgentChatEntryView view) return;
+        view.Unloaded -= OnEntryViewUnloaded;
+        view.RetryRequested -= OnEntryRetryRequested;
+        view.EditRequested -= OnEntryEditRequested;
+        view.ForkRequested -= OnEntryForkRequested;
+        _liveViews.Remove(view);
+    }
+
+    private void OnEntryRetryRequested(object? sender, EventArgs e)
+    {
+        if (sender is AgentChatEntryView { Entry: { } entry }) _ = RetryAsync(entry);
+    }
+
+    private void OnEntryEditRequested(object? sender, EventArgs e)
+    {
+        if (sender is AgentChatEntryView { Entry: { } entry }) BeginEdit(entry);
+    }
+
+    private void OnEntryForkRequested(object? sender, EventArgs e)
+    {
+        if (sender is AgentChatEntryView { Entry: { } entry }) Fork(entry);
+    }
+
+    private void Fork(ChatEntry entry)
+    {
+        if (_disposed || _forkHandler is not { } fork) return;
+        if (_source.Engine.ForkTranscript(entry.Id) is not { Length: > 0 } prefix) return;
+        fork(prefix);
+        Status("Forked a new agent card from this transcript.");
+    }
+
+    private void UpdateLiveActions()
+    {
+        if (_disposed || _liveViews.Count == 0) return;
+        bool busy = _sending || _items.Any(item => item.Streaming || item.ToolState == ChatToolStepState.Running);
+        bool fork = _forkHandler is not null;
+        foreach (var view in _liveViews)
+        {
+            view.ActionsEnabled = !busy;
+            view.ForkVisible = fork;
         }
     }
 
@@ -316,6 +474,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         _composer.IsEnabled = _attached;
         _send.IsEnabled = interactive && !_sending;
         _stop.IsEnabled = interactive;
+        UpdateLiveActions();
     }
 
     private void OnSourceChanged()
@@ -359,6 +518,8 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         if (_disposed) return;
         _source.Engine.Tick(DateTimeOffset.UtcNow);
         RefreshNow();
+        var now = DateTimeOffset.UtcNow;
+        foreach (var view in _liveViews) view.RefreshElapsed(now);
     }
 
     private void RefreshNow()
@@ -371,7 +532,16 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
             {
                 _items.Clear();
                 _itemIndex.Clear();
+                _fileRevision = long.MinValue;
                 added = true;
+                continue;
+            }
+            if (delta.Kind == ChatTranscriptChangeKind.Remove)
+            {
+                if (delta.Entry is not { } removed || !_itemIndex.TryGetValue(removed.Id, out int at)) continue;
+                _items.RemoveAt(at);
+                Reindex();
+                _fileRevision = long.MinValue;
                 continue;
             }
             if (delta.Entry is not { } entry) continue;
@@ -390,7 +560,106 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
 
         UpdateInputState();
         UpdateTimer();
+        UpdateFileChanges();
+        UpdateLiveActions();
         if (added) ScrollToEndIfSticky();
+    }
+
+    private void Reindex()
+    {
+        _itemIndex.Clear();
+        for (int index = 0; index < _items.Count; index++) _itemIndex[_items[index].Id] = index;
+    }
+
+    /// <summary>
+    /// Rebuilds the per-turn changed-file strip. The engine revision gates the work, so a
+    /// 120 ms tick with no transcript change costs one long compare.
+    /// </summary>
+    private void UpdateFileChanges()
+    {
+        long revision = _source.Engine.Revision;
+        if (revision == _fileRevision) return;
+        _fileRevision = revision;
+
+        var files = _source.Engine.CurrentTurnFileChanges();
+        _fileStripItems.Children.Clear();
+        if (files.Count == 0)
+        {
+            _fileStripLabel.Text = "";
+            _fileStrip.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        int insertions = files.Sum(file => file.Insertions);
+        int deletions = files.Sum(file => file.Deletions);
+        _fileStripLabel.Text = $"{files.Count} file{(files.Count == 1 ? "" : "s")} changed  +{insertions}  -{deletions}";
+        foreach (var file in files) _fileStripItems.Children.Add(CreateFileChip(file));
+        _fileStrip.Visibility = Visibility.Visible;
+    }
+
+    private Button CreateFileChip(ChatFileChange file)
+    {
+        var chip = new Button
+        {
+            Content = $"{Path.GetFileName(file.Path)} +{file.Insertions} -{file.Deletions}",
+            Appearance = ControlAppearance.Secondary,
+            FontSize = 11,
+            Padding = new Thickness(6, 1, 6, 1),
+            Margin = new Thickness(0, 0, 4, 0),
+            MinWidth = 0,
+            ToolTip = file.Path
+        };
+        chip.Click += (_, _) => ShowFileDiff(file);
+        return chip;
+    }
+
+    private void ShowFileDiff(ChatFileChange file)
+    {
+        if (_disposed) return;
+        _source.Engine.AppendFileDiff(file.Path, file.DiffText);
+        string? full = ResolveFilePath(file.Path);
+        if (full is null)
+            Status($"Diff shown. {file.Path} is outside the card folder, so it was not opened.");
+        else
+            OpenFile(full, file.Path);
+        RefreshNow();
+    }
+
+    private void OpenFile(string fullPath, string relative)
+    {
+        try
+        {
+            if (FileOpener is { } opener) opener(fullPath);
+            else CanvasDesktop.Agent.AiServices.OpenFile(fullPath);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception
+            or InvalidOperationException or IOException or NotSupportedException)
+        {
+            Status("Could not open " + relative);
+        }
+    }
+
+    /// <summary>
+    /// Resolves a changed-file path inside the card working folder. An absolute path, a
+    /// <c>..</c> segment or a path that escapes the folder never opens.
+    /// </summary>
+    internal string? ResolveFilePath(string relative)
+    {
+        if (string.IsNullOrWhiteSpace(WorkingFolder) || string.IsNullOrWhiteSpace(relative)) return null;
+        string trimmed = relative.Replace('\\', '/').Trim();
+        if (trimmed.Length == 0 || Path.IsPathRooted(trimmed)) return null;
+        foreach (var segment in trimmed.Split('/'))
+        {
+            if (segment == "..") return null;
+        }
+
+        string root = Path.GetFullPath(WorkingFolder);
+        string combined = Path.GetFullPath(Path.Combine(root, trimmed));
+        string prefix = root.EndsWith(Path.DirectorySeparatorChar)
+            ? root
+            : root + Path.DirectorySeparatorChar;
+        if (!combined.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return null;
+        return File.Exists(combined) ? combined : null;
     }
 
     private void ApplyStatus(ChatEntry entry)
@@ -411,7 +680,8 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
 
     private void UpdateTimer()
     {
-        bool streaming = _items.Any(item => item.Streaming);
+        // One pane timer covers streaming text and the live duration of a running tool step.
+        bool streaming = _items.Any(item => item.Streaming || item.ToolState == ChatToolStepState.Running);
         if (streaming)
         {
             if (_coalesceTimer is { IsEnabled: false }) _coalesceTimer.Start();
@@ -474,10 +744,13 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         _ => ""
     };
 
-    private static DataTemplate BuildItemTemplate()
+    private DataTemplate BuildItemTemplate()
     {
         var factory = new FrameworkElementFactory(typeof(AgentChatEntryView));
         factory.SetBinding(AgentChatEntryView.EntryProperty, new System.Windows.Data.Binding());
+        // Loaded is a direct event on the row itself, so the factory can wire it without a
+        // per-tick search for realized views.
+        factory.AddHandler(FrameworkElement.LoadedEvent, new RoutedEventHandler(OnEntryViewLoaded));
         return new DataTemplate { VisualTree = factory };
     }
 
@@ -491,6 +764,14 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         try { _lifetime.Cancel(); } catch (ObjectDisposedException) { }
         _coalesceTimer?.Stop();
         _coalesceTimer = null;
+        foreach (var view in _liveViews)
+        {
+            view.RetryRequested -= OnEntryRetryRequested;
+            view.EditRequested -= OnEntryEditRequested;
+            view.ForkRequested -= OnEntryForkRequested;
+            view.Unloaded -= OnEntryViewUnloaded;
+        }
+        _liveViews.Clear();
         _source.Dispose();
         _transcript.ItemsSource = null;
         _items.Clear();

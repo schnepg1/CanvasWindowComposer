@@ -64,6 +64,9 @@ public sealed class ChatTranscriptEngine
         {
             if (_bufferingStopped) ResumeAfterTruncationLocked();
             _echoPending = false;
+            CloseToolStepLocked();
+            // The previous answer may still be open; read its changed files before it is orphaned.
+            RefreshFileChangesLocked(_assistantId);
             FlushLineLocked(newline: false);
             // Flushing the pending line can hit a cap on its own. Make room again so the
             // prompt the app just sent is never dropped from the transcript.
@@ -108,10 +111,24 @@ public sealed class ChatTranscriptEngine
         {
             FeedText(_sanitizer.Flush());
             FlushLineLocked(newline: false);
+            CloseToolStepLocked();
             int index = IndexOf(_assistantId);
             if (index >= 0 && _entries[index].Streaming)
                 UpdateEntryLocked(index, _entries[index] with { Streaming = false });
+            RefreshFileChangesLocked(_assistantId);
         }
+    }
+
+    /// <summary>Parses the changed files of a finished entry once, not on every delta.</summary>
+    private void RefreshFileChangesLocked(Guid id)
+    {
+        int index = IndexOf(id);
+        if (index < 0) return;
+        var entry = _entries[index];
+        if (entry.FileChanges is { Count: > 0 }) return;
+        var changes = ChatFileChanges.Parse(entry.Text);
+        if (changes.Count == 0) return;
+        UpdateEntryLocked(index, entry with { FileChanges = changes });
     }
 
     public void AppendSystem(string text)
@@ -119,15 +136,172 @@ public sealed class ChatTranscriptEngine
         lock (_gate) AddRawLocked(new ChatEntry(Guid.NewGuid(), ChatRole.System, ChatDelivery.None, text ?? "", false, false));
     }
 
-    public void MarkSendResult(ChatDelivery delivery, string? message = null)
+    public void MarkSendResult(ChatDelivery delivery, string? message = null, string? pendingCommand = null)
     {
         lock (_gate)
         {
             int index = IndexOf(_userPendingId);
-            if (index >= 0) UpdateEntryLocked(index, _entries[index] with { Delivery = delivery, Streaming = false });
+            if (index >= 0)
+            {
+                // The pending command is display data for the approval card. Nothing here
+                // records, forwards or fakes a decision: there is no approval channel yet.
+                string? command = delivery == ChatDelivery.ConfirmationRequired ? pendingCommand : null;
+                UpdateEntryLocked(index, _entries[index] with
+                {
+                    Delivery = delivery,
+                    Streaming = false,
+                    PendingCommand = command
+                });
+            }
             _userPendingId = Guid.Empty;
+            CloseToolStepLocked();
             if (!string.IsNullOrEmpty(message) && delivery != ChatDelivery.Accepted)
                 AddRawLocked(new ChatEntry(Guid.NewGuid(), ChatRole.System, ChatDelivery.None, message, false, false));
+        }
+    }
+
+    /// <summary>
+    /// Marks the answer to a retried prompt as superseded, so the transcript shows that it was
+    /// replaced instead of silently duplicating the prompt.
+    /// </summary>
+    public void MarkSuperseded(Guid entryId)
+    {
+        lock (_gate)
+        {
+            int index = IndexOf(entryId);
+            if (index < 0 || _entries[index].Superseded) return;
+            UpdateEntryLocked(index, _entries[index] with { Superseded = true });
+        }
+    }
+
+    /// <summary>The text of the nearest earlier user prompt, or null when there is none.</summary>
+    public string? FindPrecedingPrompt(Guid entryId)
+    {
+        lock (_gate)
+        {
+            int index = IndexOf(entryId);
+            if (index <= 0) return null;
+            for (int cursor = index - 1; cursor >= 0; cursor--)
+            {
+                if (_entries[cursor].Role == ChatRole.User && _entries[cursor].Text.Length > 0)
+                    return _entries[cursor].Text;
+            }
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Drops the named entry and every entry after it. Edit-and-resend uses this so the old
+    /// prompt and its answer leave the transcript before the edited prompt is sent, and no
+    /// streaming entry is left dangling.
+    /// </summary>
+    public bool TruncateFrom(Guid entryId)
+    {
+        lock (_gate)
+        {
+            int index = IndexOf(entryId);
+            if (index < 0) return false;
+            for (int cursor = _entries.Count - 1; cursor >= index; cursor--)
+            {
+                var removed = _entries[cursor];
+                _totalLength -= removed.Text.Length;
+                _entries.RemoveAt(cursor);
+                BumpAndQueueRemove(removed);
+            }
+
+            if (IndexOf(_userPendingId) < 0) _userPendingId = Guid.Empty;
+            if (IndexOf(_assistantId) < 0) _assistantId = Guid.Empty;
+            if (IndexOf(_toolId) < 0) _toolId = Guid.Empty;
+            if (IndexOf(_historyId) < 0) _historyId = Guid.Empty;
+            _echoPending = false;
+            _echoText = "";
+            _sawUserPrompt = _entries.Exists(entry => entry.Role == ChatRole.User);
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// The transcript prefix up to and including <paramref name="entryId"/>, as prompt text for
+    /// a forked agent card. History and diff rows are left out because they are terminal noise.
+    /// </summary>
+    public string ForkTranscript(Guid entryId)
+    {
+        lock (_gate)
+        {
+            int end = IndexOf(entryId);
+            if (end < 0) return "";
+            var text = new StringBuilder();
+            for (int cursor = 0; cursor <= end; cursor++)
+            {
+                var entry = _entries[cursor];
+                if (entry.Role is ChatRole.History or ChatRole.FileDiff) continue;
+                string body = entry.Text.TrimEnd();
+                if (body.Length == 0) continue;
+                text.Append(entry.Role switch
+                {
+                    ChatRole.User => "User: ",
+                    ChatRole.Tool => "Tool: ",
+                    ChatRole.System => "System: ",
+                    _ => "Assistant: "
+                }).Append(body).Append("\n\n");
+            }
+            return text.ToString().TrimEnd();
+        }
+    }
+
+    /// <summary>
+    /// The changed files of the current turn: every tool step after the last user prompt,
+    /// merged per path. The pane draws its per-turn strip from this and clears it on the next
+    /// prompt automatically, because a prompt starts a new turn.
+    /// </summary>
+    public IReadOnlyList<ChatFileChange> CurrentTurnFileChanges()
+    {
+        lock (_gate)
+        {
+            int start = 0;
+            for (int cursor = _entries.Count - 1; cursor >= 0; cursor--)
+            {
+                if (_entries[cursor].Role != ChatRole.User) continue;
+                start = cursor + 1;
+                break;
+            }
+
+            var merged = new List<ChatFileChange>();
+            var index = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            for (int cursor = start; cursor < _entries.Count; cursor++)
+            {
+                if (_entries[cursor].FileChanges is not { Count: > 0 } files) continue;
+                foreach (var file in files)
+                {
+                    if (index.TryGetValue(file.Path, out int existing))
+                    {
+                        var previous = merged[existing];
+                        merged[existing] = previous with
+                        {
+                            Insertions = previous.Insertions + file.Insertions,
+                            Deletions = previous.Deletions + file.Deletions
+                        };
+                    }
+                    else
+                    {
+                        index[file.Path] = merged.Count;
+                        merged.Add(file);
+                    }
+                }
+            }
+            return merged;
+        }
+    }
+
+    /// <summary>Adds a diff block for the file the user opened from the changed-file strip.</summary>
+    public void AppendFileDiff(string path, string diff)
+    {
+        lock (_gate)
+        {
+            string label = (path ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
+            if (label.Length == 0 || string.IsNullOrWhiteSpace(diff)) return;
+            string text = "### Changes in " + label + "\n\n```diff\n" + diff.TrimEnd('\n') + "\n```";
+            AddRawLocked(new ChatEntry(Guid.NewGuid(), ChatRole.FileDiff, ChatDelivery.None, text, false, false));
         }
     }
 
@@ -138,6 +312,7 @@ public sealed class ChatTranscriptEngine
             int user = IndexOf(_userPendingId);
             if (user >= 0) UpdateEntryLocked(user, _entries[user] with { Delivery = ChatDelivery.Cancelled, Streaming = false });
             _userPendingId = Guid.Empty;
+            CloseToolStepLocked();
             int assistant = IndexOf(_assistantId);
             if (assistant >= 0 && _entries[assistant].Streaming)
                 UpdateEntryLocked(assistant, _entries[assistant] with { Streaming = false });
@@ -168,8 +343,11 @@ public sealed class ChatTranscriptEngine
             int index = IndexOf(_assistantId);
             if (index < 0) return;
             var entry = _entries[index];
-            if (entry.Streaming && now - _lastOutput >= CompletionQuietWindow)
-                UpdateEntryLocked(index, entry with { Streaming = false });
+            if (!entry.Streaming || now - _lastOutput < CompletionQuietWindow) return;
+            UpdateEntryLocked(index, entry with { Streaming = false });
+            // A finished answer is the natural place to read changed files: one parse per
+            // answer, never one per delta.
+            RefreshFileChangesLocked(entry.Id);
         }
     }
 
@@ -258,6 +436,8 @@ public sealed class ChatTranscriptEngine
         }
         else
         {
+            // The first non-tool line ends the open step, so its duration stops there.
+            CloseToolStepLocked();
             EnsureAssistantLocked();
             AppendTextLocked(_assistantId, text);
         }
@@ -281,7 +461,45 @@ public sealed class ChatTranscriptEngine
     {
         if (IndexOf(_toolId) >= 0) return;
         _toolId = Guid.NewGuid();
-        AddEntryLocked(new ChatEntry(_toolId, ChatRole.Tool, ChatDelivery.None, "", false, false));
+        AddEntryLocked(new ChatEntry(_toolId, ChatRole.Tool, ChatDelivery.None, "", false, false,
+            ChatToolStepState.Running, _time.GetUtcNow()));
+    }
+
+    /// <summary>
+    /// Closes the open tool step. The state is read from the step's first line, so a failed step
+    /// stays visible while its row is collapsed. File changes are parsed once here, not on every
+    /// appended line.
+    /// </summary>
+    private void CloseToolStepLocked(DateTimeOffset? now = null)
+    {
+        if (_toolId == Guid.Empty) return;
+        int index = IndexOf(_toolId);
+        _toolId = Guid.Empty;
+        if (index < 0) return;
+        var entry = _entries[index];
+        if (entry.ToolState != ChatToolStepState.Running) return;
+
+        var completed = now ?? _time.GetUtcNow();
+        var started = entry.StartedAt ?? completed;
+        if (completed < started) completed = started;
+        var changes = ChatFileChanges.Parse(entry.Text);
+        UpdateEntryLocked(index, entry with
+        {
+            ToolState = IsFailedStep(entry.Text) ? ChatToolStepState.Failed : ChatToolStepState.Done,
+            CompletedAt = completed,
+            FileChanges = changes.Count == 0 ? null : changes
+        });
+    }
+
+    private static bool IsFailedStep(string text)
+    {
+        foreach (var line in text.Replace("\r\n", "\n").Split('\n'))
+        {
+            string trimmed = line.Trim();
+            if (trimmed.Length == 0) continue;
+            return trimmed[0] is '\u2717' or '\u2718' or '\u26A0';
+        }
+        return false;
     }
 
     private void AddEntryLocked(ChatEntry entry)
@@ -399,6 +617,12 @@ public sealed class ChatTranscriptEngine
     {
         _revision++;
         _pending.Add(new ChatTranscriptDelta(ChatTranscriptChangeKind.Upsert, entry, _revision));
+    }
+
+    private void BumpAndQueueRemove(ChatEntry entry)
+    {
+        _revision++;
+        _pending.Add(new ChatTranscriptDelta(ChatTranscriptChangeKind.Remove, entry, _revision));
     }
 
     private int IndexOf(Guid id) => id == Guid.Empty ? -1 : _entries.FindIndex(entry => entry.Id == id);
