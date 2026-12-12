@@ -267,6 +267,102 @@ public class AgentChatPaneTests
         });
     }
 
+    [Fact]
+    public void EntryView_RendersSelectableReadOnlyTextAndCopiesThePlainPayload()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var view = new AgentChatEntryView
+            {
+                Entry = Entry(ChatRole.Assistant, "Use `code` here.\n\n```cs\nvar x = 1;\n```")
+            };
+
+            Assert.Equal(2, view.BlockVisuals.Count);
+            var text = Assert.IsType<System.Windows.Controls.RichTextBox>(view.BlockVisuals[0]);
+            Assert.True(text.IsReadOnly);
+            Assert.True(text.IsReadOnlyCaretVisible);
+            Assert.False(System.Windows.Controls.SpellCheck.GetIsEnabled(text));
+            Assert.Equal("Use code here.\n\nvar x = 1;", view.MessageCopyPayload);
+            Assert.Equal(["var x = 1;"], view.CodeBlocks);
+        });
+    }
+
+    [Fact]
+    public void EntryView_MessageCopyWritesThePayloadAndShowsCopied()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            string? written = null;
+            var view = new AgentChatEntryView
+            {
+                Entry = Entry(ChatRole.Assistant, "one **two** three"),
+                ClipboardWriter = text => { written = text; return true; }
+            };
+
+            Assert.True(view.CopyMessageText());
+            Assert.Equal("one **two** three", written);
+            Assert.Equal("Copied", view.CopyButton.Content);
+        });
+    }
+
+    [Fact]
+    public void EntryView_CodeCopyWritesOnlyThatBlock()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var written = new List<string>();
+            var view = new AgentChatEntryView
+            {
+                Entry = Entry(ChatRole.Assistant, "```cs\nfirst();\n```\n\nafter\n\n```cs\nsecond();\n```"),
+                ClipboardWriter = text => { written.Add(text); return true; }
+            };
+
+            Assert.True(view.CopyCodeText(1));
+            Assert.Equal(["second();"], written);
+            Assert.False(view.CopyCodeText(2));
+        });
+    }
+
+    [Fact]
+    public void EntryView_ClipboardFailureDoesNotThrow()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var view = new AgentChatEntryView
+            {
+                Entry = Entry(ChatRole.Assistant, "answer"),
+                ClipboardWriter = _ => throw new System.Runtime.InteropServices.COMException("clipboard is locked")
+            };
+
+            Assert.False(view.CopyMessageText());
+            Assert.Equal("Copy", view.CopyButton.Content);
+        });
+    }
+
+    [Fact]
+    public void EntryView_StreamingAppendKeepsClosedBlockVisuals()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var id = Guid.NewGuid();
+            var view = new AgentChatEntryView
+            {
+                Entry = new ChatEntry(id, ChatRole.Assistant, ChatDelivery.None, "Alpha\n\nBeta", true, false)
+            };
+            var firstBlock = view.BlockVisuals[0];
+
+            view.Entry = new ChatEntry(id, ChatRole.Assistant, ChatDelivery.None,
+                "Alpha\n\nBeta\n\nGamma", true, false);
+
+            Assert.Same(firstBlock, view.BlockVisuals[0]);
+            Assert.Equal(3, view.BlockVisuals.Count);
+            Assert.True(view.RebuiltBlockVisuals <= 2);
+        });
+    }
+
+    private static ChatEntry Entry(ChatRole role, string text) =>
+        new(Guid.NewGuid(), role, ChatDelivery.None, text, false, false);
+
     private static AgentChatPane CreatePane(FakeChatSource source)
         => new(new MockAgentSessionManager(), Guid.NewGuid(), new MockAgentSessionManager().DefaultAgent, source);
 

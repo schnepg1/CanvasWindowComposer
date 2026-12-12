@@ -143,6 +143,30 @@ public static class ChatMarkdown
         }
     }
 
+    /// <summary>
+    /// Flattens the block model into the plain text the Copy actions write. Markup is
+    /// removed, but code blocks keep their exact source text.
+    /// </summary>
+    public static string ToPlainText(IReadOnlyList<ChatBlock>? blocks)
+    {
+        if (blocks is null || blocks.Count == 0) return "";
+        var output = new StringBuilder();
+        foreach (var block in blocks)
+        {
+            if (output.Length > 0) output.Append("\n\n");
+            output.Append(block.Kind == ChatBlockKind.Code ? block.Text : InlineText(block));
+        }
+        return output.ToString();
+    }
+
+    internal static string InlineText(ChatBlock block)
+    {
+        if (block.Inlines is not { Count: > 0 } inlines) return block.Text;
+        var text = new StringBuilder();
+        foreach (var span in inlines) text.Append(span.Text);
+        return text.ToString();
+    }
+
     private static IReadOnlyList<ChatInlineSpan> ParseInline(string text)
     {
         var spans = new List<ChatInlineSpan>();
