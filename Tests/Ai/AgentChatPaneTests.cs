@@ -1116,6 +1116,169 @@ public class AgentChatPaneTests
         });
     }
 
+    [Fact]
+    public void Pane_HistoryWalksSentPromptsAndKeepsTheUnsentDraft()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+
+            pane.Composer.Text = "first prompt";
+            Assert.True(pane.HandleComposerKey(Key.Enter, ModifierKeys.None));
+            pane.Composer.Text = "second prompt";
+            Assert.True(pane.HandleComposerKey(Key.Enter, ModifierKeys.None));
+            Assert.Equal(["first prompt", "second prompt"], pane.History);
+
+            pane.Composer.Text = "half typed draft";
+            Assert.True(pane.HandleComposerKey(Key.Up, ModifierKeys.None));
+            Assert.Equal("second prompt", pane.Composer.Text);
+            Assert.True(pane.HandleComposerKey(Key.Up, ModifierKeys.None));
+            Assert.Equal("first prompt", pane.Composer.Text);
+            // An edit of a recalled prompt is not written back into the history.
+            pane.Composer.Text = "first prompt edited";
+            Assert.Equal(["first prompt", "second prompt"], pane.History);
+            Assert.True(pane.HandleComposerKey(Key.Down, ModifierKeys.None));
+            Assert.Equal("second prompt", pane.Composer.Text);
+            Assert.True(pane.HandleComposerKey(Key.Down, ModifierKeys.None));
+            Assert.Equal("half typed draft", pane.Composer.Text);
+        });
+    }
+
+    [Fact]
+    public void Pane_DraftSurvivesAPaneDisposeAndRecreate()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var cardId = Guid.NewGuid();
+            AgentChatDraftStore.Clear(cardId);
+            var source = new FakeChatSource();
+            var pane = new AgentChatPane(new MockAgentSessionManager(), cardId,
+                new MockAgentSessionManager().DefaultAgent, source);
+            pane.Attach(false).GetAwaiter().GetResult();
+            pane.Composer.Text = "unsent text pushed through the developer role";
+            pane.Dispose();
+
+            var reopenedSource = new FakeChatSource();
+            using var reopened = new AgentChatPane(new MockAgentSessionManager(), cardId,
+                new MockAgentSessionManager().DefaultAgent, reopenedSource);
+            Assert.Equal("unsent text pushed through the developer role", reopened.Composer.Text);
+            AgentChatDraftStore.Clear(cardId);
+        });
+    }
+
+    [Fact]
+    public void Pane_FileCompletionIsBoundedAndAcceptsAFile()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            string root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "cwc-complete-" + Guid.NewGuid().ToString("N"));
+            System.IO.Directory.CreateDirectory(System.IO.Path.Combine(root, "src"));
+            System.IO.File.WriteAllText(System.IO.Path.Combine(root, "src", "App.cs"), "class App {}");
+            System.IO.File.WriteAllText(System.IO.Path.Combine(root, "readme.md"), "notes");
+            try
+            {
+                var source = new FakeChatSource();
+                using var pane = CreatePane(source);
+                pane.WorkingFolder = root;
+                pane.Attach(false).GetAwaiter().GetResult();
+
+                pane.Composer.Text = "explain @App";
+                Assert.True(pane.IsCompletionOpen);
+                Assert.Contains("src/App.cs", pane.CompletionItems);
+                // Enter accepts the completion and never sends the partial prompt.
+                Assert.True(pane.HandleComposerKey(Key.Enter, ModifierKeys.None));
+                Assert.Null(source.LastSent);
+                Assert.Contains("@src/App.cs ", pane.Composer.Text);
+                Assert.False(pane.IsCompletionOpen);
+
+                // Escape cancels a completion without sending.
+                pane.Composer.Text = "read @re";
+                Assert.True(pane.IsCompletionOpen);
+                Assert.True(pane.HandleComposerKey(Key.Escape, ModifierKeys.None));
+                Assert.False(pane.IsCompletionOpen);
+                Assert.Equal("read @re", pane.Composer.Text);
+            }
+            finally
+            {
+                System.IO.Directory.Delete(root, recursive: true);
+            }
+        });
+    }
+
+    [Fact]
+    public void Pane_SlashPaletteRunsAnExistingActionAndSendsUnknownTextLiterally()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+
+            pane.Composer.Text = "/cl";
+            Assert.True(pane.IsCompletionOpen);
+            Assert.Equal(["/clear"], pane.CompletionItems);
+            pane.AcceptCompletion();
+            Assert.Equal(1, source.ClearCount);
+            Assert.Equal("", pane.Composer.Text);
+
+            // A slash word that matches nothing is an ordinary prompt.
+            pane.Composer.Text = "/notacommand";
+            Assert.False(pane.IsCompletionOpen);
+            Assert.True(pane.HandleComposerKey(Key.Enter, ModifierKeys.None));
+            Assert.Equal("/notacommand", source.LastSent);
+        });
+    }
+
+    [Fact]
+    public void Pane_AttachmentAppendsThePathAsContext()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Composer.Text = "look at this";
+
+            pane.AttachFile(@"C:\work\Program.cs");
+
+            Assert.Contains("look at this", pane.Composer.Text);
+            Assert.Contains("Attached file: C:\\work\\Program.cs", pane.Composer.Text);
+        });
+    }
+
+    [Fact]
+    public void Pane_SizeHintAppearsNearThePromptLimit()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            Assert.Equal(Visibility.Collapsed, pane.SizeHint.Visibility);
+
+            pane.Composer.Text = new string('x', 8_100);
+
+            Assert.Equal(Visibility.Visible, pane.SizeHint.Visibility);
+            Assert.Contains("8100 / 10000", pane.SizeHint.Text);
+        });
+    }
+
+    [Fact]
+    public void Pane_ComposerGrowsToFortyPercentOfThePaneHeight()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            var host = new Border { Width = 400, Height = 600, Child = pane };
+            host.Measure(new Size(400, 600));
+            host.Arrange(new Rect(0, 0, 400, 600));
+            pane.UpdateLayout();
+
+            Assert.Equal(240, pane.ComposerMaxHeight, 3);
+        });
+    }
+
     private static string DocumentText(System.Windows.Controls.RichTextBox host) =>
         new System.Windows.Documents.TextRange(host.Document.ContentStart, host.Document.ContentEnd).Text;
 
