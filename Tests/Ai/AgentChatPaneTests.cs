@@ -371,6 +371,7 @@ public class AgentChatPaneTests
             };
             view.Measure(new Size(500, 800));
             view.Arrange(new Rect(0, 0, 500, 800));
+            view.UpdateLayout();
 
             Assert.Equal(ChatRowLayout.User, view.Layout);
             Assert.NotNull(view.Bubble);
@@ -379,6 +380,23 @@ public class AgentChatPaneTests
             Assert.True(view.Bubble.ActualWidth <= 500 * AgentChatLayout.UserBubbleWidthRatio + 1,
                 $"bubble width {view.Bubble.ActualWidth}");
             Assert.True(view.Bubble.ActualWidth > 0);
+        });
+    }
+
+    [Fact]
+    public void EntryView_ShortPromptBubbleSizesToItsText()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var view = new AgentChatEntryView { Entry = Entry(ChatRole.User, "hi") };
+            view.Measure(new Size(500, 800));
+            view.Arrange(new Rect(0, 0, 500, 800));
+            view.UpdateLayout();
+
+            Assert.NotNull(view.Bubble);
+            Assert.True(view.Bubble!.ActualWidth > 0);
+            Assert.True(view.Bubble.ActualWidth < 160, $"bubble width {view.Bubble.ActualWidth}");
+            Assert.Equal(HorizontalAlignment.Right, view.Bubble.HorizontalAlignment);
         });
     }
 

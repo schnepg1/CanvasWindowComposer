@@ -49,6 +49,7 @@ internal sealed class AgentChatEntryView : Grid
     private ChatMarkdownSnapshot? _snapshot;
     private Guid _entryId;
     private ChatRowLayout? _chromeLayout;
+    private double _lastRowWidth;
     private DispatcherTimer? _copiedResetTimer;
 
     public AgentChatEntryView()
@@ -192,6 +193,56 @@ internal sealed class AgentChatEntryView : Grid
         _truncatedMark.Visibility = entry.Truncated ? Visibility.Visible : Visibility.Collapsed;
         _copyButton.Content = "Copy";
         _copyButton.Visibility = entry.Role == ChatRole.System ? Visibility.Collapsed : Visibility.Visible;
+        SizeBubble();
+    }
+
+    protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
+    {
+        base.OnRenderSizeChanged(sizeInfo);
+        SizeBubble();
+    }
+
+    /// <summary>
+    /// Sizes the prompt bubble to its text, capped at the readable fraction of the row. The
+    /// text host reports the whole available width as its desired width, so the bubble needs
+    /// an explicit width; otherwise a one-word prompt would still be a wide block.
+    /// </summary>
+    private void SizeBubble()
+    {
+        if (_bubble is null)
+        {
+            return;
+        }
+
+        double rowWidth = ActualWidth > 0 ? ActualWidth : _lastRowWidth;
+        if (rowWidth <= 0)
+        {
+            _bubble.ClearValue(WidthProperty);
+            return;
+        }
+        _lastRowWidth = rowWidth;
+
+        double padding = _bubble.Padding.Left + _bubble.Padding.Right;
+        double cap = Math.Max(AgentChatLayout.MinimumUserBubbleWidth, rowWidth * AgentChatLayout.UserBubbleWidthRatio) - padding;
+        double textWidth = MeasurePromptWidth(cap);
+        _bubble.Width = Math.Ceiling(Math.Min(cap, textWidth)) + padding;
+    }
+
+    private double MeasurePromptWidth(double cap)
+    {
+        string text = MessageCopyPayload.TrimEnd('\n');
+        if (text.Length == 0) return AgentChatLayout.MinimumUserBubbleWidth;
+        double fontSize = TextElement.GetFontSize(this);
+        if (fontSize <= 0) fontSize = 13;
+        var typeface = new Typeface(TextElement.GetFontFamily(this), FontStyles.Normal,
+            FontWeights.Normal, FontStretches.Normal);
+        var formatted = new FormattedText(text, System.Globalization.CultureInfo.CurrentUICulture,
+            FlowDirection.LeftToRight, typeface, fontSize, MissionControlTheme.TextPrimary,
+            1.0)
+        {
+            MaxTextWidth = Math.Max(40, cap)
+        };
+        return Math.Max(40, Math.Min(cap, formatted.WidthIncludingTrailingWhitespace));
     }
 
     private void Reset()
@@ -238,20 +289,7 @@ internal sealed class AgentChatEntryView : Grid
                 HorizontalAlignment = HorizontalAlignment.Right,
                 Child = body
             };
-            // The prompt sits in the right column, so the bubble can never span the viewport
-            // and there is no width calculation or binding on the hot path.
-            var columns = new Grid();
-            columns.ColumnDefinitions.Add(new ColumnDefinition
-            {
-                Width = new GridLength(1 - AgentChatLayout.UserBubbleWidthRatio, GridUnitType.Star)
-            });
-            columns.ColumnDefinitions.Add(new ColumnDefinition
-            {
-                Width = new GridLength(AgentChatLayout.UserBubbleWidthRatio, GridUnitType.Star)
-            });
-            Grid.SetColumn(_bubble, 1);
-            columns.Children.Add(_bubble);
-            _root.Children.Add(columns);
+            _root.Children.Add(_bubble);
         }
         else
         {
@@ -661,6 +699,9 @@ internal static class AgentChatLayout
 {
     /// <summary>A prompt bubble never grows past this fraction of the transcript width.</summary>
     internal const double UserBubbleWidthRatio = 0.78;
+
+    /// <summary>A prompt bubble never shrinks past this width, so a glyph stays readable.</summary>
+    internal const double MinimumUserBubbleWidth = 48;
 }
 
 /// <summary>The single code palette. Unknown kinds keep the default code colour.</summary>
