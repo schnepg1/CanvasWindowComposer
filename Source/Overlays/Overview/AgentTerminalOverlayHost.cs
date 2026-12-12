@@ -22,6 +22,7 @@ internal sealed class AgentTerminalOverlayHost
     private readonly Func<bool> _isDisposed;
     private readonly Action<Guid> _collapse;
     private readonly Action<Guid, AgentConsoleMode> _setMode;
+    private readonly Func<Guid, string, bool>? _fork;
 
     private readonly Dictionary<Guid, AgentTerminalOverlayWindow> _open = new();
 
@@ -33,7 +34,8 @@ internal sealed class AgentTerminalOverlayHost
         Func<bool> clampBelowTaskbar,
         Func<bool> isDisposed,
         Action<Guid> collapse,
-        Action<Guid, AgentConsoleMode> setMode)
+        Action<Guid, AgentConsoleMode> setMode,
+        Func<Guid, string, bool>? fork = null)
     {
         _sessions = sessions;
         _layers = layers;
@@ -44,6 +46,7 @@ internal sealed class AgentTerminalOverlayHost
         _isDisposed = isDisposed;
         _collapse = collapse;
         _setMode = setMode;
+        _fork = fork;
     }
 
     internal IReadOnlyDictionary<Guid, AgentTerminalOverlayWindow> Open => _open;
@@ -75,7 +78,9 @@ internal sealed class AgentTerminalOverlayHost
         var profile = sessions.FindAgent(card.AgentRole);
         var overlay = new AgentTerminalOverlayWindow(sessions, cardId, profile,
             onCollapse: () => _collapse(cardId),
-            mode: card.AgentConsoleMode)
+            mode: card.AgentConsoleMode,
+            workingFolder: card.AgentWorkingFolder,
+            fork: transcript => ForkChat(cardId, transcript))
         {
             ClampBelowTaskbar = _clampBelowTaskbar
         };
@@ -93,6 +98,9 @@ internal sealed class AgentTerminalOverlayHost
         overlay.Focus();
         return overlay;
     }
+
+    private bool ForkChat(Guid cardId, string transcript) =>
+        _fork is { } fork && fork(cardId, transcript);
 
     internal void Close(Guid cardId)
     {

@@ -75,6 +75,8 @@ internal sealed class MissionControlWindow : FluentWindow
     internal Button? ResendContextButton => _resendContext;
     internal TextBox? DirectoryInput => _directoryInput;
     internal AgentRuntimeView? RuntimeView => _runtimeView;
+    internal IAgentConsolePane? TerminalPane => _terminalPane;
+    internal Button? WatchButton => _watchButton;
 
     public MissionControlWindow(IntPtr owner, IAgentSessionManager herdr)
     {
@@ -726,8 +728,11 @@ internal sealed class MissionControlWindow : FluentWindow
             if (_terminalPane == null)
             {
                 var profile = _herdr.FindAgent(card.Layout.AgentRole);
+                // The chat pane resolves its changed-file chips against this folder. Without
+                // it every chip claims the file is outside the card folder, which is false.
                 _terminalPane = AgentConsolePaneFactory.Create(
-                    _herdr, card.Id, profile, card.Layout.AgentConsoleMode);
+                    _herdr, card.Id, profile, card.Layout.AgentConsoleMode,
+                    folder ?? card.Layout.AgentWorkingFolder);
                 _terminalPane.StatusChanged += message => _feedback.Text = message;
                 _terminalHost.Child = _terminalPane.Visual;
                 settingsCard.Visibility = Visibility.Collapsed;

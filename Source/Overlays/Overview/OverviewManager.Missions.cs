@@ -435,6 +435,37 @@ internal sealed partial class OverviewManager
         return subagent;
     }
 
+    /// <summary>
+    /// Forks a chat transcript into a new agent card. The new card is placed with the subagent
+    /// planner and receives the transcript prefix as its first prompt. The source card, its
+    /// transcript and its git state stay untouched, and no worktree is created.
+    /// </summary>
+    internal bool ForkAgentChat(Guid cardId, string transcript)
+    {
+        if (_disposed || _annotationDocument is not { } document || string.IsNullOrWhiteSpace(transcript))
+            return false;
+        if (document.Items.FirstOrDefault(item => item.Id == cardId && MissionAgentCard.IsCard(item)) is not { } parent)
+            return false;
+
+        var placement = SubagentPlacementPlanner.PlanPlacement(
+            parent.Bounds, GetPlacementObstacles(parent.DesktopId, parent.Id),
+            GetContainerZoneForCard(parent), AgentCardScale.CardScale);
+        string name = string.IsNullOrWhiteSpace(parent.Text) ? "Agent" : parent.Text.Trim();
+        var template = AgentTemplateStore.ExtractFromCard(name + " (fork)", parent, document);
+        if (CreateAgentCardFromTemplate(template, new CanvasPoint(placement.X, placement.Y)) is not { } card)
+            return false;
+
+        if (!string.IsNullOrWhiteSpace(parent.AgentWorkingFolder)
+            && document.Items.FirstOrDefault(item => item.Id == card.Id) is { } created)
+        {
+            document.Update(created with { AgentWorkingFolder = parent.AgentWorkingFolder });
+            SaveAndReconcileAgentCards();
+        }
+
+        _ = SubmitAgentTaskAsync(card.Id, transcript);
+        return true;
+    }
+
     internal AgentTemplate? SaveCardAsTemplate(CanvasAnnotation card, string templateName)
     {
         if (_disposed || string.IsNullOrWhiteSpace(templateName)) return null;

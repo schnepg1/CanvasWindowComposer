@@ -281,6 +281,221 @@ public class ChatTranscriptEngineTests
     }
 
     [Fact]
+    public void ToolStepStaysRunningUntilTheAnswerStartsAndThenHasADuration()
+    {
+        var clock = new FakeClock();
+        var engine = new ChatTranscriptEngine(clock);
+        engine.NoteSentPrompt("q");
+        clock.Now += TimeSpan.FromSeconds(2);
+        engine.Feed("\u23FA running tests\n");
+
+        var step = Assert.Single(engine.Snapshot(), entry => entry.Role == ChatRole.Tool);
+        Assert.Equal(ChatToolStepState.Running, step.ToolState);
+        Assert.Equal(clock.Now, step.StartedAt);
+        Assert.Null(step.CompletedAt);
+        Assert.Null(step.Duration);
+
+        clock.Now += TimeSpan.FromSeconds(3);
+        engine.Feed("all tests passed\n");
+
+        step = Assert.Single(engine.Snapshot(), entry => entry.Role == ChatRole.Tool);
+        Assert.Equal(ChatToolStepState.Done, step.ToolState);
+        Assert.Equal(TimeSpan.FromSeconds(3), step.Duration);
+    }
+
+    [Fact]
+    public void AToolStepThatNeverEndsStaysRunning()
+    {
+        var clock = new FakeClock();
+        var engine = new ChatTranscriptEngine(clock);
+        engine.NoteSentPrompt("q");
+        engine.Feed("\u23FA long running tool\n");
+
+        clock.Now += TimeSpan.FromHours(1);
+        engine.Tick(clock.Now);
+
+        var step = Assert.Single(engine.Snapshot(), entry => entry.Role == ChatRole.Tool);
+        Assert.Equal(ChatToolStepState.Running, step.ToolState);
+        Assert.Null(step.CompletedAt);
+    }
+
+    [Fact]
+    public void AFailedToolStepIsMarkedFailed()
+    {
+        var clock = new FakeClock();
+        var engine = new ChatTranscriptEngine(clock);
+        engine.NoteSentPrompt("q");
+        engine.Feed("\u2717 build failed\n");
+        engine.Feed("the answer\n");
+
+        var step = Assert.Single(engine.Snapshot(), entry => entry.Role == ChatRole.Tool);
+        Assert.Equal(ChatToolStepState.Failed, step.ToolState);
+        Assert.NotNull(step.CompletedAt);
+    }
+
+    [Fact]
+    public void CompleteClosesAnOpenToolStep()
+    {
+        var clock = new FakeClock();
+        var engine = new ChatTranscriptEngine(clock);
+        engine.NoteSentPrompt("q");
+        engine.Feed("\u23FA tool output\n");
+
+        engine.Complete();
+
+        var step = Assert.Single(engine.Snapshot(), entry => entry.Role == ChatRole.Tool);
+        Assert.Equal(ChatToolStepState.Done, step.ToolState);
+        Assert.NotNull(step.Duration);
+    }
+
+    [Fact]
+    public void ACancelledToolStepIsNotRecordedAsDone()
+    {
+        var clock = new FakeClock();
+        var engine = new ChatTranscriptEngine(clock);
+        engine.NoteSentPrompt("q");
+        clock.Now += TimeSpan.FromSeconds(2);
+        engine.Feed("\u23FA running tests\n");
+
+        clock.Now += TimeSpan.FromSeconds(5);
+        engine.Cancel();
+
+        var step = Assert.Single(engine.Snapshot(), entry => entry.Role == ChatRole.Tool);
+        Assert.Equal(ChatToolStepState.Cancelled, step.ToolState);
+        Assert.Equal(TimeSpan.FromSeconds(5), step.Duration);
+    }
+
+    [Fact]
+    public void ToolOutputProducesFileChangesOnlyForTheCurrentTurn()
+    {
+        var clock = new FakeClock();
+        var engine = new ChatTranscriptEngine(clock);
+        engine.NoteSentPrompt("q");
+        engine.Feed("\u23FA apply patch\n");
+        // The diff lines carry no tool prefix, so they land in the answer and are read when it
+        // finishes. A tool step reads its own text when it closes.
+        engine.Feed("+++ b/src/App.cs\n");
+        engine.Feed("@@ -1 +1 @@\n");
+        engine.Feed("-old\n");
+        engine.Feed("+new\n");
+        clock.Now += TimeSpan.FromSeconds(1);
+        engine.Tick(clock.Now);
+
+        var change = Assert.Single(engine.CurrentTurnFileChanges());
+        Assert.Equal("src/App.cs", change.Path);
+        Assert.Equal(1, change.Insertions);
+        Assert.Equal(1, change.Deletions);
+
+        engine.NoteSentPrompt("next turn");
+        Assert.Empty(engine.CurrentTurnFileChanges());
+    }
+
+    [Fact]
+    public void TruncateFromDropsTheNamedEntryAndEveryLaterEntry()
+    {
+        var engine = new ChatTranscriptEngine(new FakeClock());
+        engine.NoteSentPrompt("first");
+        engine.Feed("first answer\n");
+        engine.NoteSentPrompt("second");
+        engine.Feed("second answer\n");
+        var secondPrompt = engine.Snapshot().Last(entry => entry.Role == ChatRole.User);
+
+        Assert.True(engine.TruncateFrom(secondPrompt.Id));
+
+        var entries = engine.Snapshot();
+        Assert.DoesNotContain(entries, entry => entry.Text.Contains("second"));
+        Assert.Contains(entries, entry => entry.Role == ChatRole.User && entry.Text == "first");
+        Assert.Contains(entries, entry => entry.Role == ChatRole.Assistant && entry.Text.Contains("first answer"));
+        Assert.Contains(engine.DrainDeltas(), delta => delta.Kind == ChatTranscriptChangeKind.Remove);
+
+        engine.Feed("after truncation\n");
+        Assert.Contains(engine.Snapshot(), entry => entry.Role == ChatRole.Assistant
+            && entry.Text.Contains("after truncation"));
+    }
+
+    [Fact]
+    public void TruncateFromAnUnknownEntryChangesNothing()
+    {
+        var engine = new ChatTranscriptEngine(new FakeClock());
+        engine.NoteSentPrompt("q");
+        int before = engine.Snapshot().Count;
+
+        Assert.False(engine.TruncateFrom(Guid.NewGuid()));
+
+        Assert.Equal(before, engine.Snapshot().Count);
+    }
+
+    [Fact]
+    public void MarkSupersededAndFindPrecedingPromptSupportRetry()
+    {
+        var engine = new ChatTranscriptEngine(new FakeClock());
+        engine.NoteSentPrompt("ask");
+        engine.Feed("answer\n");
+        var answer = Assert.Single(engine.Snapshot(), entry => entry.Role == ChatRole.Assistant);
+
+        Assert.Equal("ask", engine.FindPrecedingPrompt(answer.Id));
+        engine.MarkSuperseded(answer.Id);
+
+        Assert.True(Assert.Single(engine.Snapshot(), entry => entry.Role == ChatRole.Assistant).Superseded);
+        Assert.Null(engine.FindPrecedingPrompt(Guid.NewGuid()));
+    }
+
+    [Fact]
+    public void ForkTranscriptCarriesThePrefixUpToTheEntry()
+    {
+        var engine = new ChatTranscriptEngine(new FakeClock());
+        engine.NoteSentPrompt("fix the build");
+        engine.Feed("looking at it\n");
+        engine.NoteSentPrompt("and the tests");
+        engine.Feed("tests next\n");
+        var firstAnswer = engine.Snapshot().First(entry => entry.Role == ChatRole.Assistant);
+
+        string prefix = engine.ForkTranscript(firstAnswer.Id);
+
+        Assert.Contains("User: fix the build", prefix);
+        Assert.Contains("Assistant: looking at it", prefix);
+        Assert.DoesNotContain("and the tests", prefix);
+        Assert.Empty(engine.ForkTranscript(Guid.NewGuid()));
+    }
+
+    [Fact]
+    public void PendingCommandIsRecordedForTheApprovalCardOnly()
+    {
+        var engine = new ChatTranscriptEngine(new FakeClock());
+        engine.NoteSentPrompt("run it");
+
+        engine.MarkSendResult(ChatDelivery.ConfirmationRequired, "Delivery could not be confirmed.", "rm -rf build");
+
+        var user = Assert.Single(engine.Snapshot(), entry => entry.Role == ChatRole.User);
+        Assert.Equal(ChatDelivery.ConfirmationRequired, user.Delivery);
+        Assert.Equal("rm -rf build", user.PendingCommand);
+    }
+
+    [Fact]
+    public void AppendFileDiffAddsADiffBlock()
+    {
+        var engine = new ChatTranscriptEngine(new FakeClock());
+
+        engine.AppendFileDiff("src/App.cs", "@@ -1 +1 @@\n-old\n+new");
+
+        var entry = Assert.Single(engine.Snapshot(), e => e.Role == ChatRole.FileDiff);
+        Assert.Contains("```diff", entry.Text);
+        Assert.Contains("Changes in src/App.cs", entry.Text);
+    }
+
+    [Fact]
+    public void AppendFileDiffReplacesTheSamePathInsteadOfDuplicatingIt()
+    {
+        var engine = new ChatTranscriptEngine(new FakeClock());
+
+        engine.AppendFileDiff("src/App.cs", "@@ -1 +1 @@\n-old\n+new");
+        engine.AppendFileDiff("src/App.cs", "@@ -1 +1 @@\n-old\n+newer");
+
+        var entry = Assert.Single(engine.Snapshot(), e => e.Role == ChatRole.FileDiff);
+        Assert.Contains("+newer", entry.Text);
+    }
+
+    [Fact]
     public void MarkdownParsesFencedAndInlineCode()
     {
         var blocks = ChatMarkdown.Parse("Use `code` here.\n```cs\nvar x = 1;\n```");

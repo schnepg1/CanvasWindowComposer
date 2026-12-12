@@ -251,7 +251,7 @@ Branch: `agent/agent-ui-phase2-interaction` · Worktree: `..\CanvasWindowCompose
 Order: `P2-02` before `P2-01` (retry re-uses the step model) and before `P2-04`
 (turn strip needs step boundaries). `P2-03` can run in parallel with `P2-04`.
 
-### [ ] P2-01 — Message actions: retry/regenerate, edit-and-resend, copy answer, fork
+### [x] P2-01 — Message actions: retry/regenerate, edit-and-resend, copy answer, fork
 - **Why**: gap 4.
 - **Build**: a hover/focus action row on assistant and user messages.
   `Retry` re-sends the preceding user prompt through the existing
@@ -268,13 +268,17 @@ Order: `P2-02` before `P2-01` (retry re-uses the step model) and before `P2-04`
   (fork path), tests.
 - **Owner**: Programmer. **Deps**: `P1-02`, `P2-02`.
 - **Accept**: retry sends exactly one prompt and never changes the original
-  user entry; edit truncates only later entries; fork yields a new card id with
-  the same prefix and leaves the original transcript byte-identical; actions are
-  absent while the turn is streaming (except `Copy`).
+  user entry; edit drops the edited entry **and** everything after it before the
+  edited prompt is sent again (the truncation is inclusive, so the old prompt is
+  not shown twice), and an edit that is left unfinished — detach, watch, clear,
+  retry, a transcript reset or an emptied composer — never truncates a later
+  prompt; fork yields a new card id with the same prefix as its first prompt and
+  leaves the original transcript byte-identical; actions are absent while the
+  turn is streaming (except `Copy`).
 - **Verify**: engine tests for `TruncateFrom`; pane tests for action
   availability; build; the chat test run from `P1-01`.
 
-### [ ] P2-02 — Tool step cards: status, duration, collapsible output
+### [x] P2-02 — Tool step cards: status, duration, collapsible output
 - **Why**: gap 5. Tool work is the most useful context and it is unreadable today.
 - **Build**: model tool steps explicitly: extend the transcript model with
   `ToolStepState { Running, Done, Failed }`, `StartedAt`, `CompletedAt` and an
@@ -292,7 +296,7 @@ Order: `P2-02` before `P2-01` (retry re-uses the step model) and before `P2-04`
 - **Verify**: engine tests for state stamps and duration; pane test for
   collapsed/expanded content; build; chat test run.
 
-### [ ] P2-03 — Approval card for `ConfirmationRequired` (show the pending command, approve/deny)
+### [x] P2-03 — Approval card for `ConfirmationRequired` (show the pending command, no decision)
 - **Why**: gap 6. Today only the status label changes (`AgentChatPane.cs:473`).
 - **Decision (owner, settled): option (b).** The approval card ships with an
   honest "no approval channel" state. Do not fake a decision. Do not add a real
@@ -323,7 +327,7 @@ Order: `P2-02` before `P2-01` (retry re-uses the step model) and before `P2-04`
   source and a decision call on the agent session contract. Do not start it in
   this project until the owner says so.
 
-### [ ] P2-04 — Per-turn changed-file strip and diff block
+### [x] P2-04 — Per-turn changed-file strip and diff block
 - **Why**: gap 7.
 - **Build**: UI-free `ChatFileChanges.Parse(text)` that reads unified diffs and
   `*** Begin Patch` sections from tool output into
@@ -585,10 +589,11 @@ git worktree add "..\CanvasWindowComposer-agent-ui-phase<n>-<name>" -b "agent/ag
 | P1-01 fix | `agent/agent-ui-phase1-foundation` | `1933378` | `TestResults/run-20261212-140321-20920` | Review iteration 1, item 3 (owner decision). Every block host is a tab stop; selection stays per block, and per-message/per-code-block Copy covers larger ranges. The accept line above is restated to match. |
 | P1-02 measure | `agent/agent-ui-phase1-foundation` | `ef2ac3f` | `TestResults/run-20261212-140132-18932` | Review iteration 1, item 4. Real numbers with 500 entries in a 640x480 host: 261 ms build+layout, 4 realized containers, 6 live text hosts, 0 ms scroll to end, 1 377 KB managed memory. Measured in one process; the numbers include JIT warm-up of the row template. |
 | Review minors | `agent/agent-ui-phase1-foundation` | `fc78ad4` | `TestResults/run-20261212-140321-20920` | Review iteration 1, items 5 and 6 in one commit: the CS8604 fix, the Copied label, dead `TableText` code, the dead `font` parameter, link label emphasis, whitespace hrefs and the exact rebuilt-block count. |
-| P2-01 | | | | |
-| P2-02 | | | | |
-| P2-03 | | | | |
-| P2-04 | | | | |
+| P2-01 | `agent/agent-ui-phase2-interaction` | `c0259ac` | `TestResults/run-20261212-144035-21412` | Retry, Edit and Fork are view actions; Copy is unchanged. `TruncateFrom(Guid)` is **inclusive**: it drops the named entry and everything after it, because the edited prompt is re-sent as a new entry. Fork hands the transcript prefix to `OverviewManager.ForkAgentChat`, which creates the card with `AgentTemplateCardFactory` + `SubagentPlacementPlanner` and submits the prefix as the new card's first prompt; the new card starts its own session, so the rows are not copied as transcript entries. No worktree, no change to the source card. |
+| P2-02 | `agent/agent-ui-phase2-interaction` | `c0259ac` | `TestResults/run-20261212-144035-21412` | One step owns one entry: consecutive tool-prefixed lines still group into one entry, so the fold-out has real output. The step is Running from its first line until the first non-tool line, `Complete()` or `Cancel()`; it is not closed by the quiet window, so a step that never ends keeps its live duration. Failed is read from a leading `✗`/`✘`/`⚠` glyph only. Duration text is formatted with `InvariantCulture` so `1.2 s` does not become `1,2 s` on a German locale. |
+| P2-03 | `agent/agent-ui-phase2-interaction` | `c0259ac` | `TestResults/run-20261212-144035-21412` | No delivery result carried a command, so `MarkSendResult` gained an optional `pendingCommand` display parameter and the card shows the honest "no approval channel" notice when it is absent. No `AgentApprovalRequest`, no `Approve`/`Deny` control, no decision path. `ConfirmationRequired` is still labelled as an unconfirmed delivery. |
+| P2-04 | `agent/agent-ui-phase2-interaction` | `c0259ac` | module run (`dotnet test Tests/Ai/Module/CanvasDesktop.Ai.Tests.csproj`, 219/219) | No general file-open helper existed; `AiServices.OpenFile` sits next to `OpenBrowser` and is called only after the path is resolved inside the card folder. The strip is a pane row above the composer, not a transcript row; the diff block is a `ChatRole.FileDiff` entry rendered with the assistant shape and the `diff` tokens. File changes are parsed once per finished entry, never per delta. |
+| P2 review 1 | `agent/agent-ui-phase2-interaction` | `fefee3a` | `TestResults/run-20261212-151458-19560` (52 module + 82 main) | Review iteration 1: the three Majors (edit cue lifecycle, Mission Control working folder, bubble fits the action row) and five Minors (cancelled step state, idempotent diff row, six deviations, fork-card test). 9 new tests. Build 0 errors, 1 pre-existing warning; module 221/221. The full serialized suite was **not** re-run for this fix. |
 | P3-01 | | | | |
 | P3-02 | | | | |
 | P3-03 | | | | |
@@ -661,6 +666,94 @@ git worktree add "..\CanvasWindowComposer-agent-ui-phase<n>-<name>" -b "agent/ag
 - Worktrees left in place for the Branch Cleaner: the phase 1 foundation worktree
   and the review worktree. `CWC-postmerge-phase1` and `CWC-baseline-8f55ba0` are
   merger scratch worktrees and can go with them.
+
+### Phase 2 gate result (Programmer)
+
+- Build inside the phase 2 worktree: `dotnet restore CanvasDesktop.slnx --locked-mode`
+  then `dotnet build CanvasDesktop.slnx -c Release --no-restore` — 0 errors,
+  1 warning (the pre-existing `xUnit2013` in `Tests/Workspace/WorkspaceLinkCandidateTests.cs`).
+- Module suite: 219 of 219 pass (`dotnet test Tests/Ai/Module/CanvasDesktop.Ai.Tests.csproj`),
+  16 of them new (tool step state and duration, `TruncateFrom`, supersede, fork prefix,
+  turn file changes, diff block, changed-file parser).
+- Focused pane run `TestResults/run-20261212-144035-21412`: 42 of 42 `AgentChatPaneTests`
+  pass. `AgentLiveContextUpdateTests` + `SubsystemLayeringTests` together: 16 of 16 pass.
+- Full serialized suite `TestResults/run-20261212-143404-7796`: **33 failing**
+  (26 unit, 7 native), runner verdict `FAILED: unit tests; native tests`.
+- Baseline for the same machine, measured on unmodified `0f7e80e` in its own worktree
+  (`CWC-baseline-0f7e80e`): `TestResults/run-20261212-144156-5792` — **27 failing**
+  (20 unit, 7 native). The 29-failure figure in the task brief is from an earlier
+  session; 27 is the measured number here, so the phase 2 run is 33 against 27.
+- Set difference, checked case by case (nothing else differs):
+  - **Fail on both trees, alone too** (environment baseline, not phase 2):
+    `WebResourcePlacementNativeTests.SmallWorkAreaCanZoomOutAndPanWithoutCancellingPlacement`
+    (both cases), `OverviewWindowInteractionIntegrationTests.InteractControlWheelPansCanvasWithoutActivatingApp`,
+    `OverviewToolIntegrationTests.WindowDoubleClickStillNavigatesAfterTheSecondMouseDownAcquiresOwnership`,
+    `PlaceholderIconRenderingTests.CloseUpFolderUsesADpiSizedIconAboveItsTitleAndOverviewCachesOnlyText`.
+  - **Full-run only, pass alone on phase 2** (load flakes):
+    `TeamPodTests.FluentBadgeContainsStateAndDetailAndRendersAtNarrowWidths` (5 cases) and
+    `AgentCardRefactoringTests.NearbyZoomFramesReuseTelemetryArtworkAtTheirExactRowWidths`.
+    The five-class re-run on phase 2 shows 68 pass and only the four native/overview
+    failures above.
+  - **Only in the baseline run** (known flaky):
+    `HerdrSessionsTests.ReadinessExpiryPreservesReportingTerminalWithoutSending(status: "blocked")`.
+- Net: **no phase 2 regression**. The extra three failures on the phase 2 run are load
+  flakes that pass alone, and the fourth is a baseline failure on both trees.
+- Visual behaviour was **not viewed**. The tool row, the action row, the approval card and
+  the changed-file strip are covered by view/pane tests only and need the `P4-02` pass.
+
+### Phase 2 deviations
+
+1. **One commit, not four.** `c0259ac` holds P2-01..P2-04. The items share the same
+   `ChatEntry` members, the same `AgentChatEntryView` chrome and the same pane state, so a
+   per-item split would leave three commits that do not compile. The commit body and the
+   progress-log rows map every item to its files and behaviour instead.
+2. **Fork seeds the prompt, not the rows.** The new card receives the prefix as its first
+   prompt; it has no seeded transcript, because a fresh card owns a fresh Herdr session and
+   a seeded history would not match its live output.
+3. **The approval card cannot show a command today.** Nothing in the delivery path carries
+   one. The field and the render path exist, and the honest unsupported notice is what the
+   user sees now.
+4. **`AiServices.OpenFile` is new.** No reusable file-open path existed for a local file.
+   It starts the shell for a path that was already resolved inside the card folder.
+5. **`TruncateFrom` is inclusive, not "later entries only".** It drops the edited prompt too,
+   because the edited text is sent again as a new entry and the old prompt would then show
+   twice. This replaces the earlier "truncates only later entries" wording in the P2-01
+   accept line.
+6. **A one-line tool step shows no `Output` button.** With a single line there is nothing to
+   fold out, so the row is the whole step. The button appears as soon as the step emits a
+   second line.
+
+### Phase 2 review iteration 1 (Reviewer `5ebf03b`, CHANGES_REQUESTED)
+
+All three Majors are fixed on `agent/agent-ui-phase2-interaction` in `fefee3a`. The
+Reviewer accepted all six deviations and named no blocker. Nothing visual was viewed.
+
+- **Major 1, an abandoned edit truncated the transcript.** The pending edit is now a
+  nullable id with one lifecycle. Every path that ends an edit without sending clears it:
+  `Attach` (which covers watch), `Disconnect`, `Clear`, `RetryAsync`, a `Reset` delta,
+  removal of the edited entry and an emptied composer. A stale id can no longer truncate a
+  later prompt. Tests: `Pane_AnAbandonedEditDoesNotTruncateALaterPrompt` (edit, detach,
+  watch, unrelated send, both entries intact) and `Pane_ClearingTheComposerCancelsTheEdit`.
+- **Major 2, the Mission Control host had no working folder.** `MissionControlWindow` now
+  passes its resolved folder (`folder ?? card.Layout.AgentWorkingFolder`) to the pane. All
+  three production creation sites pass a folder: the overlay constructor and `SetMode` use
+  `card.AgentWorkingFolder` through `AgentTerminalOverlayHost`, Mission Control uses its
+  resolved folder. A chip on a card that has no folder now says "This card has no working
+  folder" instead of the false "outside the card folder". Tests:
+  `ExpandedChatPaneUsesTheCardWorkingFolderForFileChips`,
+  `Pane_ChipWithoutAWorkingFolderSaysSoPlainly`.
+- **Major 3, the action row overflowed the user bubble.** `SizeBubble` takes the wider of
+  the prompt text and the measured action row, and refits when the row appears, disappears
+  or changes width (`Fork` hidden, a label becomes `Copied`, `Copied` resets). Test:
+  `EntryView_UserBubbleFitsItsActionRow` (500 px row, `hi` prompt: the bubble is at least
+  the action row, gets narrower when `Fork` hides and wider on `Copied`).
+- **Minors.** A stopped step has its own `ChatToolStepState.Cancelled`; the row shows `⊘`
+  and `Cancelled · <duration>`. `AppendFileDiff` replaces the last row for the same path, so
+  a repeated chip click does not duplicate it. The two missing deviations and the inclusive
+  accept line are above. A manager-level fork test was added:
+  `OverviewManager_ForkAgentChat_CreatesACardWithThePrefixAsItsFirstPrompt`.
+- **Left alone as instructed:** the fork prefix cap, the retry test's fake and the approval
+  card contract.
 
 ### Review iteration 1 (Reviewer `8d36990`, CHANGES_REQUESTED)
 

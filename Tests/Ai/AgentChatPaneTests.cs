@@ -631,6 +631,479 @@ public class AgentChatPaneTests
         });
     }
 
+    [Fact]
+    public void EntryView_ToolStepShowsGlyphLabelAndDuration()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var started = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+            var id = Guid.NewGuid();
+            var view = new AgentChatEntryView
+            {
+                Entry = new ChatEntry(id, ChatRole.Tool, ChatDelivery.None, "\u23FA dotnet test\nline two",
+                    false, false, ChatToolStepState.Running, started)
+            };
+
+            Assert.Equal("\u23FA dotnet test", view.ToolStepLabel);
+            Assert.StartsWith("Running ", view.ToolStepDuration);
+
+            view.RefreshElapsed(started.AddMilliseconds(1200));
+            Assert.Equal("Running 1.2 s", view.ToolStepDuration);
+
+            view.Entry = new ChatEntry(id, ChatRole.Tool, ChatDelivery.None, "\u23FA dotnet test\nline two",
+                false, false, ChatToolStepState.Done, started, started.AddMilliseconds(3400));
+            Assert.Equal("3.4 s", view.ToolStepDuration);
+        });
+    }
+
+    [Fact]
+    public void EntryView_ToolStepExpandsToSelectableOutputAndKeepsItsStateAcrossDeltas()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var started = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+            var id = Guid.NewGuid();
+            var view = new AgentChatEntryView
+            {
+                Entry = new ChatEntry(id, ChatRole.Tool, ChatDelivery.None, "\u23FA build\nline two",
+                    false, false, ChatToolStepState.Running, started)
+            };
+            Assert.False(view.ToolExpanded);
+            Assert.Null(view.ToolOutput);
+
+            view.ToolToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            Assert.True(view.ToolExpanded);
+            Assert.NotNull(view.ToolOutput);
+            Assert.True(view.ToolOutput!.IsReadOnly);
+            Assert.Contains("line two", DocumentText(view.ToolOutput));
+
+            // A new delta on the same entry keeps the fold-out open.
+            view.Entry = new ChatEntry(id, ChatRole.Tool, ChatDelivery.None, "\u23FA build\nline two\nline three",
+                false, false, ChatToolStepState.Running, started);
+
+            Assert.True(view.ToolExpanded);
+            Assert.Contains("line three", DocumentText(view.ToolOutput!));
+        });
+    }
+
+    [Fact]
+    public void EntryView_FailedToolStepKeepsItsStateWhileCollapsed()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var started = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+            var view = new AgentChatEntryView
+            {
+                Entry = new ChatEntry(Guid.NewGuid(), ChatRole.Tool, ChatDelivery.None, "\u2717 build failed",
+                    false, false, ChatToolStepState.Failed, started, started.AddSeconds(1))
+            };
+
+            Assert.Equal(ChatToolStepState.Failed, view.ToolState);
+            Assert.False(view.ToolExpanded);
+            Assert.Equal("\u2717 build failed", view.ToolStepLabel);
+            Assert.Equal("Failed \u00B7 1.0 s", view.ToolStepDuration);
+        });
+    }
+
+    [Fact]
+    public void EntryView_ActionsAreHiddenWhileStreamingAndCopyStays()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var id = Guid.NewGuid();
+            var view = new AgentChatEntryView
+            {
+                Entry = new ChatEntry(id, ChatRole.Assistant, ChatDelivery.None, "partial", true, false)
+            };
+
+            Assert.Equal(Visibility.Collapsed, view.RetryButton.Visibility);
+            Assert.Equal(Visibility.Collapsed, view.EditButton.Visibility);
+            Assert.Equal(Visibility.Collapsed, view.ForkButton.Visibility);
+            Assert.Equal(Visibility.Visible, view.CopyButton.Visibility);
+
+            view.Entry = new ChatEntry(id, ChatRole.Assistant, ChatDelivery.None, "finished", false, false);
+            Assert.Equal(Visibility.Visible, view.RetryButton.Visibility);
+            Assert.Equal(Visibility.Visible, view.ForkButton.Visibility);
+            Assert.Equal(Visibility.Collapsed, view.EditButton.Visibility);
+
+            view.ActionsEnabled = false;
+            Assert.Equal(Visibility.Collapsed, view.RetryButton.Visibility);
+            Assert.Equal(Visibility.Visible, view.CopyButton.Visibility);
+        });
+    }
+
+    [Fact]
+    public void EntryView_UserRowOffersEditAndNoRetry()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var view = new AgentChatEntryView { Entry = Entry(ChatRole.User, "ask something") };
+
+            Assert.Equal(Visibility.Visible, view.EditButton.Visibility);
+            Assert.Equal(Visibility.Collapsed, view.RetryButton.Visibility);
+            Assert.Equal(Visibility.Visible, view.ForkButton.Visibility);
+        });
+    }
+
+    [Fact]
+    public void EntryView_ApprovalCardIsDisplayOnly()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var view = new AgentChatEntryView
+            {
+                Entry = new ChatEntry(Guid.NewGuid(), ChatRole.User, ChatDelivery.ConfirmationRequired,
+                    "run the build", false, false, PendingCommand: "dotnet build CanvasDesktop.slnx")
+            };
+
+            Assert.NotNull(view.ApprovalCard);
+            // No Approve/Deny control exists: the card cannot report a decision.
+            Assert.DoesNotContain(LogicalDescendants(view.ApprovalCard!), element => element is Button);
+            string text = DescendantText(view.ApprovalCard!);
+            Assert.Contains("dotnet build CanvasDesktop.slnx", text);
+            Assert.Contains("no approval channel", text, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("records no decision", text, StringComparison.OrdinalIgnoreCase);
+        });
+    }
+
+    [Fact]
+    public void EntryView_ApprovalCardWithoutACommandStillShowsTheNotice()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var view = new AgentChatEntryView
+            {
+                Entry = new ChatEntry(Guid.NewGuid(), ChatRole.User, ChatDelivery.ConfirmationRequired,
+                    "run it", false, false)
+            };
+
+            Assert.NotNull(view.ApprovalCard);
+            string text = DescendantText(view.ApprovalCard!);
+            Assert.Contains("not available", text, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("no approval channel", text, StringComparison.OrdinalIgnoreCase);
+        });
+    }
+
+    [Fact]
+    public void Pane_ConfirmationRequiredCarriesTheCommandWithoutADecision()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+            source.Engine.NoteSentPrompt("run it");
+            source.Engine.MarkSendResult(ChatDelivery.ConfirmationRequired,
+                "Delivery could not be confirmed.", "rm -rf build");
+            pane.Refresh();
+
+            var user = Assert.Single(pane.Transcript.Items.OfType<ChatEntry>(), entry => entry.Role == ChatRole.User);
+            Assert.Equal(ChatDelivery.ConfirmationRequired, user.Delivery);
+            Assert.Equal("rm -rf build", user.PendingCommand);
+        });
+    }
+
+    [Fact]
+    public void Pane_RetrySendsThePrecedingPromptOnceAndMarksTheAnswerSuperseded()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+            source.Engine.NoteSentPrompt("say hi");
+            source.Emit("hello\n");
+            Pump();
+            var answer = Assert.Single(source.Engine.Snapshot(), entry => entry.Role == ChatRole.Assistant);
+
+            pane.RetryEntryAsync(answer).GetAwaiter().GetResult();
+            Pump();
+
+            Assert.Equal("say hi", source.LastSent);
+            Assert.Equal(1, source.SendCount);
+            var user = Assert.Single(source.Engine.Snapshot(), entry => entry.Role == ChatRole.User);
+            Assert.Equal("say hi", user.Text);
+            Assert.True(Assert.Single(source.Engine.Snapshot(), entry => entry.Role == ChatRole.Assistant).Superseded);
+        });
+    }
+
+    [Fact]
+    public void Pane_EditLoadsThePromptAndTruncatesThatTurnOnSend()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+            source.Engine.NoteSentPrompt("old prompt");
+            source.Emit("old answer\n");
+            Pump();
+            var user = Assert.Single(source.Engine.Snapshot(), entry => entry.Role == ChatRole.User);
+
+            pane.EditEntry(user);
+            Assert.Equal("old prompt", pane.Composer.Text);
+
+            pane.Composer.Text = "new prompt";
+            Assert.True(pane.HandleComposerKey(Key.Enter, ModifierKeys.None));
+            Pump();
+            pane.Refresh();
+
+            Assert.Equal("new prompt", source.LastSent);
+            Assert.DoesNotContain(source.Engine.Snapshot(), entry => entry.Text.Contains("old"));
+            Assert.DoesNotContain(pane.Transcript.Items.OfType<ChatEntry>(), entry => entry.Text.Contains("old"));
+        });
+    }
+
+    [Fact]
+    public void Pane_AnAbandonedEditDoesNotTruncateALaterPrompt()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+            source.Engine.NoteSentPrompt("old prompt");
+            source.Emit("old answer\n");
+            Pump();
+            var user = Assert.Single(source.Engine.Snapshot(), entry => entry.Role == ChatRole.User);
+
+            // Edit, then leave the edit unfinished: detach and watch the same pane again.
+            pane.EditEntry(user);
+            Assert.Equal("old prompt", pane.Composer.Text);
+            pane.Disconnect();
+            pane.Attach(true).GetAwaiter().GetResult();
+            pane.Disconnect();
+            pane.Attach(false).GetAwaiter().GetResult();
+
+            pane.Composer.Text = "unrelated prompt";
+            Assert.True(pane.HandleComposerKey(Key.Enter, ModifierKeys.None));
+            Pump();
+            pane.Refresh();
+
+            // The stale edit must not have truncated the first turn.
+            Assert.Equal("unrelated prompt", source.LastSent);
+            Assert.Equal(2, pane.Transcript.Items.Count);
+            Assert.Contains(source.Engine.Snapshot(), entry => entry.Text == "old prompt");
+            Assert.Contains(source.Engine.Snapshot(), entry => entry.Text.Contains("old answer"));
+        });
+    }
+
+    [Fact]
+    public void Pane_ClearingTheComposerCancelsTheEdit()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+            source.Engine.NoteSentPrompt("old prompt");
+            source.Emit("old answer\n");
+            Pump();
+            var user = Assert.Single(source.Engine.Snapshot(), entry => entry.Role == ChatRole.User);
+
+            pane.EditEntry(user);
+            pane.Composer.Text = "";
+            pane.Composer.Text = "fresh prompt";
+            Assert.True(pane.HandleComposerKey(Key.Enter, ModifierKeys.None));
+            Pump();
+
+            Assert.Equal("fresh prompt", source.LastSent);
+            Assert.Contains(source.Engine.Snapshot(), entry => entry.Text == "old prompt");
+        });
+    }
+
+    [Fact]
+    public void Pane_ForkPassesThePrefixAndLeavesTheTranscriptUnchanged()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+            source.Engine.NoteSentPrompt("fix the build");
+            source.Emit("looking at it\n");
+            Pump();
+            string? forked = null;
+            pane.ForkHandler = prefix => forked = prefix;
+            var before = source.Engine.Snapshot().Select(entry => entry.Text).ToArray();
+            var answer = Assert.Single(source.Engine.Snapshot(), entry => entry.Role == ChatRole.Assistant);
+
+            pane.ForkEntry(answer);
+
+            Assert.NotNull(forked);
+            Assert.Contains("User: fix the build", forked);
+            Assert.Contains("Assistant: looking at it", forked);
+            Assert.Equal(before, source.Engine.Snapshot().Select(entry => entry.Text).ToArray());
+        });
+    }
+
+    [Fact]
+    public void Pane_ChangedFileStripShowsCountsAndOpensADiffBlock()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            string root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "cwc-chat-" + Guid.NewGuid().ToString("N"));
+            System.IO.Directory.CreateDirectory(System.IO.Path.Combine(root, "src"));
+            string file = System.IO.Path.Combine(root, "src", "App.cs");
+            System.IO.File.WriteAllText(file, "class App {}");
+            try
+            {
+                var source = new FakeChatSource();
+                using var pane = CreatePane(source);
+                pane.WorkingFolder = root;
+                string? opened = null;
+                pane.FileOpener = path => { opened = path; return true; };
+                pane.Attach(false).GetAwaiter().GetResult();
+
+                source.Engine.NoteSentPrompt("fix it");
+                source.Emit("\u23FA apply patch\n+++ b/src/App.cs\n@@ -1 +1 @@\n-old\n+new\n");
+                source.Engine.Tick(DateTimeOffset.UtcNow.AddSeconds(1));
+                pane.Refresh();
+
+                Assert.Equal(Visibility.Visible, pane.FileStrip.Visibility);
+                var chip = Assert.Single(pane.FileChips);
+                Assert.Contains("App.cs", chip.Content?.ToString());
+
+                chip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Pump();
+                // A second click on the same chip must not duplicate the diff row.
+                chip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Pump();
+
+                Assert.Equal(file, opened);
+                var diff = Assert.Single(source.Engine.Snapshot(), entry => entry.Role == ChatRole.FileDiff);
+                Assert.Contains("```diff", diff.Text);
+                Assert.Contains("Changes in src/App.cs", diff.Text);
+            }
+            finally
+            {
+                System.IO.Directory.Delete(root, recursive: true);
+            }
+        });
+    }
+
+    [Fact]
+    public void Pane_ChangedFilePathCannotEscapeTheWorkingFolder()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.WorkingFolder = System.IO.Path.GetTempPath();
+
+            Assert.Null(pane.ResolveFilePath("../outside.txt"));
+            Assert.Null(pane.ResolveFilePath("src/../../outside.txt"));
+            Assert.Null(pane.ResolveFilePath("C:/Windows/win.ini"));
+            Assert.Null(pane.ResolveFilePath("missing-file.txt"));
+        });
+    }
+
+    [Fact]
+    public void Pane_ChipWithoutAWorkingFolderSaysSoPlainly()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            string? status = null;
+            pane.StatusChanged += message => status = message;
+            pane.Attach(false).GetAwaiter().GetResult();
+            source.Engine.NoteSentPrompt("fix it");
+            source.Emit("\u23FA apply patch\n+++ b/src/App.cs\n@@ -1 +1 @@\n-old\n+new\n");
+            source.Engine.Tick(DateTimeOffset.UtcNow.AddSeconds(1));
+            pane.Refresh();
+
+            Assert.Null(pane.WorkingFolder);
+            var chip = Assert.Single(pane.FileChips);
+            chip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump();
+
+            Assert.NotNull(status);
+            Assert.Contains("no working folder", status);
+            Assert.DoesNotContain("outside the card folder", status);
+        });
+    }
+
+    [Fact]
+    public void EntryView_CancelledToolStepIsNotDone()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var started = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+            var view = new AgentChatEntryView
+            {
+                Entry = new ChatEntry(Guid.NewGuid(), ChatRole.Tool, ChatDelivery.None,
+                    "\u23FA dotnet test\nline two", false, false, ChatToolStepState.Cancelled,
+                    started, started.AddSeconds(12))
+            };
+
+            Assert.Equal(ChatToolStepState.Cancelled, view.ToolState);
+            Assert.Equal("\u23FA dotnet test", view.ToolStepLabel);
+            Assert.Equal("Cancelled \u00B7 12 s", view.ToolStepDuration);
+        });
+    }
+
+    [Fact]
+    public void EntryView_UserBubbleFitsItsActionRow()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var view = new AgentChatEntryView { Entry = Entry(ChatRole.User, "hi") };
+            var host = new Border { Width = 500, Height = 200, Child = view };
+            host.Measure(new Size(500, 200));
+            host.Arrange(new Rect(0, 0, 500, 200));
+            view.UpdateLayout();
+
+            var bubble = Assert.IsType<Border>(view.Bubble);
+            Assert.True(view.ActionRowWidth > 0, "the action row must report a width");
+            // A one-word prompt used to get a 60 px bubble around a 106 px action row.
+            Assert.True(bubble.Width >= view.ActionRowWidth,
+                $"bubble {bubble.Width} must fit the action row {view.ActionRowWidth}");
+
+            // Hiding Fork shrinks the row, and the bubble must follow.
+            double withFork = bubble.Width;
+            view.ForkVisible = false;
+            view.UpdateLayout();
+            Assert.True(bubble.Width < withFork,
+                $"bubble stayed {bubble.Width} after the Fork button was hidden");
+            Assert.True(bubble.Width >= view.ActionRowWidth);
+
+            // The wider "Copied" label must also refit the bubble.
+            double beforeCopy = bubble.Width;
+            view.ClipboardWriter = _ => true;
+            Assert.True(view.CopyMessageText());
+            Assert.Equal("Copied", view.CopyButton.Content);
+            Assert.True(bubble.Width >= beforeCopy);
+            Assert.True(bubble.Width >= view.ActionRowWidth);
+        });
+    }
+
+    private static string DocumentText(System.Windows.Controls.RichTextBox host) =>
+        new System.Windows.Documents.TextRange(host.Document.ContentStart, host.Document.ContentEnd).Text;
+
+    private static string DescendantText(DependencyObject root)
+    {
+        var text = new System.Text.StringBuilder();
+        Append(root);
+        return text.ToString();
+
+        void Append(DependencyObject node)
+        {
+            switch (node)
+            {
+                case TextBlock block:
+                    text.Append(block.Text).Append('\n');
+                    break;
+                case System.Windows.Controls.RichTextBox host:
+                    text.Append(new System.Windows.Documents.TextRange(
+                        host.Document.ContentStart, host.Document.ContentEnd).Text).Append('\n');
+                    break;
+            }
+            foreach (var child in LogicalTreeHelper.GetChildren(node).OfType<DependencyObject>()) Append(child);
+        }
+    }
+
     private static int CountVisualDescendants<T>(DependencyObject root) where T : DependencyObject
     {
         int count = 0;
@@ -671,6 +1144,7 @@ public class AgentChatPaneTests
         public bool IsAttached { get; private set; }
         public bool IsObserving { get; private set; }
         public string? LastSent { get; private set; }
+        public int SendCount { get; private set; }
         public int CancelCount { get; private set; }
         public int ClearCount { get; private set; }
         public bool Disposed { get; private set; }
@@ -690,6 +1164,7 @@ public class AgentChatPaneTests
         public Task SendAsync(string text, CancellationToken cancellation = default)
         {
             LastSent = text;
+            SendCount++;
             return Task.CompletedTask;
         }
 

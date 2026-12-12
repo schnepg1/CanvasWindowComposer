@@ -37,6 +37,8 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
     private readonly Grid _rootGrid;
     private readonly List<Button> _headerButtons = [];
     private double _appliedFontScale;
+    private readonly string? _workingFolder;
+    private readonly Action<string>? _fork;
     private Action? _onCollapse;
     private bool _disposed;
     private bool _isClosing;
@@ -68,12 +70,16 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         AgentProfile profile,
         Action? onCollapse = null,
         IAgentConsolePane? customPane = null,
-        AgentConsoleMode mode = AgentConsoleMode.Terminal)
+        AgentConsoleMode mode = AgentConsoleMode.Terminal,
+        string? workingFolder = null,
+        Action<string>? fork = null)
     {
         CardId = cardId;
         Profile = profile;
         _herdr = herdr;
         _onCollapse = onCollapse;
+        _workingFolder = workingFolder;
+        _fork = fork;
         Mode = mode;
 
         Title = mode == AgentConsoleMode.Chat
@@ -206,8 +212,9 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         };
 
         // 4. Embedded live session UI (terminal or chat transcript)
-        _pane = customPane ?? AgentConsolePaneFactory.Create(herdr, cardId, profile, mode);
+        _pane = customPane ?? AgentConsolePaneFactory.Create(herdr, cardId, profile, mode, workingFolder);
         _pane.StatusChanged += OnStatusChanged;
+        ApplyChatHost();
         ClearRequested += () => _pane.Clear();
         DetachRequested += () => _pane.Disconnect();
 
@@ -278,6 +285,17 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
 
     public void SetStatus(string status) => OnStatusChanged(status);
 
+    /// <summary>
+    /// Gives the chat presentation its card folder and its fork path. The terminal pane has no
+    /// use for either, so this is a no-op there.
+    /// </summary>
+    private void ApplyChatHost()
+    {
+        if (_pane is not AgentChatPane chat) return;
+        chat.WorkingFolder = _workingFolder;
+        chat.ForkHandler = _fork;
+    }
+
     internal void RequestModeChange()
     {
         if (_disposed) return;
@@ -300,8 +318,9 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         _rootGrid.Children.Remove(_pane.Visual);
         _pane.Dispose();
 
-        _pane = AgentConsolePaneFactory.Create(_herdr, CardId, Profile, mode);
+        _pane = AgentConsolePaneFactory.Create(_herdr, CardId, Profile, mode, _workingFolder);
         _pane.StatusChanged += OnStatusChanged;
+        ApplyChatHost();
         _pane.FontSize = AgentCardScale.TerminalFontSize;
         if (index >= 0) _rootGrid.Children.Insert(index, _pane.Visual);
         else _rootGrid.Children.Add(_pane.Visual);

@@ -35,21 +35,36 @@ internal sealed class AgentChatEntryView : Grid
 
     private readonly StackPanel _root = new();
     private readonly StackPanel _blockHost = new();
+    private readonly StackPanel _approvalHost = new();
+    private readonly StackPanel _stepHost = new();
     private readonly StackPanel _tail = new();
     private readonly StackPanel _actionRow = new();
     private readonly StackPanel _lineRow = new();
     private readonly TextBlock _lineGlyph;
     private readonly TextBlock _lineText;
+    private readonly TextBlock _stepDuration;
+    private readonly Button _stepToggle;
     private readonly TextBlock _streamingMark;
     private readonly TextBlock _truncatedMark;
+    private readonly TextBlock _supersededMark;
     private readonly Button _copyButton;
+    private readonly Button _retryButton;
+    private readonly Button _editButton;
+    private readonly Button _forkButton;
     private readonly List<ChatBlock> _rendered = [];
     private readonly List<UIElement> _visuals = [];
     private Border? _bubble;
+    private Border? _approval;
+    private RichTextBox? _stepOutput;
     private ChatMarkdownSnapshot? _snapshot;
     private Guid _entryId;
     private ChatRowLayout? _chromeLayout;
     private double _lastRowWidth;
+    private bool _toolExpanded;
+    private ChatToolStepState _toolState = ChatToolStepState.None;
+    private DateTimeOffset? _toolStartedAt;
+    private bool _actionsEnabled = true;
+    private bool _forkVisible = true;
     private DispatcherTimer? _copiedResetTimer;
 
     public AgentChatEntryView()
@@ -79,6 +94,24 @@ internal sealed class AgentChatEntryView : Grid
         _lineRow.Children.Add(_lineGlyph);
         _lineRow.Children.Add(_lineText);
 
+        _stepDuration = new TextBlock
+        {
+            FontSize = 10,
+            Foreground = MissionControlTheme.TextMuted,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(8, 0, 0, 0)
+        };
+        _stepToggle = CreateActionButton("Output", 10);
+        _stepToggle.Padding = new Thickness(6, 0, 6, 0);
+        _stepToggle.Margin = new Thickness(6, 0, 0, 0);
+        _stepToggle.VerticalAlignment = VerticalAlignment.Center;
+        _stepToggle.ToolTip = "Show the full tool output";
+        _stepToggle.Click += (_, _) => ToggleStep();
+        _lineRow.Children.Add(_stepDuration);
+        _lineRow.Children.Add(_stepToggle);
+        _stepHost.Margin = new Thickness(18, 0, 4, 2);
+        _approvalHost.Margin = new Thickness(0, 0, 0, 6);
+
         _streamingMark = new TextBlock
         {
             Text = "…",
@@ -92,15 +125,37 @@ internal sealed class AgentChatEntryView : Grid
             Foreground = MissionControlTheme.TextMuted,
             Margin = new Thickness(0, 4, 0, 0)
         };
+        _supersededMark = new TextBlock
+        {
+            Text = "Superseded by a retry",
+            FontSize = 11,
+            FontStyle = FontStyles.Italic,
+            Foreground = MissionControlTheme.TextMuted,
+            Margin = new Thickness(0, 4, 0, 0),
+            Visibility = Visibility.Collapsed
+        };
         _tail.Children.Add(_streamingMark);
         _tail.Children.Add(_truncatedMark);
+        _tail.Children.Add(_supersededMark);
 
         _copyButton = CreateActionButton("Copy");
         _copyButton.Click += (_, _) => CopyMessageText();
         _copyButton.HorizontalAlignment = HorizontalAlignment.Left;
+        _retryButton = CreateActionButton("Retry");
+        _retryButton.ToolTip = "Send the preceding prompt again";
+        _retryButton.Click += (_, _) => RetryRequested?.Invoke(this, EventArgs.Empty);
+        _editButton = CreateActionButton("Edit");
+        _editButton.ToolTip = "Load this prompt back into the composer";
+        _editButton.Click += (_, _) => EditRequested?.Invoke(this, EventArgs.Empty);
+        _forkButton = CreateActionButton("Fork");
+        _forkButton.ToolTip = "Start a new agent card from this transcript";
+        _forkButton.Click += (_, _) => ForkRequested?.Invoke(this, EventArgs.Empty);
         _actionRow.Orientation = Orientation.Horizontal;
         _actionRow.Margin = new Thickness(0, 2, 0, 0);
         _actionRow.Children.Add(_copyButton);
+        _actionRow.Children.Add(_retryButton);
+        _actionRow.Children.Add(_editButton);
+        _actionRow.Children.Add(_forkButton);
 
         _root.Orientation = Orientation.Vertical;
         Unloaded += (_, _) => StopCopiedTimer();
@@ -122,6 +177,68 @@ internal sealed class AgentChatEntryView : Grid
     internal IReadOnlyList<UIElement> BlockVisuals => _visuals;
 
     internal Button CopyButton => _copyButton;
+
+    internal Button RetryButton => _retryButton;
+
+    internal Button EditButton => _editButton;
+
+    internal Button ForkButton => _forkButton;
+
+    /// <summary>The width the visible action row needs, exposed for the bubble geometry test.</summary>
+    internal double ActionRowWidth => MeasureActionRowWidth();
+
+    /// <summary>Raised by the Retry action; the pane owns the send path.</summary>
+    internal event EventHandler? RetryRequested;
+
+    /// <summary>Raised by the Edit action; the pane owns the composer.</summary>
+    internal event EventHandler? EditRequested;
+
+    /// <summary>Raised by the Fork action; the pane owns the new-card path.</summary>
+    internal event EventHandler? ForkRequested;
+
+    /// <summary>
+    /// False while a turn is streaming or a send is in flight: only Copy stays available then.
+    /// </summary>
+    internal bool ActionsEnabled
+    {
+        get => _actionsEnabled;
+        set
+        {
+            if (_actionsEnabled == value) return;
+            _actionsEnabled = value;
+            UpdateActionAvailability();
+        }
+    }
+
+    /// <summary>False when the host cannot create a forked card, so no dead button is shown.</summary>
+    internal bool ForkVisible
+    {
+        get => _forkVisible;
+        set
+        {
+            if (_forkVisible == value) return;
+            _forkVisible = value;
+            UpdateActionAvailability();
+        }
+    }
+
+    /// <summary>The collapsed label of a tool step, or null.</summary>
+    internal string? ToolStepLabel => _chromeLayout == ChatRowLayout.Tool ? _lineText.Text : null;
+
+    /// <summary>The duration text of a tool step, or null for a system row.</summary>
+    internal string? ToolStepDuration => _stepDuration.Visibility == Visibility.Visible ? _stepDuration.Text : null;
+
+    internal ChatToolStepState ToolState => _toolState;
+
+    internal bool ToolExpanded => _toolExpanded;
+
+    internal Button ToolToggle => _stepToggle;
+
+    /// <summary>The expanded tool output host, or null while collapsed.</summary>
+    internal RichTextBox? ToolOutput => _stepOutput;
+
+    /// <summary>The display-only approval card, or null when the entry is not an unconfirmed send.</summary>
+    internal Border? ApprovalCard => _approval;
 
     /// <summary>The user bubble, or null for the borderless assistant and tool shapes.</summary>
     internal Border? Bubble => _bubble;
@@ -184,17 +301,19 @@ internal sealed class AgentChatEntryView : Grid
         _snapshot = ChatIncrementalMarkdown.Parse(_snapshot, entry.Text);
         if (layout == ChatRowLayout.Tool)
         {
-            SyncLine(entry);
+            if (entry.Role == ChatRole.System) SyncLine(entry);
+            else SyncToolStep(entry);
         }
         else
         {
             SyncBlocks(_snapshot.Blocks, entry.Role);
         }
+        SyncApproval(entry);
 
         _streamingMark.Visibility = entry.Streaming ? Visibility.Visible : Visibility.Collapsed;
         _truncatedMark.Visibility = entry.Truncated ? Visibility.Visible : Visibility.Collapsed;
-        // The "Copied" label is owned by its timer; a streaming delta must not clear it early.
-        _copyButton.Visibility = entry.Role == ChatRole.System ? Visibility.Collapsed : Visibility.Visible;
+        _supersededMark.Visibility = entry.Superseded ? Visibility.Visible : Visibility.Collapsed;
+        UpdateActionAvailability();
         SizeBubble();
     }
 
@@ -226,8 +345,20 @@ internal sealed class AgentChatEntryView : Grid
 
         double padding = _bubble.Padding.Left + _bubble.Padding.Right;
         double cap = Math.Max(AgentChatLayout.MinimumUserBubbleWidth, rowWidth * AgentChatLayout.UserBubbleWidthRatio) - padding;
-        double textWidth = MeasurePromptWidth(cap);
-        _bubble.Width = Math.Ceiling(Math.Min(cap, textWidth)) + padding;
+        // The action row sits inside the bubble, so the bubble fits the wider of the prompt
+        // text and its own buttons. Text alone gave a 60 px bubble around a 106 px row.
+        double content = Math.Max(MeasurePromptWidth(cap), MeasureActionRowWidth());
+        _bubble.Width = Math.Ceiling(Math.Min(rowWidth - padding, content)) + padding;
+    }
+
+    /// <summary>
+    /// The width the visible action buttons need. Measured with an unbounded width so the row
+    /// reports what it needs instead of what the current bubble width allows.
+    /// </summary>
+    private double MeasureActionRowWidth()
+    {
+        _actionRow.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        return _actionRow.DesiredSize.Width;
     }
 
     private double MeasurePromptWidth(double cap)
@@ -253,6 +384,14 @@ internal sealed class AgentChatEntryView : Grid
         _rendered.Clear();
         _visuals.Clear();
         _blockHost.Children.Clear();
+        _approvalHost.Children.Clear();
+        _stepHost.Children.Clear();
+        _approval = null;
+        _stepOutput = null;
+        // Expansion belongs to one entry: a recycled row must never open a different step.
+        _toolExpanded = false;
+        _toolState = ChatToolStepState.None;
+        _toolStartedAt = null;
         _chromeLayout = null;
         _bubble = null;
         _root.Children.Clear();
@@ -272,6 +411,7 @@ internal sealed class AgentChatEntryView : Grid
         if (layout == ChatRowLayout.Tool)
         {
             body.Children.Add(_lineRow);
+            body.Children.Add(_stepHost);
         }
         else
         {
@@ -291,6 +431,8 @@ internal sealed class AgentChatEntryView : Grid
                 HorizontalAlignment = HorizontalAlignment.Right,
                 Child = body
             };
+            // The approval card is a full-width banner; the prompt bubble keeps its own width.
+            _root.Children.Add(_approvalHost);
             _root.Children.Add(_bubble);
         }
         else
@@ -319,6 +461,208 @@ internal sealed class AgentChatEntryView : Grid
         _lineGlyph.Foreground = system ? MissionControlTheme.WarningText : MissionControlTheme.AccentBlue;
         _lineText.Foreground = system ? MissionControlTheme.WarningText : MissionControlTheme.TextMuted;
         ToolTip = system ? entry.Text : null;
+        _toolState = ChatToolStepState.None;
+        _stepDuration.Visibility = Visibility.Collapsed;
+        _stepToggle.Visibility = Visibility.Collapsed;
+        _stepHost.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>
+    /// One tool step row: state glyph, label and duration when collapsed; the full output in a
+    /// selectable host when expanded. A failed step keeps its glyph and colour while collapsed.
+    /// </summary>
+    private void SyncToolStep(ChatEntry entry)
+    {
+        _toolState = entry.ToolState;
+        _toolStartedAt = entry.StartedAt;
+        _lineText.Text = FirstLine(entry.Text);
+        _lineText.ToolTip = entry.Text;
+
+        bool failed = entry.ToolState == ChatToolStepState.Failed;
+        bool running = entry.ToolState == ChatToolStepState.Running;
+        bool cancelled = entry.ToolState == ChatToolStepState.Cancelled;
+        _lineGlyph.Text = failed ? "\u2717" : cancelled ? "\u2298" : running ? "\u25D0" : "\u2713";
+        _lineGlyph.Foreground = failed ? MissionControlTheme.WarningText
+            : cancelled ? MissionControlTheme.TextMuted
+            : MissionControlTheme.AccentBlue;
+        _lineText.Foreground = failed ? MissionControlTheme.WarningText : MissionControlTheme.TextMuted;
+        ToolTip = entry.Text;
+
+        _stepDuration.Text = StepDurationText(entry, DateTimeOffset.UtcNow);
+        _stepDuration.Visibility = Visibility.Visible;
+        bool hasOutput = HasOutputBeyondLabel(entry.Text);
+        _stepToggle.Visibility = hasOutput ? Visibility.Visible : Visibility.Collapsed;
+        if (!hasOutput && _toolExpanded)
+        {
+            _toolExpanded = false;
+            _stepHost.Children.Clear();
+            _stepOutput = null;
+        }
+        _stepToggle.Content = _toolExpanded ? "Hide" : "Output";
+        _stepHost.Visibility = _toolExpanded ? Visibility.Visible : Visibility.Collapsed;
+        if (_toolExpanded) SyncStepOutput(entry.Text);
+    }
+
+    private void ToggleStep()
+    {
+        if (Entry is not { } entry) return;
+        _toolExpanded = !_toolExpanded;
+        _stepToggle.Content = _toolExpanded ? "Hide" : "Output";
+        _stepToggle.ToolTip = _toolExpanded ? "Hide the tool output" : "Show the full tool output";
+        _stepHost.Visibility = _toolExpanded ? Visibility.Visible : Visibility.Collapsed;
+        if (_toolExpanded) SyncStepOutput(entry.Text);
+        else
+        {
+            _stepHost.Children.Clear();
+            _stepOutput = null;
+        }
+    }
+
+    private void SyncStepOutput(string text)
+    {
+        if (_stepOutput is null)
+        {
+            _stepOutput = CreateTextHost(new FlowDocument(new Paragraph { Margin = new Thickness(0) }),
+                MissionControlTheme.TextSecondary, mono: true);
+            _stepOutput.FontSize = Math.Max(10, TextElement.GetFontSize(this) - 2);
+            _stepHost.Children.Add(_stepOutput);
+        }
+        // A delta on the same entry keeps the fold-out open and refreshes its text.
+        if (_stepOutput.Document.Blocks.FirstBlock is Paragraph paragraph)
+        {
+            paragraph.Inlines.Clear();
+            paragraph.Inlines.Add(new Run(text));
+        }
+    }
+
+    /// <summary>
+    /// Shows the live duration of a running step. The pane calls this from its single coalesce
+    /// timer, so no step owns a timer of its own.
+    /// </summary>
+    internal void RefreshElapsed(DateTimeOffset now)
+    {
+        if (_toolState != ChatToolStepState.Running || Entry is not { } entry) return;
+        _stepDuration.Text = StepDurationText(entry, now);
+    }
+
+    private static string StepDurationText(ChatEntry entry, DateTimeOffset now)
+    {
+        if (entry.ToolState == ChatToolStepState.Running)
+        {
+            var elapsed = entry.StartedAt is { } started && now >= started ? now - started : TimeSpan.Zero;
+            return "Running " + FormatDuration(elapsed);
+        }
+        if (entry.ToolState == ChatToolStepState.Failed)
+            return "Failed" + (entry.Duration is { } failed ? " \u00B7 " + FormatDuration(failed) : "");
+        if (entry.ToolState == ChatToolStepState.Cancelled)
+            return "Cancelled" + (entry.Duration is { } cancelled ? " \u00B7 " + FormatDuration(cancelled) : "");
+        return entry.Duration is { } duration ? FormatDuration(duration) : "";
+    }
+
+    private static string FormatDuration(TimeSpan duration)
+    {
+        if (duration < TimeSpan.Zero) duration = TimeSpan.Zero;
+        // Invariant: the duration must read the same on every user locale.
+        if (duration.TotalSeconds < 10)
+            return duration.TotalSeconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s";
+        if (duration.TotalSeconds < 60) return ((int)duration.TotalSeconds).ToString() + " s";
+        return $"{(int)duration.TotalMinutes} m {duration.Seconds:00} s";
+    }
+
+    private static bool HasOutputBeyondLabel(string text)
+    {
+        if (text.Contains('\n')) return true;
+        return FirstLine(text).Length < text.Trim().Length;
+    }
+
+    /// <summary>
+    /// Fills the approval banner for an unconfirmed send. It is display only: there is no
+    /// Approve or Deny control and no code path here that reports a decision.
+    /// </summary>
+    private void SyncApproval(ChatEntry entry)
+    {
+        _approvalHost.Children.Clear();
+        _approval = null;
+        if (entry.Role != ChatRole.User || entry.Delivery != ChatDelivery.ConfirmationRequired) return;
+        _approval = BuildApprovalCard(entry);
+        _approvalHost.Children.Add(_approval);
+    }
+
+    private Border BuildApprovalCard(ChatEntry entry)
+    {
+        var stack = new StackPanel { Orientation = Orientation.Vertical };
+        stack.Children.Add(new TextBlock
+        {
+            Text = "Approval needed \u2014 this build has no approval channel",
+            FontSize = 11,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = MissionControlTheme.WarningText,
+            TextWrapping = TextWrapping.Wrap
+        });
+
+        if (!string.IsNullOrWhiteSpace(entry.PendingCommand))
+        {
+            var command = CreateTextHost(
+                new FlowDocument(new Paragraph(new Run(entry.PendingCommand))),
+                MissionControlTheme.TextPrimary, mono: true);
+            command.Margin = new Thickness(0, 4, 0, 0);
+            stack.Children.Add(command);
+        }
+        else
+        {
+            stack.Children.Add(new TextBlock
+            {
+                Text = "The pending command is not available in the transcript.",
+                FontSize = 11,
+                Foreground = MissionControlTheme.TextMuted,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 4, 0, 0)
+            });
+        }
+
+        stack.Children.Add(new TextBlock
+        {
+            // ConfirmationRequired means the delivery could not be confirmed. It never means
+            // "approve this command", so the card must not claim that it does.
+            Text = "Delivery could not be confirmed. Make the decision in the agent terminal; "
+                + "this card sends nothing and records no decision.",
+            FontSize = 11,
+            Foreground = MissionControlTheme.TextMuted,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 6, 0, 0)
+        });
+
+        return new Border
+        {
+            Background = MissionControlTheme.BannerBackground,
+            BorderBrush = MissionControlTheme.WarningText,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(8, 6, 8, 6),
+            Child = stack
+        };
+    }
+
+    /// <summary>
+    /// Copy is always offered. Retry, Edit and Fork are hidden while a turn streams or while a
+    /// step runs, because the send path cannot take a second prompt then.
+    /// </summary>
+    private void UpdateActionAvailability()
+    {
+        var entry = Entry;
+        var role = entry?.Role ?? ChatRole.System;
+        bool busy = entry is { Streaming: true } or { ToolState: ChatToolStepState.Running };
+        bool available = _actionsEnabled && !busy;
+        bool conversational = role is ChatRole.User or ChatRole.Assistant or ChatRole.History;
+
+        _copyButton.Visibility = role == ChatRole.System ? Visibility.Collapsed : Visibility.Visible;
+        _retryButton.Visibility = role is ChatRole.Assistant or ChatRole.History && available
+            ? Visibility.Visible : Visibility.Collapsed;
+        _editButton.Visibility = role == ChatRole.User && available ? Visibility.Visible : Visibility.Collapsed;
+        _forkButton.Visibility = _forkVisible && conversational && available
+            ? Visibility.Visible : Visibility.Collapsed;
+        // Buttons appearing or disappearing change the row width, so the bubble re-fits.
+        SizeBubble();
     }
 
     private static string FirstLine(string text)
@@ -641,6 +985,8 @@ internal sealed class AgentChatEntryView : Grid
     private void ShowCopied(Button button)
     {
         button.Content = "Copied";
+        // "Copied" is wider than "Copy": refit the bubble that holds this button.
+        SizeBubble();
         if (_copiedResetTimer is null)
         {
             _copiedResetTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
@@ -656,6 +1002,7 @@ internal sealed class AgentChatEntryView : Grid
                     var codeCopy = CodeCopyButton(visual);
                     if (codeCopy is not null) ResetCopiedLabel(codeCopy);
                 }
+                SizeBubble();
             };
         }
         _copiedResetTimer.Stop();
@@ -686,7 +1033,7 @@ internal sealed class AgentChatEntryView : Grid
     private static ChatRowLayout LayoutFor(ChatRole role) => role switch
     {
         ChatRole.User => ChatRowLayout.User,
-        ChatRole.Assistant or ChatRole.History => ChatRowLayout.Assistant,
+        ChatRole.Assistant or ChatRole.History or ChatRole.FileDiff => ChatRowLayout.Assistant,
         _ => ChatRowLayout.Tool
     };
 }

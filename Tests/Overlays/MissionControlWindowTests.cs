@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -75,6 +76,41 @@ public class MissionControlWindowTests
             finally
             {
                 window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void ExpandedChatPaneUsesTheCardWorkingFolderForFileChips()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var herdr = new MockAgentSessionManager();
+            var window = new MissionControlWindow(IntPtr.Zero, herdr);
+            string folder = Path.Combine(Path.GetTempPath(), "mc-chat-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            try
+            {
+                var annotation = new CanvasAnnotation(Guid.NewGuid(), Guid.NewGuid(), AnnotationKind.Text,
+                    new(100, 100), new(340, 212), Text: "Test Agent", AgentRole: "codex")
+                {
+                    AgentConsoleMode = AgentConsoleMode.Chat
+                };
+                herdr.Terminals[annotation.Id] = MockAgentSessionManager.Live(annotation.Id, folder);
+
+                window.ShowAgent(null, new MissionAgentCard(annotation), null, folder,
+                    _ => true, _ => true, () => { });
+
+                window.WatchButton!.RaiseEvent(new RoutedEventArgs(
+                    System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+
+                var pane = Assert.IsType<AgentChatPane>(window.TerminalPane);
+                Assert.Equal(folder, pane.WorkingFolder);
+            }
+            finally
+            {
+                window.Close();
+                if (Directory.Exists(folder)) Directory.Delete(folder, true);
             }
         });
     }

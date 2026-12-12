@@ -2,9 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Windows;
 using System.Windows.Forms;
 using System.Windows.Media;
+using System.Windows.Threading;
 using CanvasDesktop;
 using CanvasDesktop.CanvasView;
 using Xunit;
@@ -261,6 +263,72 @@ public class SubagentPlacementTests
                 // Right slot occupied, so subagent2 moves to below slot
                 Assert.Equal(100, subagent2.Bounds.X);
                 Assert.Equal(256, subagent2.Bounds.Y);
+            }
+            finally
+            {
+                if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            }
+        });
+    }
+
+    [Fact]
+    public void OverviewManager_ForkAgentChat_CreatesACardWithThePrefixAsItsFirstPrompt()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var desktop = Guid.NewGuid();
+            var folder = Path.Combine(Path.GetTempPath(), "fork_chat_test_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            try
+            {
+                var parentCard = new CanvasAnnotation(Guid.NewGuid(), desktop, AnnotationKind.Text,
+                    new(100, 100), new(380, 240), Text: "Lead Architect", AgentTaskId: "mission-omega",
+                    AgentRole: "codex")
+                {
+                    AgentWorkingFolder = folder
+                };
+
+                var canvas = new Canvas();
+                var api = new FakeWindowApi();
+                var input = new FakeInputRouter();
+                var config = new FakeAppConfig { EnableStartupIntro = false };
+                var desktops = new FakeVirtualDesktops { CurrentDesktopId = desktop };
+                var wm = new WindowManager(canvas, api, config, input, new FakeClock());
+                var herdr = new MockAgentSessionManager();
+                using var overview = new OverviewManager(canvas, wm, api, input, config);
+                overview.HerdrSessions = herdr;
+                overview.AttachAnnotations(desktops, Path.Combine(folder, "annotations.json"));
+                overview.TransitionTo(OverviewMode.Zooming);
+                overview.Annotations!.Put(parentCard);
+
+                const string transcript = "User: fix the build\n\nAssistant: looking at it";
+                Assert.True(overview.ForkAgentChat(parentCard.Id, transcript));
+
+                // The source card keeps its text, task, bounds, working folder and git state:
+                // a fork creates no worktree and writes nothing to the parent.
+                var source = overview.Annotations.Items.Single(item => item.Id == parentCard.Id);
+                Assert.Equal("Lead Architect", source.Text);
+                Assert.Equal("mission-omega", source.AgentTaskId);
+                Assert.Equal(folder, source.AgentWorkingFolder);
+                Assert.Equal(parentCard.Bounds, source.Bounds);
+
+                var fork = Assert.Single(overview.Annotations.Items,
+                    item => item.Id != parentCard.Id && MissionAgentCard.IsCard(item));
+                Assert.NotEqual(parentCard.Id, fork.Id);
+                Assert.Equal("Lead Architect (fork)", fork.Text);
+                Assert.Equal(folder, fork.AgentWorkingFolder);
+
+                // The prefix reaches the new card as its first prompt.
+                var deadline = DateTime.UtcNow.AddSeconds(10);
+                while (herdr.StartedAgents.IsEmpty && DateTime.UtcNow < deadline)
+                {
+                    Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                    Thread.Sleep(5);
+                }
+
+                var started = Assert.Single(herdr.StartedAgents, agent => agent.Card == fork.Id);
+                Assert.Contains("fix the build", started.Prompt);
+                Assert.Equal(folder, started.Folder);
             }
             finally
             {
