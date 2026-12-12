@@ -1214,6 +1214,106 @@ public class AgentChatPaneTests
     }
 
     [Fact]
+    public void Pane_ShortcutsOpenSearchSendAndStopABusyTurn()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+
+            Assert.True(pane.HandleComposerKey(Key.F, ModifierKeys.Control));
+            Assert.True(pane.IsSearchOpen);
+            Assert.True(pane.HandleComposerKey(Key.Escape, ModifierKeys.None));
+            Assert.False(pane.IsSearchOpen);
+
+            // Ctrl+Enter sends like Enter.
+            pane.Composer.Text = "shortcut prompt";
+            Assert.True(pane.HandleComposerKey(Key.Enter, ModifierKeys.Control));
+            Pump();
+            Assert.Equal("shortcut prompt", source.LastSent);
+
+            // Escape stops a busy turn and asks the source to cancel.
+            source.Engine.NoteSentPrompt("busy");
+            pane.Refresh();
+            Assert.True(pane.IsStopEnabled);
+            Assert.True(pane.HandleComposerKey(Key.Escape, ModifierKeys.None));
+            Pump();
+            Assert.Equal(1, source.CancelCount);
+        });
+    }
+
+    [Fact]
+    public void Pane_SearchStepsThroughMatchesAndClearsItsHighlightOnClose()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+            source.Engine.NoteSentPrompt("first");
+            source.Emit("alpha answer\n");
+            source.Engine.NoteSentPrompt("second");
+            source.Emit("beta answer\n");
+            pane.Refresh();
+
+            pane.ToggleSearch();
+            pane.SearchBox.Text = "answer";
+            Assert.True(pane.StepSearch(1));
+            Assert.NotNull(pane.Transcript.SelectedItem);
+            Assert.True(pane.StepSearch(1));
+
+            pane.CloseSearch();
+            Assert.False(pane.IsSearchOpen);
+            Assert.Null(pane.Transcript.SelectedItem);
+        });
+    }
+
+    [Fact]
+    public void Pane_RoleFilterHidesRowsWithoutRebuildingTheTranscript()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+            source.Engine.NoteSentPrompt("q");
+            source.Emit("answer\n");
+            source.Emit("\u23FA dotnet test\n");
+            pane.Refresh();
+            int all = pane.Transcript.Items.Count;
+            int entries = source.Engine.Snapshot().Count;
+            Assert.True(all >= 3);
+
+            pane.SelectRoleFilter("User");
+            Assert.Equal(1, pane.Transcript.Items.Count);
+            // Hiding rows never removes them from the transcript state.
+            Assert.Equal(entries, source.Engine.Snapshot().Count);
+
+            pane.SelectRoleFilter("All");
+            Assert.Equal(all, pane.Transcript.Items.Count);
+        });
+    }
+
+    [Fact]
+    public void Pane_ButtonsAreTabStopsInReadingOrder()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+
+            Assert.True(pane.Composer.IsTabStop);
+            Assert.True(pane.SendButton.Focusable && pane.SendButton.IsTabStop);
+            Assert.True(pane.StopButton.Focusable && pane.StopButton.IsTabStop);
+            Assert.True(pane.JumpButton.Focusable && pane.JumpButton.IsTabStop);
+            Assert.True(pane.Composer.TabIndex < pane.SendButton.TabIndex);
+            Assert.True(pane.SendButton.TabIndex < pane.StopButton.TabIndex);
+            Assert.True(pane.StopButton.TabIndex < pane.JumpButton.TabIndex);
+        });
+    }
+
+    [Fact]
     public void Pane_HistoryWalksSentPromptsAndKeepsTheUnsentDraft()
     {
         WorkspaceViewTests.OnSta(() =>

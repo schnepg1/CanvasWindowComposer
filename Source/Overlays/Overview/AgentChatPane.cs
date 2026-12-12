@@ -133,7 +133,11 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
             FontSize = 13,
             Margin = new Thickness(0)
         };
+        _composer.IsTabStop = true;
+        _composer.TabIndex = 0;
         _composer.PreviewKeyDown += OnComposerPreviewKeyDown;
+        // The shortcuts also work from a focused transcript row, not only the composer.
+        PreviewKeyDown += OnPanePreviewKeyDown;
         _composer.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent,
             new TextChangedEventHandler(OnComposerTextChanged));
 
@@ -146,7 +150,9 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
             Padding = new Thickness(6, 1, 6, 1),
             Margin = new Thickness(6, 0, 0, 0),
             ToolTip = "Add a file path to the prompt as context",
-            Focusable = false
+            Focusable = true,
+            IsTabStop = true,
+            TabIndex = 1
         };
         System.Windows.Automation.AutomationProperties.SetName(_attach, "Attach a file as context");
         _attach.Click += (_, _) => PromptAttachFile();
@@ -158,8 +164,11 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
             MinWidth = 62,
             Margin = new Thickness(6, 0, 0, 0),
             IsEnabled = false,
-            Focusable = false
+            Focusable = true,
+            IsTabStop = true,
+            TabIndex = 2
         };
+        System.Windows.Automation.AutomationProperties.SetName(_send, "Send the prompt");
         _send.Click += async (_, _) => await SendAsync();
         _stop = new Button
         {
@@ -168,8 +177,11 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
             MinWidth = 56,
             Margin = new Thickness(6, 0, 0, 0),
             IsEnabled = false,
-            Focusable = false
+            Focusable = true,
+            IsTabStop = true,
+            TabIndex = 3
         };
+        System.Windows.Automation.AutomationProperties.SetName(_stop, "Stop the running turn");
         _stop.Click += async (_, _) => await StopAsync();
 
         var buttonRow = new StackPanel
@@ -216,8 +228,11 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
             Padding = new Thickness(8, 2, 8, 2),
             Margin = new Thickness(8, 0, 0, 0),
             Visibility = Visibility.Collapsed,
-            Focusable = false
+            Focusable = true,
+            IsTabStop = true,
+            TabIndex = 4
         };
+        System.Windows.Automation.AutomationProperties.SetName(_jump, "Jump to the latest message");
         _jump.Click += (_, _) => ScrollToEnd();
 
         _sizeHint = new TextBlock
@@ -445,6 +460,10 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
 
     internal bool IsSearchOpen => _searchBar.Visibility == Visibility.Visible;
 
+    internal TextBox SearchBox => _searchBox;
+    internal ComboBox RoleFilter => _roleFilter;
+    internal Button JumpButton => _jump;
+
     private bool _suppressComposerEvents;
     private string? _workingFolder;
 
@@ -524,6 +543,15 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         {
             _attached = _source.IsAttached;
             RefreshNow();
+            // The composer takes focus when the pane is shown, so typing starts at once.
+            try
+            {
+                Dispatcher.BeginInvoke(DispatcherPriority.Input, (Action)(() =>
+                {
+                    if (!_disposed && _composer.IsEnabled) _composer.Focus();
+                }));
+            }
+            catch (InvalidOperationException) { }
         }
     }
 
@@ -587,6 +615,27 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
     private void OnComposerPreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (HandleComposerKey(e.Key, Keyboard.Modifiers)) e.Handled = true;
+    }
+
+    /// <summary>
+    /// The pane-level shortcuts. They return false from <see cref="HandleComposerKey"/> for
+    /// everything else, so typing inside a text host still reaches the control.
+    /// </summary>
+    private void OnPanePreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.OriginalSource is TextBox) return;
+        var modifiers = Keyboard.Modifiers;
+        if ((modifiers & ModifierKeys.Control) != 0 && e.Key == Key.F)
+        {
+            ToggleSearch();
+            e.Handled = true;
+        }
+        else if ((modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) == (ModifierKeys.Control | ModifierKeys.Shift)
+            && e.Key == Key.C)
+        {
+            CopyLastAnswer();
+            e.Handled = true;
+        }
     }
 
     private async Task SendAsync()
