@@ -1214,7 +1214,30 @@ public class AgentChatPaneTests
     }
 
     [Fact]
-    public void Pane_EmptyStateShowsAHintUntilTheFirstEntry()
+    public void Pane_PublishesTheCollapsedCardSummary()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+            Assert.False(pane.Summary.HasContent);
+            AgentCardTranscriptSummary? published = null;
+            pane.SummaryChanged += summary => published = summary;
+
+            source.Engine.NoteSentPrompt("q");
+            source.Emit("line one\nline two\n");
+            source.Emit("\u23FA dotnet test\n");
+            pane.Refresh();
+
+            Assert.Equal("line two", pane.Summary.LastLine);
+            Assert.Equal(1, pane.Summary.StepCount);
+            Assert.Equal(pane.Summary, published);
+        });
+    }
+
+    [Fact]
+    public void Pane_EmptyStateShowsAHintUntilATranscriptEntry()
     {
         WorkspaceViewTests.OnSta(() =>
         {

@@ -112,7 +112,7 @@ internal sealed partial class OverviewManager
         _composerLayer = new(() => CurrentMode == OverviewMode.Zooming && !IsStartupIntroActive);
         _missionCards = new(MissionCards, MissionReport, MissionRuntimeLabel, ResolveCardFolder, IsAgentSessionLive,
             GetAgentTerminal, role => HerdrSessions.FindAgent(role), SampleAgentPlugs, HasAnimatedAgentPlugs,
-            card => ResolveCardSkills(card.Layout));
+            card => ResolveCardSkills(card.Layout), _agentRuntime.SummaryFor);
         _drawingLayers=[_annotationLayer, _missionCards, _dissolutionLayer!, _composerLayer, _selectionLayer!, _interactionLayer!];
         _ikigaiLayer ??= new IkigaiOverviewLayer(() => CurrentMode == OverviewMode.Zooming && !IsStartupIntroActive && IsMainDesktop);
         foreach(var pass in _passes)

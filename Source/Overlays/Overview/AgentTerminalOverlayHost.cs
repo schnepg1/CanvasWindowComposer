@@ -24,6 +24,7 @@ internal sealed class AgentTerminalOverlayHost
     private readonly Action<Guid, AgentConsoleMode> _setMode;
     private readonly Func<Guid, string, bool>? _fork;
     private readonly Action<Guid>? _inspect;
+    private readonly Action<Guid, AgentCardTranscriptSummary>? _summary;
 
     private readonly Dictionary<Guid, AgentTerminalOverlayWindow> _open = new();
 
@@ -37,7 +38,8 @@ internal sealed class AgentTerminalOverlayHost
         Action<Guid> collapse,
         Action<Guid, AgentConsoleMode> setMode,
         Func<Guid, string, bool>? fork = null,
-        Action<Guid>? inspect = null)
+        Action<Guid>? inspect = null,
+        Action<Guid, AgentCardTranscriptSummary>? summary = null)
     {
         _sessions = sessions;
         _layers = layers;
@@ -50,6 +52,7 @@ internal sealed class AgentTerminalOverlayHost
         _setMode = setMode;
         _fork = fork;
         _inspect = inspect;
+        _summary = summary;
     }
 
     internal IReadOnlyDictionary<Guid, AgentTerminalOverlayWindow> Open => _open;
@@ -90,6 +93,8 @@ internal sealed class AgentTerminalOverlayHost
             ClampBelowTaskbar = _clampBelowTaskbar
         };
         overlay.ModeChangeRequested += mode => _setMode(cardId, mode);
+        if (_summary is { } publish)
+            overlay.TranscriptSummaryChanged += summary => publish(cardId, summary);
         _open[cardId] = overlay;
         Register(cardId, overlay);
 

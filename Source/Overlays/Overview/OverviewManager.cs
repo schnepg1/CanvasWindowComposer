@@ -363,6 +363,11 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
         _visualFrames = new OverviewFrameScheduler(ScheduleVisualFrame, DrawVisualFrame);
         _agentRuntime = new(() => HerdrSessions, new IsolatedAgentEnvironmentBuilder());
         _agentRuntime.Changed += UpdateAgentRuntimeViews;
+        // A chat summary change repaints the cards, without recomputing runtime views.
+        _agentRuntime.SummaryChanged += () =>
+        {
+            if (!_disposed) _visualFrames.Request();
+        };
         _agentCardController = new(() => _annotationDocument, () => _annotationDesktop(), () => CurrentMode,
             () => IsStartupIntroActive, GetPlacementObstacles, GetContainerZoneForCard, () => HerdrSessions);
         _missionStatus = new(() => HerdrSessions, _agentRuntimeDispatcher,
@@ -383,7 +388,9 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
             {
                 if (!_disposed && ResolveRuntimeCard(id, _annotationDesktop()) is { } card)
                     ShowMissionAgent(new MissionAgentCard(card));
-            });
+            },
+            // Collapsed cards read the summary the pane publishes on transcript change.
+            (id, summary) => _agentRuntime.PublishSummary(id, summary));
         _trayDrops = new(this);
         _agentPlugTool = new(ProbeAgentPlugDrag, ClassifyAgentPlugDrop, CommitAgentPlugDrop, ClickAgentPlug);
         _agentCardResizeTool = new(ProbeAgentCardResize, PreviewAgentCardResize, CommitAgentCardResize);

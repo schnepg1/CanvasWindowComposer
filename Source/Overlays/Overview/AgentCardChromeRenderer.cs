@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Media;
+using CanvasDesktop.Agent;
 using CanvasDesktop.CanvasView;
 using static CanvasDesktop.Overlays.AgentCardDrawing;
 
@@ -14,8 +15,11 @@ internal sealed class AgentCardChromeRenderer(
     Func<MissionAgentCard, string?>? resolveFolder,
     Func<Guid, bool>? isLive,
     Func<Guid, HerdrSessions.Terminal?>? getTerminal,
-    Func<MissionAgentCard, ResolvedCardSkills?>? resolveSkills = null)
+    Func<MissionAgentCard, ResolvedCardSkills?>? resolveSkills = null,
+    Func<Guid, AgentCardTranscriptSummary?>? summary = null)
 {
+    // Formatted summary lines, so zoom frames do not rebuild the strings for every card.
+    private readonly AgentCardSummaryCache _summaryText = new();
     private static readonly Brush CardRowBg = Frozen(Color.FromRgb(30, 41, 59));
     private static readonly Brush TerminalBg = Frozen(Color.FromRgb(10, 15, 29));
     private static readonly Brush TextMuted = Frozen(Color.FromRgb(148, 163, 184));
@@ -195,8 +199,20 @@ internal sealed class AgentCardChromeRenderer(
                 : "[Console offline. Click ▶ Start or use right-click menu to run]";
 
             bool chat = card.Layout.AgentConsoleMode == AgentConsoleMode.Chat;
-            DrawLine(chat ? "Chat transcript" : ">_ Live Terminal Console", 10 * scale, TextMuted, 6 * scale);
-            DrawLine(sessionLine, 9 * scale, live ? Frozen(Color.FromRgb(167, 243, 208)) : TextMuted, 24 * scale);
+            var chatSummary = chat ? summary?.Invoke(card.Id) : null;
+            if (chatSummary is { HasContent: true })
+            {
+                // The collapsed card shows the last answer line, the step count and the turn
+                // time. A card with no chat keeps the established static lines.
+                var lines = _summaryText.Lines(card.Id, chatSummary, scale);
+                DrawLine(lines[0], 10 * scale, TextFeedback, 6 * scale);
+                if (lines.Count > 1) DrawLine(lines[1], 9 * scale, TextMuted, 24 * scale);
+            }
+            else
+            {
+                DrawLine(chat ? "Chat transcript" : ">_ Live Terminal Console", 10 * scale, TextMuted, 6 * scale);
+                DrawLine(sessionLine, 9 * scale, live ? Frozen(Color.FromRgb(167, 243, 208)) : TextMuted, 24 * scale);
+            }
             if (rect.Height >= 54 * scale && !string.IsNullOrWhiteSpace(card.Prompt))
                 DrawLine($"Prompt: {card.Prompt}", 9 * scale, TextMuted, 40 * scale);
         }
@@ -226,6 +242,29 @@ internal sealed class AgentCardChromeRenderer(
             10 * scale,
             open ? Brushes.White : TextFeedback);
         DrawCenteredText(dc, text, rect);
+    }
+}
+
+/// <summary>
+/// Caches the formatted lines of a card's chat summary. A frame rebuilds only the card whose
+/// summary or scale changed; every other card reuses its strings.
+/// </summary>
+internal sealed class AgentCardSummaryCache
+{
+    private readonly Dictionary<Guid, (AgentCardTranscriptSummary Summary, double Scale, IReadOnlyList<string> Lines)> _entries = [];
+
+    /// <summary>How many times a card's lines were built. Tests read this.</summary>
+    internal int Rebuilds { get; private set; }
+
+    internal IReadOnlyList<string> Lines(Guid cardId, AgentCardTranscriptSummary summary, double scale)
+    {
+        if (_entries.TryGetValue(cardId, out var cached) && cached.Summary == summary
+            && Math.Abs(cached.Scale - scale) < 0.001)
+            return cached.Lines;
+        var lines = summary.ToLines();
+        _entries[cardId] = (summary, scale, lines);
+        Rebuilds++;
+        return lines;
     }
 }
 

@@ -476,8 +476,15 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
     internal ComboBox RoleFilter => _roleFilter;
     internal Button JumpButton => _jump;
 
+    /// <summary>The collapsed-card summary of this transcript, as last published.</summary>
+    internal AgentCardTranscriptSummary Summary => _summary;
+
+    /// <summary>Raised when the summary changed. The host forwards it to the runtime coordinator.</summary>
+    internal event Action<AgentCardTranscriptSummary>? SummaryChanged;
+
     private bool _suppressComposerEvents;
     private string? _workingFolder;
+    private AgentCardTranscriptSummary _summary = AgentCardTranscriptSummary.Empty;
 
     /// <summary>Opens a resolved file path; replaceable so tests do not touch the shell.</summary>
     internal Func<string, bool>? FileOpener { get; set; }
@@ -730,6 +737,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         _turnStartedAt = null;
         // A turn with no output still ends and still reports its duration.
         Status("Answered in " + AgentChatLayout.FormatDuration(_lastTurnDuration.Value));
+        PublishSummary();
     }
 
     private void UpdateWorkingStatus()
@@ -1206,6 +1214,45 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
     private void UpdateEmptyState() =>
         _emptyState.Visibility = _items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
+    /// <summary>
+    /// Recomputes the collapsed-card summary from the transcript, once per change, and never
+    /// in the card render pass. An equal summary is not republished.
+    /// </summary>
+    private void PublishSummary()
+    {
+        var summary = BuildSummary();
+        if (summary == _summary) return;
+        _summary = summary;
+        SummaryChanged?.Invoke(summary);
+    }
+
+    private AgentCardTranscriptSummary BuildSummary()
+    {
+        ChatEntry? last = null;
+        int steps = 0;
+        for (int index = _items.Count - 1; index >= 0; index--)
+        {
+            var item = _items[index];
+            if (item.Role == ChatRole.User) break;
+            if (item.Role == ChatRole.Tool) steps++;
+            if (last is null && item.Role is ChatRole.Assistant or ChatRole.History && item.Text.Length > 0)
+                last = item;
+        }
+        return new(LastNonEmptyLine(last?.Text), steps, _lastTurnDuration ?? last?.Duration);
+    }
+
+    private static string LastNonEmptyLine(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return "";
+        var lines = text.Replace("\r\n", "\n").Split('\n');
+        for (int index = lines.Length - 1; index >= 0; index--)
+        {
+            string trimmed = lines[index].Trim();
+            if (trimmed.Length > 0) return trimmed;
+        }
+        return "";
+    }
+
     private void RestoreDraft()
     {
         if (AgentChatDraftStore.Get(_cardId) is not { } draft) return;
@@ -1390,6 +1437,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         UpdateBusyIndicator();
         UpdateEmptyState();
         if (IsSearchOpen) UpdateSearchMatches();
+        PublishSummary();
         if (added) ScrollToEndIfSticky();
     }
 

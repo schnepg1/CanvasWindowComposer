@@ -32,9 +32,11 @@ internal sealed class MissionCardLayer(
     Func<string?, AgentProfile>? findProfile = null,
     Func<MissionAgentCard, long, AgentPlugAnimationSample>? samplePlugs = null,
     Func<bool>? hasAnimatedPlugs = null,
-    Func<MissionAgentCard, ResolvedCardSkills?>? resolveSkills = null) : IOverviewAnnotationLayer
+    Func<MissionAgentCard, ResolvedCardSkills?>? resolveSkills = null,
+    Func<Guid, AgentCardTranscriptSummary?>? summary = null) : IOverviewAnnotationLayer
 {
-    private readonly AgentCardChromeRenderer _chrome = new(status, stateOverride, resolveFolder, isLive, getTerminal, resolveSkills);
+    private readonly AgentCardChromeRenderer _chrome = new(status, stateOverride, resolveFolder, isLive, getTerminal,
+        resolveSkills, summary);
     private readonly AgentSatellitePillRenderer _satellite = new(status);
     // Card bodies rarely change while a card only moves or resizes. Keep their drawing as
     // retained artwork, so a frame does not lay out all text again.
@@ -42,7 +44,7 @@ internal sealed class MissionCardLayer(
 
     private readonly record struct ChromeKey(CanvasAnnotation Card, Rect Box, string AgentId, bool Live,
         double PixelsPerDip, AgentStatusReport? Report, string? StateOverride, string? Folder,
-        bool IgnoreProject, bool IgnoreTeam);
+        bool IgnoreProject, bool IgnoreTeam, AgentCardTranscriptSummary? Summary);
 
     public bool HasAnimatedContent => hasAnimatedPlugs?.Invoke() == true;
 
@@ -171,7 +173,8 @@ internal sealed class MissionCardLayer(
             context.Dpi.PixelsPerDip, status(card), stateOverride(card.Id),
             resolveFolder?.Invoke(card) ?? card.WorkingFolder,
             resolved?.IgnoreProjectSkills == true || slot?.IgnoreProjectSkills == true,
-            resolved?.IgnoreTeamSkills == true || slot?.IgnoreTeamSkills == true);
+            resolved?.IgnoreTeamSkills == true || slot?.IgnoreTeamSkills == true,
+            summary?.Invoke(card.Id));
     }
 
     /// <summary>The retained card body for a card, or null when it has none yet.</summary>

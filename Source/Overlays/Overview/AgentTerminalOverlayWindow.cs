@@ -51,7 +51,11 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
     private bool _disposed;
     private bool _isClosing;
 
+    private Action<AgentCardTranscriptSummary>? _summaryRelay;
+
     public event Action? CollapseRequested;
+    /// <summary>Forwards the pane's collapsed-card summary to the host.</summary>
+    public event Action<AgentCardTranscriptSummary>? TranscriptSummaryChanged;
     public event Action? DetachRequested;
     public event Action? ClearRequested;
     public event Action<AgentConsoleMode>? ModeChangeRequested;
@@ -388,6 +392,9 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         if (_pane is not AgentChatPane chat) return;
         chat.WorkingFolder = _workingFolder;
         chat.ForkHandler = _fork;
+        // A replacement pane takes over the relay; a disposed pane raises nothing.
+        _summaryRelay = summary => TranscriptSummaryChanged?.Invoke(summary);
+        chat.SummaryChanged += _summaryRelay;
     }
 
     internal void RequestModeChange()
@@ -701,6 +708,8 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         _resizeSettleTimer?.Stop();
         _resizeSettleTimer = null;
         _clockTimer.Stop();
+        if (_summaryRelay is { } relay && _pane is AgentChatPane chat) chat.SummaryChanged -= relay;
+        _summaryRelay = null;
         _pane.StatusChanged -= OnStatusChanged;
         _pane.Dispose();
         try
