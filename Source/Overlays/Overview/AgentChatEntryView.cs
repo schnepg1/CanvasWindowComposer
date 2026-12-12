@@ -538,7 +538,8 @@ internal sealed class AgentChatEntryView : Grid
             SelectionBrush = MissionControlTheme.AccentBlue,
             VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
-            IsTabStop = false
+            // Keyboard focus reaches every block, so selection does not need a mouse click.
+            IsTabStop = true
         };
         SpellCheck.SetIsEnabled(host, false);
         host.PreviewMouseWheel += ForwardMouseWheel;

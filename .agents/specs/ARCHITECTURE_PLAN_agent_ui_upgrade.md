@@ -133,10 +133,15 @@ Order: `P1-03` before `P1-02` and `P1-04` (both consume the incremental parser).
 - **Files**: `Source/Overlays/Overview/AgentChatPane.cs` (`ChatEntryView`),
   `AgentChatEntryView.cs` if extracted.
 - **Owner**: Programmer. **Deps**: none.
-- **Accept**: a completed assistant message can be selected with the mouse and
-  keyboard, `Ctrl+C` copies only the selected range, `Copy` copies the whole
-  message text, a code block's `Copy` copies only that block's code, and a
-  clipboard failure does not throw out of the UI event.
+- **Accept**: every rendered text block of a completed assistant message is a
+  focusable read-only host, so it can be selected with the mouse or the keyboard
+  (`Tab` to the block, `Ctrl+C` copies the selected range of that block). The
+  per-message `Copy` action copies the whole message text and a code block's
+  `Copy` copies only that block's code, which is how a range that spans blocks is
+  taken. A clipboard failure does not throw out of the UI event.
+  *(Corrected in review iteration 1: selection is per block by the owner's
+  decision; keep one host per block and do not rebuild a single document per
+  message.)*
 - **Verify**: `dotnet build CanvasDesktop.slnx -c Release --no-restore`;
   add pane tests to `Tests/Ai/AgentChatPaneTests.cs` (block count, copy payload
   built from the block model) and run

@@ -384,6 +384,21 @@ public class AgentChatPaneTests
     }
 
     [Fact]
+    public void EntryView_TextHostIsKeyboardReachable()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var view = new AgentChatEntryView { Entry = Entry(ChatRole.Assistant, "answer") };
+
+            var host = Assert.IsType<System.Windows.Controls.RichTextBox>(Assert.Single(view.BlockVisuals));
+            Assert.True(host.IsTabStop);
+            Assert.True(host.Focusable);
+            Assert.True(host.IsReadOnly);
+            Assert.True(host.IsReadOnlyCaretVisible);
+        });
+    }
+
+    [Fact]
     public void EntryView_ShortPromptBubbleSizesToItsText()
     {
         WorkspaceViewTests.OnSta(() =>
