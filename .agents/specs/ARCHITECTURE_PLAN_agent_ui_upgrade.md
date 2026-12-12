@@ -349,6 +349,10 @@ Order: `P2-02` before `P2-01` (retry re-uses the step model) and before `P2-04`
 **Phase 2 gate**: four items ticked, module + pane tests green, no new timer per
 entry, approval never claims success without a channel.
 
+**Phase 2 merge gate: MET** — merged into `main` as `0b58dad`; post-merge build
+clean, post-merge suite 29 failing against a 29-failure baseline on `0f7e80e`,
+no test outside the baseline set. Record in §9.
+
 ---
 
 ## 6. Phase 3 — Chrome (composer, indicator, keys, header, card summary, chat font)
@@ -602,6 +606,7 @@ git worktree add "..\CanvasWindowComposer-agent-ui-phase<n>-<name>" -b "agent/ag
 | P3-06 | | | | |
 | P4-01 | | | | |
 | P4-02 | | | | |
+| P4-03 (phase 2) | `agent/agent-ui-phase2-interaction` -> `main` | `0b58dad` (merge commit) | `TestResults/run-20261212-152533-13416` | Phase 2 only. Merge not pushed. Report brought to `main` in `9e9f1ca`. Baseline on `0f7e80e`: `TestResults/run-20261212-152848-27940` (29 failures). Merged tree: 29 failures, 28 shared with the baseline; `GuidianBrowserRecognitionTests.ConfirmReportsRetryableWhileAnotherReadIsStuck` failed only on the merged tree and `CanvasPeekIntegrationTests.ChromeOwnsItsGestureThroughReleaseOverAppContent(button: Left)` only on the baseline, and both pass alone on both trees (77/77 each, `run-20261212-153205-26640` and `run-20261212-153218-4616`). No chat, engine, pane or file-change test fails. See "Phase 2 merge gate (Merger)". |
 | P4-03 | `agent/agent-ui-phase1-foundation` -> `main` | `050ce24` (merge commit) | `TestResults/run-20261212-141118-24620` | Phase 1 only. Merge not pushed. Baseline on `8f55ba0`: `TestResults/run-20261212-141516-9780` (29 failures). Merged tree: 28 failures, all inside the known desktop baseline except `BackgroundOverviewIntegrationTests.PickerRemainsClickableAndKeepsItsDraftAcrossCanvasTogglesAndPassRebuilds`, which passes 2/2 on both trees when re-run alone (flaky under full-suite load). See "Phase 1 merge gate (Merger)". |
 | P4-04 | | | | |
 
@@ -754,6 +759,55 @@ Reviewer accepted all six deviations and named no blocker. Nothing visual was vi
   `OverviewManager_ForkAgentChat_CreatesACardWithThePrefixAsItsFirstPrompt`.
 - **Left alone as instructed:** the fork prefix cap, the retry test's fake and the approval
   card contract.
+
+### Phase 2 merge gate (Merger)
+
+- **Approval**: `.agents/reviews/REVIEW_REPORT_agent_ui_upgrade_phase2.md` on
+  `agent/agent-ui-phase2-review` at `cb63e32`, iteration 2, verdict `APPROVED` for
+  head `4ca252e`. The Reviewer re-ran the full suite itself (28 failing against its
+  own 39-failure baseline on `0f7e80e`) and named no blocker.
+- **Branch check**: `agent/agent-ui-phase2-interaction` contains `fefee3a` (fix round)
+  and `4ca252e` (board), on top of `c0259ac` and `0802acf`. All four items `P2-01`
+  to `P2-04` are ticked, and the six deviations are written down. 18 files changed,
+  all inside `Modules/Ai/Chat/`, `Source/Overlays/Overview/`, `Source/Ai/AiServices.cs`,
+  `Tests/` and this board. No file outside those areas, no package or lock-file change,
+  and no code reference to the review worktree. `git merge-tree` reported no conflict.
+- **Merge**: `0b58dad` "Merge branch 'agent/agent-ui-phase2-interaction' into main",
+  `--no-ff`, parents `0f7e80e` and `4ca252e`, no conflict, not squashed. `main` had not
+  moved since `0f7e80e`, so no rebase was needed. Not pushed, no PR.
+- **Report on `main`**: `9e9f1ca` adds only
+  `.agents/reviews/REVIEW_REPORT_agent_ui_upgrade_phase2.md` from `cb63e32`. The report
+  branch sits on `0802acf` and its other commits carry the pre-fix code and an older
+  board, so that branch was not merged.
+- **Post-merge build**, worktree `CWC-postmerge-phase2` (detached at `9e9f1ca`):
+  `dotnet restore CanvasDesktop.slnx --locked-mode` then
+  `dotnet build CanvasDesktop.slnx -c Release --no-restore` — 0 errors, 1 warning
+  (the pre-existing `xUnit2013` in `Tests/Workspace/WorkspaceLinkCandidateTests.cs`).
+- **Post-merge suite**, same worktree, `CanvasDesktop.exe --exit` first, one run at a
+  time: `TestResults/run-20261212-152533-13416` — **29 failing** (21 unit phase of
+  2 499, 8 native phase of 335); module suite 221/221; overall verdict
+  `FAILED: unit tests; native tests`, as on the baseline.
+- **Baseline**, own worktree `CWC-baseline-0f7e80e` at unmodified `0f7e80e`, same
+  command: `TestResults/run-20261212-152848-27940` — **29 failing** (20 unit of 2 479,
+  9 native). The merged tree is equal to the baseline, not above it. 28 failures are
+  shared.
+- **Set difference**: merged-only `GuidianBrowserRecognitionTests.ConfirmReportsRetryableWhileAnotherReadIsStuck`;
+  baseline-only `CanvasPeekIntegrationTests.ChromeOwnsItsGestureThroughReleaseOverAppContent(button: Left)`.
+  Re-run together alone on both trees (`-NoBuild`, `run-20261212-153205-26640` and
+  `run-20261212-153218-4616`): 77 of 77 pass on each. Both are load flakes, **not**
+  phase 2 regressions. Reported here, not hidden.
+- **No chat, Markdown, engine, pane, file-change or Mission Control test fails** on
+  either tree. The 29 baseline failures are the known desktop classes (card glow,
+  placeholder icon, zone resize, shape editor, dock, `DynamicLodTests`,
+  `WorkspaceApplicationSettingsTests`, `WorkspaceViewTests`, `AgentContextRadiusOverlayTests`,
+  `AnnotationTextReviewRegressionTests`, overview/tool and web-resource native tests).
+- **Visual behaviour was not viewed.** The tool row, action row, approval card and
+  changed-file strip still need the `P4-02` pass. The three nice-to-haves from iteration 2
+  stay open for later phases: the Mission Control folder snapshot, the bubble resize when
+  the action row changes, and the defensive edit-cancel order in `RefreshNow`.
+- **Worktrees left in place**: `CanvasWindowComposer-agent-ui-phase2-interaction`,
+  `CWC-review-phase2`, `CWC-review-phase2b`, plus merger scratch `CWC-postmerge-phase2`
+  and the reused `CWC-baseline-0f7e80e`. The Branch Cleaner was not run.
 
 ### Review iteration 1 (Reviewer `8d36990`, CHANGES_REQUESTED)
 
