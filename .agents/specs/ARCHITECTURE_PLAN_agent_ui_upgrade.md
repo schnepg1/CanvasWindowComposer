@@ -892,3 +892,61 @@ was started. Deviations to know about:
    text exactly like `_pills` or smooth zoom will regress.
 8. **Chat font size migration** — existing users keep 13 pt; the setting file
    is shared with card/terminal scale, so write it under the same lock.
+
+### Phase 3 review iteration 1 (Reviewer `8d36990`, CHANGES_REQUESTED)
+
+- **Branch**: `agent/agent-ui-phase3-polish` at `2793cc8`, base `main` `0a12e7a`.
+- **Verdict**: `CHANGES_REQUESTED`. No Blocker; three Majors:
+  1. header state dot had no production caller and read `Idle`;
+  2. pop-out/dock did not hand over the composer draft;
+  3. Mission Control chat panes never applied the chat font scale.
+- Nine Minors were also listed (search/filter interaction, pane shortcuts, send-failure
+  status overwrite, hint text, two new build warnings).
+- Evidence: build 0 errors / 3 warnings; focused 148/148 pass; full suite 28 failing
+  (21 unit, 7 native) against a 29-failure baseline; no phase-3 test in the failure set.
+
+### Phase 3 fix round 1 (Programmer, commit `08066d7`)
+
+- Fixed the three Majors and eight of the nine Minors.
+- Build 0 errors, 1 pre-existing warning; focused 149/149 pass.
+- Stable full suite: 27 failing (20 unit, 7 native), identical to `main` `0a12e7a`.
+- Rereview still `CHANGES_REQUESTED` on two narrower points: dock from a compact card
+  expanded the card and re-opened the overlay; the state-dot and creation-time font tests
+  did not guard the runtime wiring.
+
+### Phase 3 small follow-up fix round (commit `d6e0950`)
+
+- `DockAgentTerminalOverlay` closes the overlay on a compact card without changing its
+  height; expanded cards still collapse.
+- `AgentTerminalOverlayHost` now calls the dock delegate instead of `ToggleAgentConsoleDrawer`.
+- Added `AgentTerminalOverlayHost_AssignsTheRuntimeStateProvider` and changed the Mission
+  Control font test to assert the transcript's rendered `FontSize`.
+- Build 0 errors, 1 pre-existing warning; focused 100/100 pass; full suite 28 failing
+  (20 unit, 8 native), inside the 27-29 baseline, no phase-3 test in the failure set.
+- No host-handover draft test was added; it needs full Mission Control integration and
+  was not cheap.
+
+### Phase 3 merge gate (Merger)
+
+- **Approval**: review iteration 1 `CHANGES_REQUESTED`, rereview iteration 2
+  `CHANGES_REQUESTED`; the user directed the merge after the small follow-up fix round.
+- **Branch check**: `agent/agent-ui-phase3-polish` at `d6e0950`, base `main` `0a12e7a`.
+  `main` was still at `0a12e7a` before the merge.
+- **Merge**: `25b4685` "Merge branch 'agent/agent-ui-phase3-polish' into main",
+  `--no-ff`, parents `0a12e7a` and `d6e0950`, no conflict, not squashed, not pushed,
+  no PR.
+- **Reports on `main`**: `4b45769` adds only
+  `.agents/reviews/REVIEW_REPORT_agent_ui_upgrade_phase3.md` and
+  `.agents/reviews/REVIEW_REPORT_agent_ui_upgrade_phase3_rereview.md`. The review
+  branches were not merged.
+- **Post-merge build**: `dotnet restore CanvasDesktop.slnx --locked-mode` then
+  `dotnet build CanvasDesktop.slnx -c Release --no-restore` — 0 errors, 1 warning
+  (pre-existing `xUnit2013` in `Tests/Workspace/WorkspaceLinkCandidateTests.cs`).
+- **Post-merge suite**: `CanvasDesktop.exe --exit` first, one run at a time:
+  `TestResults/run-20261212-201953-28216` — 28 failing (21 unit, 7 native); module
+  223/223; dictation 62/62. Baseline `main` `0a12e7a` full run
+  `run-20261212-193518-32580` — 27 failing (20 unit, 7 native). The one extra failure
+  is `CodexOutputNotifyTests.ResolvesConfigThroughSelectedBatchLauncherWithoutActivatingSession`,
+  a known load flake that passes alone; the flaky herdr readiness test did not fail this
+  run. No phase-3, chat, pane, summary, overlay, Mission Control or scale test fails.
+- **Visual behaviour was not viewed.** `P4-02` remains the manual UX gate.
