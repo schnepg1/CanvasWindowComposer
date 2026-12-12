@@ -60,9 +60,28 @@ internal sealed class AgentCardRuntimeCoordinator(
 
     private readonly Dictionary<Guid, Observation> _observations = [];
     private readonly Dictionary<Guid, Operation> _operations = [];
+    private readonly Dictionary<Guid, AgentCardTranscriptSummary> _summaries = [];
     private bool _disposed;
     public long Generation { get; private set; }
     public event Action? Changed;
+
+    /// <summary>Raised when a card's chat summary changed, so the canvas can repaint it.</summary>
+    public event Action? SummaryChanged;
+
+    /// <summary>The last published chat summary of a card, or null when it has none.</summary>
+    public AgentCardTranscriptSummary? SummaryFor(Guid card) => _summaries.GetValueOrDefault(card);
+
+    /// <summary>
+    /// Stores a chat summary the pane computed on transcript change. An equal summary is
+    /// dropped, so a 120 ms tick without a change costs nothing.
+    /// </summary>
+    public void PublishSummary(Guid card, AgentCardTranscriptSummary summary)
+    {
+        if (_disposed || summary == null) return;
+        if (_summaries.TryGetValue(card, out var previous) && previous == summary) return;
+        _summaries[card] = summary;
+        SummaryChanged?.Invoke();
+    }
 
     public AgentRuntimeView Describe(Guid card, AgentPromptContext context, KnowledgeBrainDescription brain)
     {
@@ -292,6 +311,7 @@ internal sealed class AgentCardRuntimeCoordinator(
     public void Forget(Guid card)
     {
         _observations.Remove(card);
+        _summaries.Remove(card);
         if (_operations.TryGetValue(card, out var operation)) operation.Invalidate();
         Generation++;
     }
@@ -299,6 +319,7 @@ internal sealed class AgentCardRuntimeCoordinator(
     public void Reset()
     {
         _observations.Clear();
+        _summaries.Clear();
         foreach (var operation in _operations.Values) operation.Invalidate();
         Generation++;
     }

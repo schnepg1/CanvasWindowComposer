@@ -106,6 +106,7 @@ internal sealed partial class OverviewManager
         UpdateAgentRuntimeViews();
         if (_missionWindows.TerminalCard is { } id)
             _missionWindows.Window?.UpdateObservedTerminal(_missionStatus.TerminalFor(id), connected);
+        _terminalOverlays.ApplyAgentStates();
         _visualFrames.Request();
     }
 

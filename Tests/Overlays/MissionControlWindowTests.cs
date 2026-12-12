@@ -116,6 +116,134 @@ public class MissionControlWindowTests
     }
 
     [Fact]
+    public void ExpandedChatPaneFollowsTheChatFontScale()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            AgentCardScale.ResetForTests();
+            var herdr = new MockAgentSessionManager();
+            var window = new MissionControlWindow(IntPtr.Zero, herdr);
+            string folder = Path.Combine(Path.GetTempPath(), "mc-font-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            try
+            {
+                var annotation = new CanvasAnnotation(Guid.NewGuid(), Guid.NewGuid(), AnnotationKind.Text,
+                    new(100, 100), new(340, 212), Text: "Test Agent", AgentRole: "codex")
+                {
+                    AgentConsoleMode = AgentConsoleMode.Chat
+                };
+                herdr.Terminals[annotation.Id] = MockAgentSessionManager.Live(annotation.Id, folder);
+                AgentCardScale.AdjustChatScale(1);
+
+                window.ShowAgent(null, new MissionAgentCard(annotation), null, folder,
+                    _ => true, _ => true, () => { });
+                window.WatchButton!.RaiseEvent(new RoutedEventArgs(
+                    System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+
+                var chat = Assert.IsType<AgentChatPane>(window.TerminalPane);
+                // The getter is initialized from the saved scale in the constructor, so the
+                // transcript's rendered size is what proves the pane was scaled on creation.
+                Assert.Equal(AgentCardScale.ChatFontSize, chat.Transcript.FontSize, 3);
+
+                // A later size change is pushed into the already-expanded pane.
+                AgentCardScale.AdjustChatScale(1);
+                window.ApplyFontScale();
+                Assert.Equal(AgentCardScale.ChatFontSize, chat.Transcript.FontSize, 3);
+            }
+            finally
+            {
+                window.Close();
+                AgentCardScale.ResetForTests();
+                if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            }
+        });
+    }
+
+    [Fact]
+    public void DockedChatPanePublishesItsSummaryToTheCollapsedCard()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var herdr = new MockAgentSessionManager();
+            var window = new MissionControlWindow(IntPtr.Zero, herdr);
+            string folder = Path.Combine(Path.GetTempPath(), "mc-summary-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            AgentCardTranscriptSummary? published = null;
+            try
+            {
+                var annotation = new CanvasAnnotation(Guid.NewGuid(), Guid.NewGuid(), AnnotationKind.Text,
+                    new(100, 100), new(340, 212), Text: "Test Agent", AgentRole: "codex")
+                {
+                    AgentConsoleMode = AgentConsoleMode.Chat
+                };
+                herdr.Terminals[annotation.Id] = MockAgentSessionManager.Live(annotation.Id, folder);
+
+                window.ShowAgent(null, new MissionAgentCard(annotation), null, folder,
+                    _ => true, _ => true, () => { },
+                    publishSummary: summary => published = summary);
+                window.WatchButton!.RaiseEvent(new RoutedEventArgs(
+                    System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+
+                var pane = Assert.IsType<AgentChatPane>(window.TerminalPane);
+                pane.Source.Engine.NoteSentPrompt("q");
+                pane.Source.Engine.Feed("line one\nline two\n");
+                pane.Refresh();
+
+                Assert.NotNull(published);
+                Assert.Equal("line two", published!.LastLine);
+            }
+            finally
+            {
+                window.Close();
+                if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            }
+        });
+    }
+
+    [Fact]
+    public void ExpandedChatPaneReadsTheFolderFieldWhenAPathIsResolved()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var herdr = new MockAgentSessionManager();
+            var window = new MissionControlWindow(IntPtr.Zero, herdr);
+            string first = Path.Combine(Path.GetTempPath(), "mc-live-" + Guid.NewGuid().ToString("N"));
+            string second = Path.Combine(Path.GetTempPath(), "mc-live-" + Guid.NewGuid().ToString("N"));
+            foreach (var folder in new[] { first, second })
+            {
+                Directory.CreateDirectory(Path.Combine(folder, "src"));
+                File.WriteAllText(Path.Combine(folder, "src", "App.cs"), "class App {}");
+            }
+            try
+            {
+                var annotation = new CanvasAnnotation(Guid.NewGuid(), Guid.NewGuid(), AnnotationKind.Text,
+                    new(100, 100), new(340, 212), Text: "Test Agent", AgentRole: "codex")
+                {
+                    AgentConsoleMode = AgentConsoleMode.Chat
+                };
+                herdr.Terminals[annotation.Id] = MockAgentSessionManager.Live(annotation.Id, first);
+
+                window.ShowAgent(null, new MissionAgentCard(annotation), null, first,
+                    _ => true, _ => true, () => { });
+                window.WatchButton!.RaiseEvent(new RoutedEventArgs(
+                    System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                var pane = Assert.IsType<AgentChatPane>(window.TerminalPane);
+
+                Assert.Equal(Path.Combine(first, "src", "App.cs"), pane.ResolveFilePath("src/App.cs"));
+                // A folder typed after the pane was created must be the one the chips use.
+                window.DirectoryInput!.Text = second;
+                Assert.Equal(Path.Combine(second, "src", "App.cs"), pane.ResolveFilePath("src/App.cs"));
+            }
+            finally
+            {
+                window.Close();
+                foreach (var folder in new[] { first, second })
+                    if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            }
+        });
+    }
+
+    [Fact]
     public void RuntimeUpdatesKeepTheSelectedProfileAndUncommittedFolder()
     {
         WorkspaceViewTests.OnSta(() =>

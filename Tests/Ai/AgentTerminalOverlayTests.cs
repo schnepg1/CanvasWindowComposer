@@ -514,6 +514,135 @@ public class AgentTerminalOverlayTests
     }
 
     [Fact]
+    public void HeaderShowsAgentStateAClockAndNamedIconButtons()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var herdr = new MockAgentSessionManager();
+            using var overlay = new AgentTerminalOverlayWindow(herdr, Guid.NewGuid(), herdr.DefaultAgent);
+
+            Assert.Equal("Unknown", overlay.StateText.Text);
+            Assert.Null(overlay.AgentState);
+            // A provider turns the header into live state instead of a hard-coded idle dot.
+            var live = AgentExecutionState.Working;
+            overlay.AgentStateProvider = () => live;
+            Assert.Equal(AgentExecutionState.Working, overlay.AgentState);
+            Assert.Equal("Working", overlay.StateText.Text);
+
+            live = AgentExecutionState.Blocked;
+            overlay.RefreshAgentState();
+            Assert.Equal(AgentExecutionState.Blocked, overlay.AgentState);
+
+            live = AgentExecutionState.Idle;
+            overlay.RefreshAgentState();
+            Assert.Equal(AgentExecutionState.Idle, overlay.AgentState);
+
+            overlay.SetAgentState(AgentExecutionState.Working, "Working");
+            Assert.Equal(AgentExecutionState.Working, overlay.AgentState);
+            Assert.Equal("Working", overlay.StateText.Text);
+            Assert.Equal("Agent state: Working",
+                System.Windows.Automation.AutomationProperties.GetName(overlay.StateDot));
+
+            // The clock shows local time in HH:mm, and only runs while the overlay is visible.
+            var local = DateTimeOffset.Now.Date.AddHours(9).AddMinutes(5);
+            Assert.Equal("09:05", AgentTerminalOverlayWindow.FormatClock(local));
+            Assert.Contains(":", overlay.ClockText.Text);
+            Assert.False(overlay.IsClockRunning);
+
+            var buttons = WorkspaceViewTests.Descendants(overlay)
+                .OfType<System.Windows.Controls.Button>().ToArray();
+            Assert.True(buttons.Length >= 4, $"only {buttons.Length} header buttons were built");
+            foreach (var button in buttons)
+            {
+                Assert.False(string.IsNullOrWhiteSpace(button.ToolTip?.ToString()));
+                Assert.False(string.IsNullOrWhiteSpace(
+                    System.Windows.Automation.AutomationProperties.GetName(button)));
+            }
+        });
+    }
+
+    [Fact]
+    public void OverviewManager_DockAgentTerminalOverlay_ClosesCompactOverlayWithoutChangingHeight()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var desktop = Guid.NewGuid();
+            var folder = Path.Combine(Path.GetTempPath(), "overlay_dock_test_" + Guid.NewGuid().ToString("N"));
+            var card = new CanvasAnnotation(Guid.NewGuid(), desktop, AnnotationKind.Text,
+                new(100, 100), new(380, 140), Text: "Codex", AgentTaskId: "task-01", AgentRole: "codex");
+
+            Directory.CreateDirectory(folder);
+            try
+            {
+                var canvas = new Canvas();
+                var api = new FakeWindowApi();
+                var input = new FakeInputRouter();
+                var config = new FakeAppConfig { EnableStartupIntro = false };
+                var desktops = new FakeVirtualDesktops { CurrentDesktopId = desktop };
+                var wm = new WindowManager(canvas, api, config, input, new FakeClock());
+
+                using var overview = new OverviewManager(canvas, wm, api, input, config);
+                overview.HerdrSessions = new MockAgentSessionManager();
+                overview.AttachAnnotations(desktops, Path.Combine(folder, "annotations.json"));
+                overview.TransitionTo(OverviewMode.Zooming);
+                overview.Annotations!.Put(card);
+
+                overview.OpenAgentTerminalOverlay(card.Id);
+                Assert.Single(overview.ActiveTerminalOverlays);
+                if (overview.ActiveTerminalOverlay?.ConsolePane is AgentChatPane chat)
+                    chat.Composer.Text = "draft before dock";
+
+                double heightBefore = overview.Annotations!.Items.Single(i => i.Id == card.Id).Bounds.Height;
+                overview.DockAgentTerminalOverlay(card.Id);
+
+                Assert.Empty(overview.ActiveTerminalOverlays);
+                Assert.Null(overview.ActiveTerminalOverlay);
+                double heightAfter = overview.Annotations!.Items.Single(i => i.Id == card.Id).Bounds.Height;
+                Assert.Equal(heightBefore, heightAfter);
+            }
+            finally
+            {
+                if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            }
+        });
+    }
+
+    [Fact]
+    public void AgentTerminalOverlayHost_AssignsTheRuntimeStateProvider()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var cardId = Guid.NewGuid();
+            var card = new CanvasAnnotation(cardId, Guid.NewGuid(), AnnotationKind.Text,
+                new(100, 100), new(380, 240), Text: "Codex", AgentTaskId: "task-01", AgentRole: "codex");
+            var live = AgentExecutionState.Working;
+
+            var host = new AgentTerminalOverlayHost(
+                () => new MockAgentSessionManager(),
+                new CanvasLayerCoordinator(),
+                _ => card,
+                () => Array.Empty<OverviewOverlay>(),
+                () => new CanvasCamera(0, 0, 1),
+                () => false,
+                () => false,
+                _ => { },
+                (_, _) => { },
+                state: _ => live);
+
+            host.Show(cardId);
+            var overlay = host.Open[cardId];
+            Assert.Equal(AgentExecutionState.Working, overlay.AgentState);
+            Assert.Equal("Working", overlay.StateText.Text);
+
+            live = AgentExecutionState.Blocked;
+            overlay.RefreshAgentState();
+            Assert.Equal(AgentExecutionState.Blocked, overlay.AgentState);
+
+            host.Close(cardId);
+        });
+    }
+
+    [Fact]
     public void TerminalAssets_IncludeDarkModeAndCustomScrollHandleStyling()
     {
         var baseDir = AppContext.BaseDirectory;

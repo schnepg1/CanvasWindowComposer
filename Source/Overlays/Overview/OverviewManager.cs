@@ -363,6 +363,11 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
         _visualFrames = new OverviewFrameScheduler(ScheduleVisualFrame, DrawVisualFrame);
         _agentRuntime = new(() => HerdrSessions, new IsolatedAgentEnvironmentBuilder());
         _agentRuntime.Changed += UpdateAgentRuntimeViews;
+        // A chat summary change repaints the cards, without recomputing runtime views.
+        _agentRuntime.SummaryChanged += () =>
+        {
+            if (!_disposed) _visualFrames.Request();
+        };
         _agentCardController = new(() => _annotationDocument, () => _annotationDesktop(), () => CurrentMode,
             () => IsStartupIntroActive, GetPlacementObstacles, GetContainerZoneForCard, () => HerdrSessions);
         _missionStatus = new(() => HerdrSessions, _agentRuntimeDispatcher,
@@ -378,7 +383,20 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
             id => _annotationDocument?.Items.FirstOrDefault(item => item.Id == id),
             () => _passes, () => new CanvasCamera(_camera.X, _camera.Y, _camera.Zoom),
             () => ShouldClampCanvasPanelsBelowTaskbar,
-            () => _disposed, ToggleAgentConsoleDrawer, SetAgentConsoleMode, ForkAgentChat);
+            () => _disposed, ToggleAgentConsoleDrawer, SetAgentConsoleMode, ForkAgentChat,
+            id =>
+            {
+                if (!_disposed && ResolveRuntimeCard(id, _annotationDesktop()) is { } card)
+                    ShowMissionAgent(new MissionAgentCard(card));
+            },
+            // Collapsed cards read the summary the pane publishes on transcript change.
+            (id, summary) => _agentRuntime.PublishSummary(id, summary),
+            // The drawer header mirrors the live terminal state instead of a hard-coded idle dot.
+            id => _missionStatus.TerminalFor(id) is { IsLive: true, AgentState: { } raw }
+                && Enum.TryParse<AgentExecutionState>(raw, ignoreCase: true, out var state)
+                    ? state
+                    : null,
+            DockAgentTerminalOverlay);
         _trayDrops = new(this);
         _agentPlugTool = new(ProbeAgentPlugDrag, ClassifyAgentPlugDrop, CommitAgentPlugDrop, ClickAgentPlug);
         _agentCardResizeTool = new(ProbeAgentCardResize, PreviewAgentCardResize, CommitAgentCardResize);

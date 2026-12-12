@@ -247,6 +247,10 @@ internal sealed partial class OverviewManager
                         {
                             if (!_disposed) AdjustAgentTerminalTextSize(step);
                         }),
+                        onChatTextStep: step => pass.BeginInvoke(() =>
+                        {
+                            if (!_disposed) AdjustAgentChatTextSize(step);
+                        }),
                         showResizeHandles: AgentCardScale.ShowResizeHandles,
                         onToggleResizeHandles: () => pass.BeginInvoke(() =>
                         {

@@ -39,12 +39,34 @@ public sealed class ChatTranscriptEngine
     private string _echoText = "";
     private bool _bufferingStopped;
     private DateTimeOffset _lastOutput;
+    private DateTimeOffset? _turnStartedAt;
 
     public ChatTranscriptEngine(TimeProvider? time = null) => _time = time ?? TimeProvider.System;
 
     public long Revision
     {
         get { lock (_gate) return _revision; }
+    }
+
+    /// <summary>
+    /// True while a prompt awaits delivery, an answer streams, or a tool step runs. The pane
+    /// derives Stop enablement and its working indicator from this one state.
+    /// </summary>
+    public bool IsBusy
+    {
+        get
+        {
+            lock (_gate)
+            {
+                int user = IndexOf(_userPendingId);
+                bool pending = user >= 0 && _entries[user].Delivery == ChatDelivery.Pending;
+                int assistant = IndexOf(_assistantId);
+                bool streaming = assistant >= 0 && _entries[assistant].Streaming;
+                int tool = IndexOf(_toolId);
+                bool running = tool >= 0 && _entries[tool].ToolState == ChatToolStepState.Running;
+                return pending || streaming || running;
+            }
+        }
     }
 
     /// <summary>Starts a fresh transcript and captures all pre-prompt output as history.</summary>
@@ -74,6 +96,9 @@ public sealed class ChatTranscriptEngine
             _sawUserPrompt = true;
             _assistantId = Guid.Empty;
             _toolId = Guid.Empty;
+            // The turn clock starts when the prompt is sent, so the footer's duration covers
+            // the whole wait, not just the time after the first answer byte arrived.
+            _turnStartedAt = _time.GetUtcNow();
             _echoPending = true;
             _echoText = NormalizePrompt(text);
             var entry = new ChatEntry(Guid.NewGuid(), ChatRole.User, ChatDelivery.Pending, text ?? "", false, false);
@@ -114,7 +139,11 @@ public sealed class ChatTranscriptEngine
             CloseToolStepLocked();
             int index = IndexOf(_assistantId);
             if (index >= 0 && _entries[index].Streaming)
-                UpdateEntryLocked(index, _entries[index] with { Streaming = false });
+                UpdateEntryLocked(index, _entries[index] with
+                {
+                    Streaming = false,
+                    CompletedAt = _entries[index].CompletedAt ?? _time.GetUtcNow()
+                });
             RefreshFileChangesLocked(_assistantId);
         }
     }
@@ -327,7 +356,11 @@ public sealed class ChatTranscriptEngine
             CloseToolStepLocked(cancelled: true);
             int assistant = IndexOf(_assistantId);
             if (assistant >= 0 && _entries[assistant].Streaming)
-                UpdateEntryLocked(assistant, _entries[assistant] with { Streaming = false });
+                UpdateEntryLocked(assistant, _entries[assistant] with
+                {
+                    Streaming = false,
+                    CompletedAt = _entries[assistant].CompletedAt ?? _time.GetUtcNow()
+                });
             _line.Clear();
         }
     }
@@ -356,7 +389,11 @@ public sealed class ChatTranscriptEngine
             if (index < 0) return;
             var entry = _entries[index];
             if (!entry.Streaming || now - _lastOutput < CompletionQuietWindow) return;
-            UpdateEntryLocked(index, entry with { Streaming = false });
+            UpdateEntryLocked(index, entry with
+            {
+                Streaming = false,
+                CompletedAt = entry.CompletedAt ?? now
+            });
             // A finished answer is the natural place to read changed files: one parse per
             // answer, never one per delta.
             RefreshFileChangesLocked(entry.Id);
@@ -466,7 +503,10 @@ public sealed class ChatTranscriptEngine
     {
         if (IndexOf(_assistantId) >= 0) return;
         _assistantId = Guid.NewGuid();
-        AddEntryLocked(new ChatEntry(_assistantId, ChatRole.Assistant, ChatDelivery.None, "", true, false));
+        // StartedAt/CompletedAt are the turn's own timing for an answer; the pane reads the
+        // duration into its footer instead of keeping a second clock.
+        AddEntryLocked(new ChatEntry(_assistantId, ChatRole.Assistant, ChatDelivery.None, "", true, false,
+            StartedAt: _turnStartedAt ?? _time.GetUtcNow()));
     }
 
     private void EnsureToolLocked()
@@ -622,6 +662,7 @@ public sealed class ChatTranscriptEngine
         _echoPending = false;
         _echoText = "";
         _bufferingStopped = false;
+        _turnStartedAt = null;
         if (!emitReset) return;
         _revision++;
         _pending.Add(new ChatTranscriptDelta(ChatTranscriptChangeKind.Reset, null, _revision));

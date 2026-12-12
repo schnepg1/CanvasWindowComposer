@@ -47,6 +47,7 @@ internal sealed class AgentChatEntryView : Grid
     private readonly TextBlock _streamingMark;
     private readonly TextBlock _truncatedMark;
     private readonly TextBlock _supersededMark;
+    private readonly TextBlock _turnFooter;
     private readonly Button _copyButton;
     private readonly Button _retryButton;
     private readonly Button _editButton;
@@ -134,9 +135,17 @@ internal sealed class AgentChatEntryView : Grid
             Margin = new Thickness(0, 4, 0, 0),
             Visibility = Visibility.Collapsed
         };
+        _turnFooter = new TextBlock
+        {
+            FontSize = 10,
+            Foreground = MissionControlTheme.TextMuted,
+            Margin = new Thickness(0, 4, 0, 0),
+            Visibility = Visibility.Collapsed
+        };
         _tail.Children.Add(_streamingMark);
         _tail.Children.Add(_truncatedMark);
         _tail.Children.Add(_supersededMark);
+        _tail.Children.Add(_turnFooter);
 
         _copyButton = CreateActionButton("Copy");
         _copyButton.Click += (_, _) => CopyMessageText();
@@ -237,6 +246,9 @@ internal sealed class AgentChatEntryView : Grid
     /// <summary>The expanded tool output host, or null while collapsed.</summary>
     internal RichTextBox? ToolOutput => _stepOutput;
 
+    /// <summary>The finished-turn line under an answer, or empty when the turn has no timing.</summary>
+    internal string FooterText => _turnFooter.Text;
+
     /// <summary>The display-only approval card, or null when the entry is not an unconfirmed send.</summary>
     internal Border? ApprovalCard => _approval;
 
@@ -313,6 +325,12 @@ internal sealed class AgentChatEntryView : Grid
         _streamingMark.Visibility = entry.Streaming ? Visibility.Visible : Visibility.Collapsed;
         _truncatedMark.Visibility = entry.Truncated ? Visibility.Visible : Visibility.Collapsed;
         _supersededMark.Visibility = entry.Superseded ? Visibility.Visible : Visibility.Collapsed;
+        // The turn duration footer belongs to a finished answer, never to a tool step.
+        bool turnRow = entry.Role is ChatRole.Assistant or ChatRole.History;
+        _turnFooter.Text = turnRow && entry.Duration is { } turn
+            ? "Answered in " + AgentChatLayout.FormatDuration(turn)
+            : "";
+        _turnFooter.Visibility = _turnFooter.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdateActionAvailability();
         SizeBubble();
     }
@@ -322,6 +340,13 @@ internal sealed class AgentChatEntryView : Grid
         base.OnRenderSizeChanged(sizeInfo);
         SizeBubble();
     }
+
+    /// <summary>
+    /// Re-fits the prompt bubble after the chat font size changed. The text measurement uses
+    /// the inherited font size, and the row width does not change with the font, so nothing
+    /// would re-measure the bubble on its own.
+    /// </summary>
+    internal void RefreshFontMetrics() => SizeBubble();
 
     /// <summary>
     /// Sizes the prompt bubble to its text, capped at the readable fraction of the row. The
@@ -559,15 +584,7 @@ internal sealed class AgentChatEntryView : Grid
         return entry.Duration is { } duration ? FormatDuration(duration) : "";
     }
 
-    private static string FormatDuration(TimeSpan duration)
-    {
-        if (duration < TimeSpan.Zero) duration = TimeSpan.Zero;
-        // Invariant: the duration must read the same on every user locale.
-        if (duration.TotalSeconds < 10)
-            return duration.TotalSeconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s";
-        if (duration.TotalSeconds < 60) return ((int)duration.TotalSeconds).ToString() + " s";
-        return $"{(int)duration.TotalMinutes} m {duration.Seconds:00} s";
-    }
+    private static string FormatDuration(TimeSpan duration) => AgentChatLayout.FormatDuration(duration);
 
     private static bool HasOutputBeyondLabel(string text)
     {
@@ -1054,6 +1071,24 @@ internal static class AgentChatLayout
 
     /// <summary>A prompt bubble never shrinks past this width, so a glyph stays readable.</summary>
     internal const double MinimumUserBubbleWidth = 48;
+
+    /// <summary>One duration format for steps, answers and the busy indicator.</summary>
+    internal static string FormatDuration(TimeSpan duration)
+    {
+        if (duration < TimeSpan.Zero) duration = TimeSpan.Zero;
+        // Invariant: the duration must read the same on every user locale.
+        if (duration.TotalSeconds < 10)
+            return duration.TotalSeconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s";
+        if (duration.TotalSeconds < 60) return ((int)duration.TotalSeconds).ToString() + " s";
+        return $"{(int)duration.TotalMinutes} m {duration.Seconds:00} s";
+    }
+
+    /// <summary>Elapsed time of a running turn, as minutes and seconds.</summary>
+    internal static string FormatElapsed(TimeSpan elapsed)
+    {
+        if (elapsed < TimeSpan.Zero) elapsed = TimeSpan.Zero;
+        return $"{(int)elapsed.TotalMinutes}:{elapsed.Seconds:00}";
+    }
 }
 
 /// <summary>The single code palette. Unknown kinds keep the default code colour.</summary>

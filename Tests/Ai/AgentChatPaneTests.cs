@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -1079,6 +1080,528 @@ public class AgentChatPaneTests
         });
     }
 
+    [Fact]
+    public void Pane_ChatFontSizeRefitsThePromptBubble()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var view = new AgentChatEntryView
+            {
+                Entry = Entry(ChatRole.User, "a prompt that is long enough to measure its own width")
+            };
+            var host = new Border { Width = 500, Height = 200, Child = view };
+            TextElement.SetFontSize(host, 13);
+            host.Measure(new Size(500, 200));
+            host.Arrange(new Rect(0, 0, 500, 200));
+            view.UpdateLayout();
+            var bubble = Assert.IsType<Border>(view.Bubble);
+            double before = bubble.Width;
+
+            TextElement.SetFontSize(host, 22);
+            view.RefreshFontMetrics();
+            host.Measure(new Size(500, 200));
+            host.Arrange(new Rect(0, 0, 500, 200));
+            view.UpdateLayout();
+
+            Assert.True(before > 0);
+            Assert.True(bubble.Width > before,
+                $"bubble stayed {bubble.Width} after the chat font grew from 13 to 22");
+
+            // The pane reads the chat size, and its setter clamps to the chat range.
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.FontSize = 999;
+            Assert.Equal(AgentCardScale.MaximumChatFontSize, pane.FontSize, 3);
+            Assert.Equal(AgentCardScale.MaximumChatFontSize, pane.Transcript.FontSize, 3);
+        });
+    }
+
+    [Fact]
+    public void Pane_StopIsOnlyEnabledWhileABusyTurnRuns()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+            Assert.True(pane.IsSendEnabled);
+            Assert.False(pane.IsStopEnabled);
+
+            source.Engine.NoteSentPrompt("q");
+            pane.Refresh();
+            Assert.False(pane.IsSendEnabled);
+            Assert.True(pane.IsStopEnabled);
+            Assert.Equal("Thinking…", pane.StatusText);
+            Assert.True(pane.IsBusyTimerRunning);
+
+            source.Emit("first line\n");
+            source.Engine.MarkSendResult(ChatDelivery.Accepted);
+            pane.Refresh();
+            Assert.StartsWith("Working ", pane.StatusText);
+
+            source.Engine.Tick(DateTimeOffset.UtcNow.AddSeconds(2));
+            pane.Refresh();
+            Assert.True(pane.IsSendEnabled);
+            Assert.False(pane.IsStopEnabled);
+            Assert.StartsWith("Answered in ", pane.StatusText);
+            Assert.NotNull(pane.LastTurnDuration);
+            Assert.False(pane.IsBusyTimerRunning);
+        });
+    }
+
+    [Fact]
+    public void Pane_BusyTimerStopsOnDisconnectAndDispose()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+            source.Engine.NoteSentPrompt("q");
+            pane.Refresh();
+            Assert.True(pane.IsBusyTimerRunning);
+
+            pane.Disconnect();
+            Assert.False(pane.IsBusyTimerRunning);
+
+            pane.Attach(false).GetAwaiter().GetResult();
+            pane.Refresh();
+            Assert.True(pane.IsBusyTimerRunning);
+            pane.Dispose();
+            Assert.False(pane.IsBusyTimerRunning);
+        });
+    }
+
+    [Fact]
+    public void Pane_ATurnWithNoOutputStillEndsAndReportsItsDuration()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+
+            pane.Composer.Text = "a prompt with no answer";
+            Assert.True(pane.HandleComposerKey(Key.Enter, ModifierKeys.None));
+            Pump();
+
+            Assert.NotNull(pane.LastTurnDuration);
+            Assert.StartsWith("Answered in ", pane.StatusText);
+            Assert.False(pane.IsStopEnabled);
+        });
+    }
+
+    [Fact]
+    public void EntryView_AssistantFooterShowsTheTurnDuration()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var started = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+            var answer = new AgentChatEntryView
+            {
+                Entry = new ChatEntry(Guid.NewGuid(), ChatRole.Assistant, ChatDelivery.None, "answer",
+                    false, false, StartedAt: started, CompletedAt: started.AddSeconds(12))
+            };
+            Assert.Equal("Answered in 12 s", answer.FooterText);
+
+            var step = new AgentChatEntryView
+            {
+                Entry = new ChatEntry(Guid.NewGuid(), ChatRole.Tool, ChatDelivery.None, "\u23FA dotnet test",
+                    false, false, ChatToolStepState.Done, started, started.AddSeconds(2))
+            };
+            Assert.Equal("", step.FooterText);
+        });
+    }
+
+    [Fact]
+    public void Pane_PublishesTheCollapsedCardSummary()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+            Assert.False(pane.Summary.HasContent);
+            AgentCardTranscriptSummary? published = null;
+            pane.SummaryChanged += summary => published = summary;
+
+            source.Engine.NoteSentPrompt("q");
+            source.Emit("line one\nline two\n");
+            source.Emit("\u23FA dotnet test\n");
+            pane.Refresh();
+
+            Assert.Equal("line two", pane.Summary.LastLine);
+            Assert.Equal(1, pane.Summary.StepCount);
+            Assert.Equal(pane.Summary, published);
+        });
+    }
+
+    [Fact]
+    public void Pane_DraftSurvivesAHandoverWithoutDisposingTheSourcePane()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var cardId = Guid.NewGuid();
+            AgentChatDraftStore.Clear(cardId);
+            using var first = new AgentChatPane(new MockAgentSessionManager(), cardId,
+                new MockAgentSessionManager().DefaultAgent, new FakeChatSource());
+            first.Attach(false).GetAwaiter().GetResult();
+            first.Composer.Text = "typed before a pop-out or a dock";
+
+            // The source pane is still alive; a pop-out or dock creates a second pane for the
+            // same card, and it must open with the text the user just typed.
+            using var second = new AgentChatPane(new MockAgentSessionManager(), cardId,
+                new MockAgentSessionManager().DefaultAgent, new FakeChatSource());
+            Assert.Equal("typed before a pop-out or a dock", second.Composer.Text);
+            AgentChatDraftStore.Clear(cardId);
+        });
+    }
+
+    [Fact]
+    public void Pane_LevelShortcutsSendAndStopWithoutComposerFocus()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+
+            pane.Composer.Text = "from a focused row";
+            Assert.True(pane.HandlePaneKey(Key.Enter, ModifierKeys.Control));
+            Pump();
+            Assert.Equal("from a focused row", source.LastSent);
+
+            source.Engine.NoteSentPrompt("busy");
+            pane.Refresh();
+            Assert.True(pane.HandlePaneKey(Key.Escape, ModifierKeys.None));
+            Pump();
+            Assert.Equal(1, source.CancelCount);
+        });
+    }
+
+    [Fact]
+    public void Pane_SendFailureKeepsTheErrorMessageInTheStatus()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource { SendFailure = new System.IO.IOException("send failed") };
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+
+            pane.Composer.Text = "will fail";
+            Assert.True(pane.HandleComposerKey(Key.Enter, ModifierKeys.None));
+            Pump();
+
+            Assert.Equal("send failed", pane.StatusText);
+        });
+    }
+
+    [Fact]
+    public void Pane_SearchMatchesRespectTheRoleFilter()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+            source.Engine.NoteSentPrompt("needle in the prompt");
+            source.Emit("needle in the answer\n");
+            pane.Refresh();
+
+            pane.SelectRoleFilter("Assistant");
+            pane.ToggleSearch();
+            pane.SearchBox.Text = "needle";
+
+            Assert.Equal(1, pane.SearchMatchCount);
+            Assert.True(pane.StepSearch(1));
+            Assert.Equal(ChatRole.Assistant, ((ChatEntry)pane.Transcript.SelectedItem!).Role);
+        });
+    }
+
+    [Fact]
+    public void Pane_EmptyStateShowsAHintUntilATranscriptEntry()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            Assert.Equal(Visibility.Visible, pane.EmptyState.Visibility);
+            Assert.Contains("Ask ", pane.EmptyState.Text);
+            Assert.Contains("Ctrl+Enter sends", pane.EmptyState.Text);
+            Assert.Contains("Ctrl+Enter", pane.EmptyState.Text);
+            Assert.Contains("Ctrl+Shift+C", pane.EmptyState.Text);
+            Assert.Contains("Esc stops", pane.EmptyState.Text);
+
+            pane.Attach(false).GetAwaiter().GetResult();
+            source.Engine.NoteSentPrompt("hello");
+            pane.Refresh();
+            Assert.Equal(Visibility.Collapsed, pane.EmptyState.Visibility);
+        });
+    }
+
+    [Fact]
+    public void Pane_ShortcutsOpenSearchSendAndStopABusyTurn()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+
+            Assert.True(pane.HandleComposerKey(Key.F, ModifierKeys.Control));
+            Assert.True(pane.IsSearchOpen);
+            Assert.True(pane.HandleComposerKey(Key.Escape, ModifierKeys.None));
+            Assert.False(pane.IsSearchOpen);
+
+            // Ctrl+Enter sends like Enter.
+            pane.Composer.Text = "shortcut prompt";
+            Assert.True(pane.HandleComposerKey(Key.Enter, ModifierKeys.Control));
+            Pump();
+            Assert.Equal("shortcut prompt", source.LastSent);
+
+            // Escape stops a busy turn and asks the source to cancel.
+            source.Engine.NoteSentPrompt("busy");
+            pane.Refresh();
+            Assert.True(pane.IsStopEnabled);
+            Assert.True(pane.HandleComposerKey(Key.Escape, ModifierKeys.None));
+            Pump();
+            Assert.Equal(1, source.CancelCount);
+        });
+    }
+
+    [Fact]
+    public void Pane_SearchStepsThroughMatchesAndClearsItsHighlightOnClose()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+            source.Engine.NoteSentPrompt("first");
+            source.Emit("alpha answer\n");
+            source.Engine.NoteSentPrompt("second");
+            source.Emit("beta answer\n");
+            pane.Refresh();
+
+            pane.ToggleSearch();
+            pane.SearchBox.Text = "answer";
+            Assert.True(pane.StepSearch(1));
+            Assert.NotNull(pane.Transcript.SelectedItem);
+            Assert.True(pane.StepSearch(1));
+
+            pane.CloseSearch();
+            Assert.False(pane.IsSearchOpen);
+            Assert.Null(pane.Transcript.SelectedItem);
+        });
+    }
+
+    [Fact]
+    public void Pane_RoleFilterHidesRowsWithoutRebuildingTheTranscript()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+            source.Engine.NoteSentPrompt("q");
+            source.Emit("answer\n");
+            source.Emit("\u23FA dotnet test\n");
+            pane.Refresh();
+            int all = pane.Transcript.Items.Count;
+            int entries = source.Engine.Snapshot().Count;
+            Assert.True(all >= 3);
+
+            pane.SelectRoleFilter("User");
+            Assert.Single(pane.Transcript.Items.Cast<object>());
+            // Hiding rows never removes them from the transcript state.
+            Assert.Equal(entries, source.Engine.Snapshot().Count);
+
+            pane.SelectRoleFilter("All");
+            Assert.Equal(all, pane.Transcript.Items.Count);
+        });
+    }
+
+    [Fact]
+    public void Pane_ButtonsAreTabStopsInReadingOrder()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+
+            Assert.True(pane.Composer.IsTabStop);
+            Assert.True(pane.SendButton.Focusable && pane.SendButton.IsTabStop);
+            Assert.True(pane.StopButton.Focusable && pane.StopButton.IsTabStop);
+            Assert.True(pane.JumpButton.Focusable && pane.JumpButton.IsTabStop);
+            Assert.True(pane.Composer.TabIndex < pane.SendButton.TabIndex);
+            Assert.True(pane.SendButton.TabIndex < pane.StopButton.TabIndex);
+            Assert.True(pane.StopButton.TabIndex < pane.JumpButton.TabIndex);
+        });
+    }
+
+    [Fact]
+    public void Pane_HistoryWalksSentPromptsAndKeepsTheUnsentDraft()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+
+            pane.Composer.Text = "first prompt";
+            Assert.True(pane.HandleComposerKey(Key.Enter, ModifierKeys.None));
+            pane.Composer.Text = "second prompt";
+            Assert.True(pane.HandleComposerKey(Key.Enter, ModifierKeys.None));
+            Assert.Equal(["first prompt", "second prompt"], pane.History);
+
+            pane.Composer.Text = "half typed draft";
+            Assert.True(pane.HandleComposerKey(Key.Up, ModifierKeys.None));
+            Assert.Equal("second prompt", pane.Composer.Text);
+            Assert.True(pane.HandleComposerKey(Key.Up, ModifierKeys.None));
+            Assert.Equal("first prompt", pane.Composer.Text);
+            // An edit of a recalled prompt is not written back into the history.
+            pane.Composer.Text = "first prompt edited";
+            Assert.Equal(["first prompt", "second prompt"], pane.History);
+            Assert.True(pane.HandleComposerKey(Key.Down, ModifierKeys.None));
+            Assert.Equal("second prompt", pane.Composer.Text);
+            Assert.True(pane.HandleComposerKey(Key.Down, ModifierKeys.None));
+            Assert.Equal("half typed draft", pane.Composer.Text);
+        });
+    }
+
+    [Fact]
+    public void Pane_DraftSurvivesAPaneDisposeAndRecreate()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var cardId = Guid.NewGuid();
+            AgentChatDraftStore.Clear(cardId);
+            var source = new FakeChatSource();
+            var pane = new AgentChatPane(new MockAgentSessionManager(), cardId,
+                new MockAgentSessionManager().DefaultAgent, source);
+            pane.Attach(false).GetAwaiter().GetResult();
+            pane.Composer.Text = "unsent text pushed through the developer role";
+            pane.Dispose();
+
+            var reopenedSource = new FakeChatSource();
+            using var reopened = new AgentChatPane(new MockAgentSessionManager(), cardId,
+                new MockAgentSessionManager().DefaultAgent, reopenedSource);
+            Assert.Equal("unsent text pushed through the developer role", reopened.Composer.Text);
+            AgentChatDraftStore.Clear(cardId);
+        });
+    }
+
+    [Fact]
+    public void Pane_FileCompletionIsBoundedAndAcceptsAFile()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            string root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "cwc-complete-" + Guid.NewGuid().ToString("N"));
+            System.IO.Directory.CreateDirectory(System.IO.Path.Combine(root, "src"));
+            System.IO.File.WriteAllText(System.IO.Path.Combine(root, "src", "App.cs"), "class App {}");
+            System.IO.File.WriteAllText(System.IO.Path.Combine(root, "readme.md"), "notes");
+            try
+            {
+                var source = new FakeChatSource();
+                using var pane = CreatePane(source);
+                pane.WorkingFolder = root;
+                pane.Attach(false).GetAwaiter().GetResult();
+
+                pane.Composer.Text = "explain @App";
+                Assert.True(pane.IsCompletionOpen);
+                Assert.Contains("src/App.cs", pane.CompletionItems);
+                // Enter accepts the completion and never sends the partial prompt.
+                Assert.True(pane.HandleComposerKey(Key.Enter, ModifierKeys.None));
+                Assert.Null(source.LastSent);
+                Assert.Contains("@src/App.cs ", pane.Composer.Text);
+                Assert.False(pane.IsCompletionOpen);
+
+                // Escape cancels a completion without sending.
+                pane.Composer.Text = "read @re";
+                Assert.True(pane.IsCompletionOpen);
+                Assert.True(pane.HandleComposerKey(Key.Escape, ModifierKeys.None));
+                Assert.False(pane.IsCompletionOpen);
+                Assert.Equal("read @re", pane.Composer.Text);
+            }
+            finally
+            {
+                System.IO.Directory.Delete(root, recursive: true);
+            }
+        });
+    }
+
+    [Fact]
+    public void Pane_SlashPaletteRunsAnExistingActionAndSendsUnknownTextLiterally()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Attach(false).GetAwaiter().GetResult();
+
+            pane.Composer.Text = "/cl";
+            Assert.True(pane.IsCompletionOpen);
+            Assert.Equal(["/clear"], pane.CompletionItems);
+            pane.AcceptCompletion();
+            Assert.Equal(1, source.ClearCount);
+            Assert.Equal("", pane.Composer.Text);
+
+            // A slash word that matches nothing is an ordinary prompt.
+            pane.Composer.Text = "/notacommand";
+            Assert.False(pane.IsCompletionOpen);
+            Assert.True(pane.HandleComposerKey(Key.Enter, ModifierKeys.None));
+            Assert.Equal("/notacommand", source.LastSent);
+        });
+    }
+
+    [Fact]
+    public void Pane_AttachmentAppendsThePathAsContext()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            pane.Composer.Text = "look at this";
+
+            pane.AttachFile(@"C:\work\Program.cs");
+
+            Assert.Contains("look at this", pane.Composer.Text);
+            Assert.Contains("Attached file: C:\\work\\Program.cs", pane.Composer.Text);
+        });
+    }
+
+    [Fact]
+    public void Pane_SizeHintAppearsNearThePromptLimit()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            Assert.Equal(Visibility.Collapsed, pane.SizeHint.Visibility);
+
+            pane.Composer.Text = new string('x', 8_100);
+
+            Assert.Equal(Visibility.Visible, pane.SizeHint.Visibility);
+            Assert.Contains("8100 / 10000", pane.SizeHint.Text);
+        });
+    }
+
+    [Fact]
+    public void Pane_ComposerGrowsToFortyPercentOfThePaneHeight()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            var host = new Border { Width = 400, Height = 600, Child = pane };
+            host.Measure(new Size(400, 600));
+            host.Arrange(new Rect(0, 0, 400, 600));
+            pane.UpdateLayout();
+
+            Assert.Equal(240, pane.ComposerMaxHeight, 3);
+        });
+    }
+
     private static string DocumentText(System.Windows.Controls.RichTextBox host) =>
         new System.Windows.Documents.TextRange(host.Document.ContentStart, host.Document.ContentEnd).Text;
 
@@ -1149,6 +1672,7 @@ public class AgentChatPaneTests
         public int ClearCount { get; private set; }
         public bool Disposed { get; private set; }
         public Exception? AttachFailure { get; init; }
+        public Exception? SendFailure { get; init; }
         public IReadOnlyList<bool> AttachModes => _attachModes;
 
         public Task Attach(bool observe, CancellationToken cancellation = default)
@@ -1163,6 +1687,7 @@ public class AgentChatPaneTests
 
         public Task SendAsync(string text, CancellationToken cancellation = default)
         {
+            if (SendFailure != null) throw SendFailure;
             LastSent = text;
             SendCount++;
             return Task.CompletedTask;

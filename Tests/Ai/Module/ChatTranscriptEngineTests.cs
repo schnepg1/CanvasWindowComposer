@@ -46,6 +46,53 @@ public class ChatTranscriptEngineTests
     }
 
     [Fact]
+    public void BusyStateCoversThePromptTheStreamAndTheToolStep()
+    {
+        var clock = new FakeClock();
+        var engine = new ChatTranscriptEngine(clock);
+        Assert.False(engine.IsBusy);
+
+        engine.NoteSentPrompt("q");
+        Assert.True(engine.IsBusy);
+        engine.Feed("answer\n");
+        engine.MarkSendResult(ChatDelivery.Accepted);
+        // The prompt is delivered, but the answer still streams.
+        Assert.True(engine.IsBusy);
+
+        clock.Now += TimeSpan.FromSeconds(1);
+        engine.Tick(clock.Now);
+        Assert.False(engine.IsBusy);
+
+        engine.NoteSentPrompt("second");
+        engine.MarkSendResult(ChatDelivery.Accepted);
+        engine.Feed("\u23FA dotnet test\n");
+        // A running tool step keeps the turn busy after the prompt was delivered.
+        Assert.True(engine.IsBusy);
+        engine.Feed("done\n");
+        // The answer after the step streams, so the turn is still busy until it closes.
+        Assert.True(engine.IsBusy);
+        clock.Now += TimeSpan.FromSeconds(1);
+        engine.Tick(clock.Now);
+        Assert.False(engine.IsBusy);
+    }
+
+    [Fact]
+    public void AssistantEntryCarriesItsTurnDuration()
+    {
+        var clock = new FakeClock();
+        var engine = new ChatTranscriptEngine(clock);
+        engine.NoteSentPrompt("q");
+        clock.Now += TimeSpan.FromSeconds(2);
+        engine.Feed("answer\n");
+        clock.Now += TimeSpan.FromSeconds(3);
+        engine.Tick(clock.Now);
+
+        var assistant = Assert.Single(engine.Snapshot(), entry => entry.Role == ChatRole.Assistant);
+        Assert.False(assistant.Streaming);
+        Assert.Equal(TimeSpan.FromSeconds(5), assistant.Duration);
+    }
+
+    [Fact]
     public void CsiOscAndCarriageReturnAreCleaned()
     {
         var engine = new ChatTranscriptEngine(new FakeClock());

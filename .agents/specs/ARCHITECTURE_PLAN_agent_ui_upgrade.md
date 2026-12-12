@@ -357,11 +357,11 @@ no test outside the baseline set. Record in §9.
 
 ## 6. Phase 3 — Chrome (composer, indicator, keys, header, card summary, chat font)
 
-Branch: `agent/agent-ui-phase3-chrome` · Worktree: `..\CanvasWindowComposer-agent-ui-phase3-chrome`
+Branch: `agent/agent-ui-phase3-polish` · Worktree: `..\CanvasWindowComposer-agent-ui-phase3-polish`
 Order: `P3-06` first (font setting feeds layout numbers), then `P3-01`, `P3-02`,
 `P3-03`, `P3-04`, `P3-05`.
 
-### [ ] P3-01 — Composer: history, @file, slash commands, attachments, size hint, growth, drafts
+### [x] P3-01 — Composer: history, @file, slash commands, attachments, size hint, growth, drafts
 - **Why**: gap 8.
 - **Build**: `↑`/`↓` walks the sent-prompt history (bounded, newest last, edits
   to a recalled prompt do not corrupt history). `@` opens a bounded completion
@@ -386,7 +386,7 @@ Order: `P3-06` first (font setting feeds layout numbers), then `P3-01`, `P3-02`,
 - **Verify**: pane tests for history, draft restore, growth cap; build; chat
   test run. Manual typing check in `P4-02`.
 
-### [ ] P3-02 — Work indicator: elapsed timer, thinking state, turn duration; Stop only while busy
+### [x] P3-02 — Work indicator: elapsed timer, thinking state, turn duration; Stop only while busy
 - **Why**: gap 9.
 - **Build**: derive a single busy state from the engine (streaming entry or in
   flight send). Stop is enabled only when busy; Send only when idle. Show
@@ -401,7 +401,7 @@ Order: `P3-06` first (font setting feeds layout numbers), then `P3-01`, `P3-02`,
 - **Verify**: pane state tests (`IsSendEnabled`, stop enablement, elapsed string
   from a fake clock if introduced); build; chat test run.
 
-### [ ] P3-03 — Keyboard and focus: Ctrl+Enter, Esc stop, Ctrl+F, Ctrl+Shift+C, focus on attach, transcript search + role filter
+### [x] P3-03 — Keyboard and focus: Ctrl+Enter, Esc stop, Ctrl+F, Ctrl+Shift+C, focus on attach, transcript search + role filter
 - **Why**: gap 10.
 - **Build**: Send with `Ctrl+Enter` (keep `Enter` where it does not conflict
   with the completion popup; document the final mapping in the composer hint),
@@ -419,7 +419,7 @@ Order: `P3-06` first (font setting feeds layout numbers), then `P3-01`, `P3-02`,
 - **Verify**: `HandleComposerKey`-level tests for the new mappings; build; chat
   test run; manual key check in `P4-02`.
 
-### [ ] P3-04 — Header and empty state: agent state, clock, pop-out, dock, icon buttons with tooltips
+### [x] P3-04 — Header and empty state: agent state, clock, pop-out, dock, icon buttons with tooltips
 - **Why**: gap 11.
 - **Build**: extend the header (today `Clear`, `Detach`, `—` in
   `AgentTerminalOverlayWindow.cs:163-173`) with: live agent state (running/idle/
@@ -441,7 +441,7 @@ Order: `P3-06` first (font setting feeds layout numbers), then `P3-01`, `P3-02`,
 - **Verify**: build; pane/overlay tests where present; manual header + pop-out
   check in `P4-02` (this item is visual-first and cannot be fully unit-tested).
 
-### [ ] P3-05 — Collapsed card summary: last assistant line, step count, elapsed
+### [x] P3-05 — Collapsed card summary: last assistant line, step count, elapsed
 - **Why**: gap 13. The card currently shows three static lines.
 - **Build**: keep a small per-card summary (`AgentCardTranscriptSummary`) in the
   runtime coordinator, updated on transcript change (not in the render pass):
@@ -458,7 +458,7 @@ Order: `P3-06` first (font setting feeds layout numbers), then `P3-01`, `P3-02`,
 - **Verify**: summary formatting tests; build;
   `Tests\run_tests.bat -Configuration Release -Filter "FullyQualifiedName~AgentCardChrome|FullyQualifiedName~AgentCardLayout"`.
 
-### [ ] P3-06 — Chat font size independent of the terminal font
+### [x] P3-06 — Chat font size independent of the terminal font
 - **Why**: gap 14. `AgentCardScale.TerminalFontSize` drives chat today
   (`AgentChatPane.cs:52`).
 - **Build**: add `ChatFontSize` to `AgentCardScale` settings
@@ -598,12 +598,12 @@ git worktree add "..\CanvasWindowComposer-agent-ui-phase<n>-<name>" -b "agent/ag
 | P2-03 | `agent/agent-ui-phase2-interaction` | `c0259ac` | `TestResults/run-20261212-144035-21412` | No delivery result carried a command, so `MarkSendResult` gained an optional `pendingCommand` display parameter and the card shows the honest "no approval channel" notice when it is absent. No `AgentApprovalRequest`, no `Approve`/`Deny` control, no decision path. `ConfirmationRequired` is still labelled as an unconfirmed delivery. |
 | P2-04 | `agent/agent-ui-phase2-interaction` | `c0259ac` | module run (`dotnet test Tests/Ai/Module/CanvasDesktop.Ai.Tests.csproj`, 219/219) | No general file-open helper existed; `AiServices.OpenFile` sits next to `OpenBrowser` and is called only after the path is resolved inside the card folder. The strip is a pane row above the composer, not a transcript row; the diff block is a `ChatRole.FileDiff` entry rendered with the assistant shape and the `diff` tokens. File changes are parsed once per finished entry, never per delta. |
 | P2 review 1 | `agent/agent-ui-phase2-interaction` | `fefee3a` | `TestResults/run-20261212-151458-19560` (52 module + 82 main) | Review iteration 1: the three Majors (edit cue lifecycle, Mission Control working folder, bubble fits the action row) and five Minors (cancelled step state, idempotent diff row, six deviations, fork-card test). 9 new tests. Build 0 errors, 1 pre-existing warning; module 221/221. The full serialized suite was **not** re-run for this fix. |
-| P3-01 | | | | |
-| P3-02 | | | | |
-| P3-03 | | | | |
-| P3-04 | | | | |
-| P3-05 | | | | |
-| P3-06 | | | | |
+| P3-06 | `agent/agent-ui-phase3-polish` | `b993c84` | `TestResults/run-20261212-153918-26092` (16 `AgentCardScale`) | Chat text has its own stored size at 100% card scale (`ChatFontSize`, 9..24 pt, step 1 pt, default 13), so it follows the card box but never the terminal scale. The overlay pushes the size that matches the pane it hosts, and a chat-size change re-fits every prompt bubble. An old settings file without the key loads the default (tested through `ResetForTests`). |
+| P3-01 | `agent/agent-ui-phase3-polish` | `46f086a` | `TestResults/run-20261212-154228-22956` (55 pane tests) | `AgentChatDraftStore` is process-local, keyed by card id: a draft survives a pane dispose or detach, not an app restart. Attachments append `Attached file: <path>` to the prompt; there is no upload. `@` completion scans the folder once per folder, capped at 4 000 files and 200 entries. The `/` palette is fixed and maps only to `Clear`, `Stop`, `Retry`, `Fork`, `Copy`; a slash word that matches nothing is sent literally. The composer cap is `max(60, 40% of the pane height)`. |
+| P3-02 | `agent/agent-ui-phase3-polish` | `f50ce1f` | `TestResults/run-20261212-160652-19572` (35 module + 113 pane; 59 pane at the time of the commit) | Busy state is `ChatTranscriptEngine.IsBusy` (pending prompt, streaming answer or running step) plus the in-flight send. The turn duration is stamped on the assistant entry (`StartedAt`/`CompletedAt`) and drawn in the row footer; a turn with no answer has no assistant entry, so its duration appears in the status line only. |
+| P3-03 | `agent/agent-ui-phase3-polish` | `e7367fb` | `TestResults/run-20261212-160652-19572` (63 pane tests at the time of the commit) | The search match highlight is the `ListBox` row selection plus `ScrollIntoView`, not an inline text highlight: the rows are selectable block hosts, and an inline highlight would need a second text build per match. The role filter uses a `ListCollectionView` filter, so the transcript is never rebuilt. Shortcuts reach the pane from the composer and from a focused row. Composer focus on attach is requested through the dispatcher; it could not be observed in a headless test. |
+| P3-04 | `agent/agent-ui-phase3-polish` | `da37935` | `TestResults/run-20261212-160652-19572` (92 tests at the time of the commit) | The header toolbar is `SymbolRegular` icon buttons with a tooltip and an accessible name; the clock is one 1 s timer that runs only while the overlay is visible. Pop-out in Mission Control calls `FocusAgentTerminalOverlay`; dock on the overlay calls `ShowMissionAgent`. State is set through `SetAgentState`; nothing pushes the runtime status into the header yet. The empty-state hint shipped in this item (it was built with P3-01). Phase 2 review fix 1: Mission Control chat now reads `DirectoryInput` at path-resolution time, not the `ShowAgent` snapshot. |
+| P3-05 | `agent/agent-ui-phase3-polish` | `ff64d2f` | `TestResults/run-20261212-160652-19572` (113 tests incl. `AgentCardTranscriptSummary`) | The summary lives in `AgentCardRuntimeCoordinator` and is published by the pane through `AgentTerminalOverlayWindow.TranscriptSummaryChanged` -> `AgentTerminalOverlayHost` -> `PublishSummary`. Mission Control panes have no coordinator reference, so they publish nothing; a card that only ever opened in Mission Control keeps the static content. `AgentCardSummaryCache` rebuilds only a card whose summary or scale changed. |
 | P4-01 | | | | |
 | P4-02 | | | | |
 | P4-03 (phase 2) | `agent/agent-ui-phase2-interaction` -> `main` | `0b58dad` (merge commit) | `TestResults/run-20261212-152533-13416` | Phase 2 only. Merge not pushed. Report brought to `main` in `9e9f1ca`. Baseline on `0f7e80e`: `TestResults/run-20261212-152848-27940` (29 failures). Merged tree: 29 failures, 28 shared with the baseline; `GuidianBrowserRecognitionTests.ConfirmReportsRetryableWhileAnotherReadIsStuck` failed only on the merged tree and `CanvasPeekIntegrationTests.ChromeOwnsItsGestureThroughReleaseOverAppContent(button: Left)` only on the baseline, and both pass alone on both trees (77/77 each, `run-20261212-153205-26640` and `run-20261212-153218-4616`). No chat, engine, pane or file-change test fails. See "Phase 2 merge gate (Merger)". |
@@ -808,6 +808,30 @@ Reviewer accepted all six deviations and named no blocker. Nothing visual was vi
 - **Worktrees left in place**: `CanvasWindowComposer-agent-ui-phase2-interaction`,
   `CWC-review-phase2`, `CWC-review-phase2b`, plus merger scratch `CWC-postmerge-phase2`
   and the reused `CWC-baseline-0f7e80e`. The Branch Cleaner was not run.
+
+### Phase 3 gate result (Programmer)
+
+- Build inside the phase 3 worktree: `dotnet restore CanvasDesktop.slnx --locked-mode` then
+  `dotnet build CanvasDesktop.slnx -c Release --no-restore` — 0 errors. Two builds reported
+  0 warnings; one reported the pre-existing `xUnit2013` in
+  `Tests/Workspace/WorkspaceLinkCandidateTests.cs` that every phase has.
+- Focused runs per item are in the progress log. The last focused run covers every new
+  test: `TestResults/run-20261212-160652-19572` — 35 of 35 module tests and 113 of 113
+  main-suite tests pass (`AgentChatPane`, `AgentCardTranscriptSummary`,
+  `AgentTerminalOverlay`, `MissionControlWindow`, `AgentCardScale`, `ChatTranscriptEngine`).
+- Full serialized suite: `TestResults/run-20261212-160304-17288`, `CanvasDesktop.exe --exit`
+  first, one run at a time, `-NoBuild`. Module suite 223 of 223 (2 new engine tests); main
+  unit phase 21 failing of 2 527; native phase 7 failing of 335 — **28 failing in total**.
+- Baseline on `0f7e80e` (`TestResults/run-20261212-152848-27940`, from the phase 2 merge
+  gate) has **29** failing, so the phase 3 tree is not above the baseline. The only failure
+  that is new against that baseline is
+  `GuidianBrowserRecognitionTests.ConfirmReportsRetryableWhileAnotherReadIsStuck`, which also
+  failed on the phase 2 merged tree and passes alone; `CanvasPeekIntegrationTests` and
+  `TemporaryDrawerViewTests` failed on the baseline only. No chat, pane, summary, overlay,
+  Mission Control or scale test fails on either tree.
+- **Not viewed:** every visual behaviour of this phase (composer growth and popup, search
+  bar, header icons and clock, empty state, collapsed summary, chat font). They are covered
+  by pane/overlay/cache tests only and need the `P4-02` manual pass.
 
 ### Review iteration 1 (Reviewer `8d36990`, CHANGES_REQUESTED)
 
