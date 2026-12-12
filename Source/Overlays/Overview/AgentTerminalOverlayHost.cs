@@ -23,6 +23,7 @@ internal sealed class AgentTerminalOverlayHost
     private readonly Action<Guid> _collapse;
     private readonly Action<Guid, AgentConsoleMode> _setMode;
     private readonly Func<Guid, string, bool>? _fork;
+    private readonly Action<Guid>? _inspect;
 
     private readonly Dictionary<Guid, AgentTerminalOverlayWindow> _open = new();
 
@@ -35,7 +36,8 @@ internal sealed class AgentTerminalOverlayHost
         Func<bool> isDisposed,
         Action<Guid> collapse,
         Action<Guid, AgentConsoleMode> setMode,
-        Func<Guid, string, bool>? fork = null)
+        Func<Guid, string, bool>? fork = null,
+        Action<Guid>? inspect = null)
     {
         _sessions = sessions;
         _layers = layers;
@@ -47,6 +49,7 @@ internal sealed class AgentTerminalOverlayHost
         _collapse = collapse;
         _setMode = setMode;
         _fork = fork;
+        _inspect = inspect;
     }
 
     internal IReadOnlyDictionary<Guid, AgentTerminalOverlayWindow> Open => _open;
@@ -80,7 +83,9 @@ internal sealed class AgentTerminalOverlayHost
             onCollapse: () => _collapse(cardId),
             mode: card.AgentConsoleMode,
             workingFolder: card.AgentWorkingFolder,
-            fork: transcript => ForkChat(cardId, transcript))
+            fork: transcript => ForkChat(cardId, transcript),
+            // A popped-out drawer docks back into Mission Control through the manager.
+            onDock: _inspect is { } inspect ? () => inspect(cardId) : null)
         {
             ClampBelowTaskbar = _clampBelowTaskbar
         };

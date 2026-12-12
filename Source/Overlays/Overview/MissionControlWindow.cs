@@ -704,6 +704,11 @@ internal sealed class MissionControlWindow : FluentWindow
         var collapse = ActionButton("Detach terminal", () => { }, SymbolRegular.Dismiss20);
         collapse.Visibility = Visibility.Collapsed;
 
+        if (_popOut != null)
+        {
+            var popOutButton = ActionButton("Pop out", () => _popOut(), SymbolRegular.Open20);
+            actions.Children.Add(popOutButton);
+        }
         actions.Children.Add(_watchButton);
         actions.Children.Add(_controlButton);
         actions.Children.Add(_refreshButton);
@@ -736,6 +741,14 @@ internal sealed class MissionControlWindow : FluentWindow
                 _terminalPane = AgentConsolePaneFactory.Create(
                     _herdr, card.Id, profile, card.Layout.AgentConsoleMode,
                     folder ?? card.Layout.AgentWorkingFolder);
+                // The folder field can change after the pane exists; chips must read it then,
+                // not the snapshot taken here.
+                if (_terminalPane is AgentChatPane chat)
+                {
+                    chat.WorkingFolderProvider = () => string.IsNullOrWhiteSpace(directory.Text)
+                        ? folder ?? card.Layout.AgentWorkingFolder
+                        : directory.Text.Trim();
+                }
                 _terminalPane.StatusChanged += message => _feedback.Text = message;
                 _terminalHost.Child = _terminalPane.Visual;
                 settingsCard.Visibility = Visibility.Collapsed;

@@ -1214,6 +1214,24 @@ public class AgentChatPaneTests
     }
 
     [Fact]
+    public void Pane_EmptyStateShowsAHintUntilTheFirstEntry()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            Assert.Equal(Visibility.Visible, pane.EmptyState.Visibility);
+            Assert.Contains("Ask ", pane.EmptyState.Text);
+            Assert.Contains("Enter sends", pane.EmptyState.Text);
+
+            pane.Attach(false).GetAwaiter().GetResult();
+            source.Engine.NoteSentPrompt("hello");
+            pane.Refresh();
+            Assert.Equal(Visibility.Collapsed, pane.EmptyState.Visibility);
+        });
+    }
+
+    [Fact]
     public void Pane_ShortcutsOpenSearchSendAndStopABusyTurn()
     {
         WorkspaceViewTests.OnSta(() =>

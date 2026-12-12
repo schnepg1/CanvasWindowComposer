@@ -514,6 +514,39 @@ public class AgentTerminalOverlayTests
     }
 
     [Fact]
+    public void HeaderShowsAgentStateAClockAndNamedIconButtons()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var herdr = new MockAgentSessionManager();
+            using var overlay = new AgentTerminalOverlayWindow(herdr, Guid.NewGuid(), herdr.DefaultAgent);
+
+            Assert.Equal("Idle", overlay.StateText.Text);
+            overlay.SetAgentState(AgentExecutionState.Working, "Working");
+            Assert.Equal(AgentExecutionState.Working, overlay.AgentState);
+            Assert.Equal("Working", overlay.StateText.Text);
+            Assert.Equal("Agent state: Working",
+                System.Windows.Automation.AutomationProperties.GetName(overlay.StateDot));
+
+            // The clock shows local time in HH:mm, and only runs while the overlay is visible.
+            var local = DateTimeOffset.Now.Date.AddHours(9).AddMinutes(5);
+            Assert.Equal("09:05", AgentTerminalOverlayWindow.FormatClock(local));
+            Assert.Contains(":", overlay.ClockText.Text);
+            Assert.False(overlay.IsClockRunning);
+
+            var buttons = WorkspaceViewTests.Descendants(overlay)
+                .OfType<System.Windows.Controls.Button>().ToArray();
+            Assert.True(buttons.Length >= 4, $"only {buttons.Length} header buttons were built");
+            foreach (var button in buttons)
+            {
+                Assert.False(string.IsNullOrWhiteSpace(button.ToolTip?.ToString()));
+                Assert.False(string.IsNullOrWhiteSpace(
+                    System.Windows.Automation.AutomationProperties.GetName(button)));
+            }
+        });
+    }
+
+    [Fact]
     public void TerminalAssets_IncludeDarkModeAndCustomScrollHandleStyling()
     {
         var baseDir = AppContext.BaseDirectory;

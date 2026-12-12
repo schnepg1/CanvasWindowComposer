@@ -440,6 +440,18 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         }
     }
 
+    /// <summary>
+    /// Reads the folder at the moment a path is resolved. A host whose folder field can change
+    /// after the pane was created (Mission Control) sets this instead of a snapshot.
+    /// </summary>
+    internal Func<string?>? WorkingFolderProvider { get; set; }
+
+    /// <summary>
+    /// The folder this pane resolves paths and file completions against right now. A live
+    /// provider wins over the snapshot, because the host field can change after creation.
+    /// </summary>
+    private string? CurrentFolder => WorkingFolderProvider?.Invoke() ?? _workingFolder;
+
     /// <summary>The transcript view; it filters rows without rebuilding the collection.</summary>
     internal ICollectionView ItemsView => _view;
 
@@ -906,7 +918,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
 
     private IReadOnlyList<string> FolderFiles()
     {
-        string? folder = WorkingFolder;
+        string? folder = CurrentFolder;
         if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder)) return [];
         if (string.Equals(_folderFilesFor, folder, StringComparison.OrdinalIgnoreCase)) return _folderFiles;
 
@@ -1435,7 +1447,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         _source.Engine.AppendFileDiff(file.Path, file.DiffText);
         // A card without a working folder cannot resolve any path. Say that plainly instead
         // of blaming the path, which is what a false "outside the card folder" did.
-        if (string.IsNullOrWhiteSpace(WorkingFolder))
+        if (string.IsNullOrWhiteSpace(CurrentFolder))
             Status($"Diff shown. This card has no working folder, so {file.Path} was not opened.");
         else if (ResolveFilePath(file.Path) is { } full)
             OpenFile(full, file.Path);
@@ -1464,7 +1476,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
     /// </summary>
     internal string? ResolveFilePath(string relative)
     {
-        if (string.IsNullOrWhiteSpace(WorkingFolder) || string.IsNullOrWhiteSpace(relative)) return null;
+        if (CurrentFolder is not { } folder || string.IsNullOrWhiteSpace(relative)) return null;
         string trimmed = relative.Replace('\\', '/').Trim();
         if (trimmed.Length == 0 || Path.IsPathRooted(trimmed)) return null;
         foreach (var segment in trimmed.Split('/'))
@@ -1472,7 +1484,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
             if (segment == "..") return null;
         }
 
-        string root = Path.GetFullPath(WorkingFolder);
+        string root = Path.GetFullPath(folder);
         string combined = Path.GetFullPath(Path.Combine(root, trimmed));
         string prefix = root.EndsWith(Path.DirectorySeparatorChar)
             ? root

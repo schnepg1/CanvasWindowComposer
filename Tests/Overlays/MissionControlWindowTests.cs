@@ -116,6 +116,49 @@ public class MissionControlWindowTests
     }
 
     [Fact]
+    public void ExpandedChatPaneReadsTheFolderFieldWhenAPathIsResolved()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var herdr = new MockAgentSessionManager();
+            var window = new MissionControlWindow(IntPtr.Zero, herdr);
+            string first = Path.Combine(Path.GetTempPath(), "mc-live-" + Guid.NewGuid().ToString("N"));
+            string second = Path.Combine(Path.GetTempPath(), "mc-live-" + Guid.NewGuid().ToString("N"));
+            foreach (var folder in new[] { first, second })
+            {
+                Directory.CreateDirectory(Path.Combine(folder, "src"));
+                File.WriteAllText(Path.Combine(folder, "src", "App.cs"), "class App {}");
+            }
+            try
+            {
+                var annotation = new CanvasAnnotation(Guid.NewGuid(), Guid.NewGuid(), AnnotationKind.Text,
+                    new(100, 100), new(340, 212), Text: "Test Agent", AgentRole: "codex")
+                {
+                    AgentConsoleMode = AgentConsoleMode.Chat
+                };
+                herdr.Terminals[annotation.Id] = MockAgentSessionManager.Live(annotation.Id, first);
+
+                window.ShowAgent(null, new MissionAgentCard(annotation), null, first,
+                    _ => true, _ => true, () => { });
+                window.WatchButton!.RaiseEvent(new RoutedEventArgs(
+                    System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                var pane = Assert.IsType<AgentChatPane>(window.TerminalPane);
+
+                Assert.Equal(Path.Combine(first, "src", "App.cs"), pane.ResolveFilePath("src/App.cs"));
+                // A folder typed after the pane was created must be the one the chips use.
+                window.DirectoryInput!.Text = second;
+                Assert.Equal(Path.Combine(second, "src", "App.cs"), pane.ResolveFilePath("src/App.cs"));
+            }
+            finally
+            {
+                window.Close();
+                foreach (var folder in new[] { first, second })
+                    if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            }
+        });
+    }
+
+    [Fact]
     public void RuntimeUpdatesKeepTheSelectedProfileAndUncommittedFolder()
     {
         WorkspaceViewTests.OnSta(() =>

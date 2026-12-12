@@ -30,6 +30,10 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
     private IAgentConsolePane _pane;
     private readonly Button _modeButton;
     private readonly TextBlock _statusText;
+    private readonly TextBlock _stateText;
+    private readonly Border _stateDot;
+    private readonly TextBlock _clockText;
+    private readonly DispatcherTimer _clockTimer;
     private readonly Border _containerBorder;
     private readonly Border _badgeBorder;
     private readonly TextBlock _badgeText;
@@ -40,6 +44,9 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
     private double _appliedFontSize;
     private readonly string? _workingFolder;
     private readonly Action<string>? _fork;
+    private readonly Action? _onPopOut;
+    private readonly Action? _onDock;
+    private AgentExecutionState _agentState = AgentExecutionState.Idle;
     private Action? _onCollapse;
     private bool _disposed;
     private bool _isClosing;
@@ -73,7 +80,9 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         IAgentConsolePane? customPane = null,
         AgentConsoleMode mode = AgentConsoleMode.Terminal,
         string? workingFolder = null,
-        Action<string>? fork = null)
+        Action<string>? fork = null,
+        Action? onPopOut = null,
+        Action? onDock = null)
     {
         CardId = cardId;
         Profile = profile;
@@ -81,6 +90,8 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         _onCollapse = onCollapse;
         _workingFolder = workingFolder;
         _fork = fork;
+        _onPopOut = onPopOut;
+        _onDock = onDock;
         Mode = mode;
 
         Title = mode == AgentConsoleMode.Chat
@@ -144,7 +155,25 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
             Child = _badgeText
         };
 
-        // 2. Status text
+        // 2. Live agent state, status text and a local clock
+        _stateDot = new Border
+        {
+            Width = 7,
+            Height = 7,
+            CornerRadius = new CornerRadius(3.5),
+            Background = new SolidColorBrush(TelemetryStatusPill.ColorFor(AgentExecutionState.Idle)),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(2, 0, 5, 0),
+            ToolTip = "Agent state"
+        };
+        _stateText = new TextBlock
+        {
+            Text = "Idle",
+            FontSize = 10,
+            Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184)), // #94A3B8
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 8, 0)
+        };
         _statusText = new TextBlock
         {
             Text = Mode == AgentConsoleMode.Chat ? "Chat Transcript" : ">_ Live Terminal Console",
@@ -153,6 +182,14 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis
         };
+        _clockText = new TextBlock
+        {
+            Text = FormatClock(DateTimeOffset.Now),
+            FontSize = 10,
+            Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184)), // #94A3B8
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(8, 0, 0, 0)
+        };
 
         var leftHeaderStack = new StackPanel
         {
@@ -160,29 +197,44 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
             VerticalAlignment = VerticalAlignment.Center
         };
         leftHeaderStack.Children.Add(_badgeBorder);
+        leftHeaderStack.Children.Add(_stateDot);
+        leftHeaderStack.Children.Add(_stateText);
         leftHeaderStack.Children.Add(_statusText);
+        leftHeaderStack.Children.Add(_clockText);
 
-        // 3. Action buttons
+        // 3. Icon buttons. Each carries a tooltip and an accessible name.
         _modeButton = CreateHeaderButton(
-            Mode == AgentConsoleMode.Chat ? "Terminal" : "Chat",
+            Mode == AgentConsoleMode.Chat ? Wpf.Ui.Controls.SymbolRegular.Keyboard20 : Wpf.Ui.Controls.SymbolRegular.DocumentText20,
             Mode == AgentConsoleMode.Chat ? "Switch to terminal console" : "Switch to chat transcript",
+            "Switch console view",
             RequestModeChange);
-        var clearBtn = CreateHeaderButton("Clear", "Clear the console", () => ClearRequested?.Invoke());
-        var detachBtn = CreateHeaderButton("Detach", "Detach the console", () =>
-        {
-            DetachRequested?.Invoke();
-            _onCollapse?.Invoke();
-        });
-        var collapseBtn = CreateHeaderButton("—", "Collapse console", () =>
-        {
-            CollapseRequested?.Invoke();
-            _onCollapse?.Invoke();
-        });
+        var clearBtn = CreateHeaderButton(Wpf.Ui.Controls.SymbolRegular.ArrowClockwise20,
+            "Clear the console", "Clear the console", () => ClearRequested?.Invoke());
+        var detachBtn = CreateHeaderButton(Wpf.Ui.Controls.SymbolRegular.ArrowUndo20,
+            "Detach the console", "Detach the console", () =>
+            {
+                DetachRequested?.Invoke();
+                _onCollapse?.Invoke();
+            });
+        var collapseBtn = CreateHeaderButton(Wpf.Ui.Controls.SymbolRegular.Dismiss16,
+            "Collapse console", "Collapse the console", () =>
+            {
+                CollapseRequested?.Invoke();
+                _onCollapse?.Invoke();
+            });
         collapseBtn.Width = 20;
-        _headerButtons.Add(_modeButton);
-        _headerButtons.Add(clearBtn);
-        _headerButtons.Add(detachBtn);
-        _headerButtons.Add(collapseBtn);
+        var headerButtons = new List<Button> { _modeButton, clearBtn, detachBtn, collapseBtn };
+        if (_onPopOut is not null)
+        {
+            headerButtons.Add(CreateHeaderButton(Wpf.Ui.Controls.SymbolRegular.Open20,
+                "Open the console in its own window", "Pop out the console", () => _onPopOut()));
+        }
+        if (_onDock is not null)
+        {
+            headerButtons.Add(CreateHeaderButton(Wpf.Ui.Controls.SymbolRegular.Pin20,
+                "Dock the chat into Mission Control", "Dock into Mission Control", () => _onDock()));
+        }
+        _headerButtons.AddRange(headerButtons);
 
         var rightHeaderStack = new StackPanel
         {
@@ -190,10 +242,19 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center
         };
-        rightHeaderStack.Children.Add(_modeButton);
-        rightHeaderStack.Children.Add(clearBtn);
-        rightHeaderStack.Children.Add(detachBtn);
-        rightHeaderStack.Children.Add(collapseBtn);
+        foreach (var headerButton in headerButtons) rightHeaderStack.Children.Add(headerButton);
+
+        // One shared clock timer for the header; it only runs while the overlay is visible.
+        _clockTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
+        {
+            Interval = TimeSpan.FromSeconds(1)
+        };
+        _clockTimer.Tick += (_, _) => _clockText.Text = FormatClock(DateTimeOffset.Now);
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible) _clockTimer.Start();
+            else _clockTimer.Stop();
+        };
 
         _headerGrid = new Grid
         {
@@ -264,11 +325,12 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         }
     }
 
-    private static Button CreateHeaderButton(string text, string toolTip, Action onClick)
+    private static Button CreateHeaderButton(Wpf.Ui.Controls.SymbolRegular symbol, string toolTip,
+        string accessibleName, Action onClick)
     {
         var button = new Button
         {
-            Content = text,
+            Content = new Wpf.Ui.Controls.SymbolIcon { Symbol = symbol, FontSize = 13 },
             ToolTip = toolTip,
             FontSize = 10,
             Foreground = new SolidColorBrush(Color.FromRgb(203, 213, 225)),
@@ -280,8 +342,39 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
             Focusable = false,
             Cursor = System.Windows.Input.Cursors.Hand
         };
+        System.Windows.Automation.AutomationProperties.SetName(button, accessibleName);
         button.Click += (_, _) => onClick();
         return button;
+    }
+
+    /// <summary>The header clock format. Local time, no locale surprises.</summary>
+    internal static string FormatClock(DateTimeOffset now) =>
+        now.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+
+    internal AgentExecutionState AgentState => _agentState;
+
+    internal TextBlock ClockText => _clockText;
+
+    internal TextBlock StateText => _stateText;
+
+    internal Border StateDot => _stateDot;
+
+    internal bool IsClockRunning => _clockTimer.IsEnabled;
+
+    /// <summary>
+    /// Shows the live agent state in the header. The dot keeps its cached brush, so a status
+    /// refresh does not rebuild the header.
+    /// </summary>
+    internal void SetAgentState(AgentExecutionState state, string? detail = null)
+    {
+        if (_disposed) return;
+        _agentState = state;
+        var brush = new SolidColorBrush(TelemetryStatusPill.ColorFor(state));
+        brush.Freeze();
+        _stateDot.Background = brush;
+        string label = string.IsNullOrWhiteSpace(detail) ? state.ToString() : detail;
+        _stateText.Text = label;
+        System.Windows.Automation.AutomationProperties.SetName(_stateDot, "Agent state: " + label);
     }
 
     public void SetStatus(string status) => OnStatusChanged(status);
@@ -327,7 +420,13 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         else _rootGrid.Children.Add(_pane.Visual);
         Grid.SetRow(_pane.Visual, 1);
 
-        _modeButton.Content = mode == AgentConsoleMode.Chat ? "Terminal" : "Chat";
+        _modeButton.Content = new Wpf.Ui.Controls.SymbolIcon
+        {
+            Symbol = mode == AgentConsoleMode.Chat
+                ? Wpf.Ui.Controls.SymbolRegular.Keyboard20
+                : Wpf.Ui.Controls.SymbolRegular.DocumentText20,
+            FontSize = 13
+        };
         _modeButton.ToolTip = mode == AgentConsoleMode.Chat
             ? "Switch to terminal console"
             : "Switch to chat transcript";
@@ -601,6 +700,7 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         _onCollapse = null;
         _resizeSettleTimer?.Stop();
         _resizeSettleTimer = null;
+        _clockTimer.Stop();
         _pane.StatusChanged -= OnStatusChanged;
         _pane.Dispose();
         try
