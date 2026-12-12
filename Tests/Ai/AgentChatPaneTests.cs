@@ -300,7 +300,7 @@ public class AgentChatPaneTests
             };
 
             Assert.True(view.CopyMessageText());
-            Assert.Equal("one **two** three", written);
+            Assert.Equal("one two three", written);
             Assert.Equal("Copied", view.CopyButton.Content);
         });
     }
@@ -425,6 +425,46 @@ public class AgentChatPaneTests
             Assert.Equal(ChatRowLayout.Tool, view.Layout);
             Assert.Equal(Visibility.Collapsed, view.CopyButton.Visibility);
             Assert.Equal("No live terminal", view.LineSummary!.Text);
+        });
+    }
+
+    [Fact]
+    public void EntryView_RendersEveryMarkdownBlockKind()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var view = new AgentChatEntryView
+            {
+                Entry = Entry(ChatRole.Assistant,
+                    "# Title\n\n**bold**\n\n- one\n\n> quote\n\n---\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n```cs\nx\n```")
+            };
+
+            Assert.Equal(7, view.BlockVisuals.Count);
+            Assert.IsType<System.Windows.Controls.RichTextBox>(view.BlockVisuals[0]);
+            Assert.IsType<System.Windows.Controls.RichTextBox>(view.BlockVisuals[1]);
+            Assert.IsType<System.Windows.Controls.RichTextBox>(view.BlockVisuals[2]);
+            Assert.IsType<Border>(view.BlockVisuals[4]);
+            Assert.IsType<Border>(view.BlockVisuals[5]);
+            Assert.IsType<Border>(view.BlockVisuals[6]);
+        });
+    }
+
+    [Fact]
+    public void EntryView_LinkIsAHyperlinkThatNavigatesExternally()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var view = new AgentChatEntryView
+            {
+                Entry = Entry(ChatRole.Assistant, "see [docs](https://example.com/docs) now")
+            };
+
+            var host = Assert.IsType<System.Windows.Controls.RichTextBox>(Assert.Single(view.BlockVisuals));
+            var paragraph = Assert.IsType<System.Windows.Documents.Paragraph>(host.Document.Blocks.FirstBlock);
+            var link = paragraph.Inlines.OfType<System.Windows.Documents.Hyperlink>().Single();
+
+            Assert.Equal(new Uri("https://example.com/docs"), link.NavigateUri);
+            Assert.Equal("docs", link.Inlines.OfType<System.Windows.Documents.Run>().Single().Text);
         });
     }
 

@@ -319,18 +319,91 @@ internal sealed class AgentChatEntryView : Grid
 
     private FrameworkElement CreateBlockVisual(ChatBlock block, ChatRole role)
     {
-        if (block.Kind == ChatBlockKind.Code)
+        var foreground = role == ChatRole.History ? MissionControlTheme.TextMuted : MissionControlTheme.TextPrimary;
+        switch (block.Kind)
         {
-            var code = CreateSelectableHost([new ChatInlineSpan(block.Text, false)], MonoFont,
-                MissionControlTheme.TextSecondary);
-            return BuildCodeBlock(block, code);
+            case ChatBlockKind.Code:
+                return BuildCodeBlock(block, CreateSelectableHost(
+                    [new ChatInlineSpan(block.Text, false)], MonoFont, MissionControlTheme.TextSecondary));
+            case ChatBlockKind.Heading:
+                return CreateSelectableHost(Inlines(block), null, foreground, headingLevel: block.HeadingLevel);
+            case ChatBlockKind.List:
+                return CreateSelectableHost(Inlines(block), null, foreground,
+                    listMarker: block.Ordered ? block.ListNumber + ". " : "• ", listDepth: block.Depth);
+            case ChatBlockKind.Quote:
+                return BuildQuote(Inlines(block), foreground);
+            case ChatBlockKind.Table:
+                return BuildTable(block, foreground);
+            case ChatBlockKind.Rule:
+                return new Border
+                {
+                    Height = 1,
+                    Background = MissionControlTheme.CardBorder,
+                    Margin = new Thickness(0, 8, 0, 8)
+                };
+            default:
+                return CreateSelectableHost(Inlines(block), null, foreground);
         }
+    }
 
-        var inlines = block.Inlines is { Count: > 0 } spans
-            ? spans
-            : [new ChatInlineSpan(block.Text, false)];
-        return CreateSelectableHost(inlines, null,
-            role == ChatRole.History ? MissionControlTheme.TextMuted : MissionControlTheme.TextPrimary);
+    private static IReadOnlyList<ChatInlineSpan> Inlines(ChatBlock block) =>
+        block.Inlines is { Count: > 0 } spans ? spans : [new ChatInlineSpan(block.Text, false)];
+
+    private static FrameworkElement BuildQuote(IReadOnlyList<ChatInlineSpan> inlines, Brush foreground) =>
+        new Border
+        {
+            BorderBrush = MissionControlTheme.CardBorder,
+            BorderThickness = new Thickness(2, 0, 0, 0),
+            Padding = new Thickness(8, 0, 0, 0),
+            Margin = new Thickness(0, 2, 0, 6),
+            Child = CreateStaticSelectableHost(inlines, MissionControlTheme.TextMuted)
+        };
+
+    private FrameworkElement BuildTable(ChatBlock block, Brush foreground)
+    {
+        int columns = block.Table?.Header.Count ?? 0;
+        var table = new Table { CellSpacing = 0, Margin = new Thickness(0) };
+        for (int index = 0; index < columns; index++) table.Columns.Add(new TableColumn());
+        var group = new TableRowGroup();
+        if (block.Table is { } model)
+        {
+            var header = new TableRow();
+            foreach (var cell in model.Header) header.Cells.Add(CreateCell(cell.Text, bold: true));
+            group.Rows.Add(header);
+            foreach (var row in model.Rows)
+            {
+                var tableRow = new TableRow();
+                foreach (var cell in row.Cells) tableRow.Cells.Add(CreateCell(cell.Text, bold: false));
+                group.Rows.Add(tableRow);
+            }
+        }
+        table.RowGroups.Add(group);
+
+        var document = new FlowDocument(table)
+        {
+            PagePadding = new Thickness(0),
+            Foreground = foreground,
+            TextAlignment = TextAlignment.Left
+        };
+        var host = CreateTextHost(document, foreground, mono: false);
+        return new Border
+        {
+            Background = MissionControlTheme.BannerBackground,
+            BorderBrush = MissionControlTheme.CardBorder,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(8),
+            Margin = new Thickness(0, 4, 0, 6),
+            Child = host
+        };
+
+        static TableCell CreateCell(string text, bool bold) => new(new Paragraph(new Run(text)))
+        {
+            Padding = new Thickness(6, 3, 6, 3),
+            BorderBrush = MissionControlTheme.CardBorder,
+            BorderThickness = new Thickness(0, 0, 1, 1),
+            FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal
+        };
     }
 
     private FrameworkElement BuildCodeBlock(ChatBlock block, RichTextBox code)
@@ -360,24 +433,47 @@ internal sealed class AgentChatEntryView : Grid
     private static Button? CodeCopyButton(UIElement visual) =>
         visual is Border { Child: Grid grid } ? grid.Children.OfType<Button>().FirstOrDefault() : null;
 
-    private static RichTextBox CreateSelectableHost(IReadOnlyList<ChatInlineSpan> inlines,
-        FontFamily? font, Brush foreground)
+    private static RichTextBox CreateStaticSelectableHost(IReadOnlyList<ChatInlineSpan> inlines, Brush foreground)
     {
         var paragraph = new Paragraph { Margin = new Thickness(0) };
-        foreach (var span in inlines)
-        {
-            paragraph.Inlines.Add(span.IsCode
-                ? new Run(span.Text) { FontFamily = MonoFont, Foreground = MissionControlTheme.AccentBlue }
-                : new Run(span.Text));
-        }
+        foreach (var span in inlines) paragraph.Inlines.Add(CreateInline(span));
+        return CreateTextHost(new FlowDocument(paragraph), foreground, mono: false);
+    }
 
-        var document = new FlowDocument(paragraph)
+    private RichTextBox CreateSelectableHost(IReadOnlyList<ChatInlineSpan> inlines, FontFamily? font,
+        Brush foreground, int headingLevel = 0, string? listMarker = null, int listDepth = 0)
+    {
+        var paragraph = new Paragraph
         {
-            PagePadding = new Thickness(0),
-            Foreground = foreground,
-            TextAlignment = TextAlignment.Left
+            Margin = new Thickness(listDepth * 14, 0, 0, 0)
         };
-        if (font is not null) document.FontFamily = font;
+        if (listMarker is not null)
+        {
+            paragraph.Inlines.Add(new Run(listMarker) { Foreground = MissionControlTheme.TextMuted });
+        }
+        foreach (var span in inlines) paragraph.Inlines.Add(CreateInline(span));
+
+        var host = CreateTextHost(new FlowDocument(paragraph), foreground, mono: font is not null);
+        if (font is not null) host.FontFamily = font;
+        if (headingLevel > 0)
+        {
+            host.SetBinding(TextElement.FontSizeProperty, new System.Windows.Data.Binding
+            {
+                Path = new PropertyPath(TextElement.FontSizeProperty),
+                Source = this,
+                Converter = new HeadingFontSizeConverter(),
+                ConverterParameter = headingLevel
+            });
+        }
+        return host;
+    }
+
+    private static RichTextBox CreateTextHost(FlowDocument document, Brush foreground, bool mono)
+    {
+        document.PagePadding = new Thickness(0);
+        document.Foreground = foreground;
+        document.TextAlignment = TextAlignment.Left;
+        if (mono) document.FontFamily = MonoFont;
 
         var host = new RichTextBox
         {
@@ -385,6 +481,7 @@ internal sealed class AgentChatEntryView : Grid
             IsReadOnly = true,
             IsReadOnlyCaretVisible = true,
             IsUndoEnabled = false,
+            IsDocumentEnabled = true,
             BorderThickness = new Thickness(0),
             Background = Brushes.Transparent,
             Padding = new Thickness(0),
@@ -399,6 +496,48 @@ internal sealed class AgentChatEntryView : Grid
         SpellCheck.SetIsEnabled(host, false);
         host.PreviewMouseWheel += ForwardMouseWheel;
         return host;
+    }
+
+    private static Inline CreateInline(ChatInlineSpan span)
+    {
+        if (span.LinkHref is { } href && Uri.TryCreate(href, UriKind.Absolute, out var uri))
+        {
+            var link = new Hyperlink(new Run(span.Text))
+            {
+                NavigateUri = uri,
+                Foreground = MissionControlTheme.AccentBlue,
+                TextDecorations = null
+            };
+            link.RequestNavigate += (_, args) =>
+            {
+                args.Handled = true;
+                OpenExternal(args.Uri);
+            };
+            return link;
+        }
+
+        var run = new Run(span.Text);
+        if (span.IsCode)
+        {
+            run.FontFamily = MonoFont;
+            run.Foreground = MissionControlTheme.AccentBlue;
+        }
+        if (span.IsBold) run.FontWeight = FontWeights.SemiBold;
+        if (span.IsItalic) run.FontStyle = FontStyles.Italic;
+        return run;
+    }
+
+    /// <summary>Opens a link in the default browser. The app window never navigates.</summary>
+    private static void OpenExternal(Uri uri)
+    {
+        try
+        {
+            CanvasDesktop.Agent.AiServices.OpenBrowser(uri);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception
+            or InvalidOperationException or NotSupportedException)
+        {
+        }
     }
 
     /// <summary>Lets the transcript scroll while the pointer is over a text host.</summary>
@@ -513,6 +652,27 @@ internal static class AgentChatLayout
 {
     /// <summary>A prompt bubble never grows past this fraction of the transcript width.</summary>
     internal const double UserBubbleWidthRatio = 0.78;
+}
+
+/// <summary>Scales heading text with the chat font size instead of hard-coding it.</summary>
+internal sealed class HeadingFontSizeConverter : System.Windows.Data.IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
+    {
+        double size = value is double sizeValue && sizeValue > 0 ? sizeValue : 13;
+        int level = parameter is int levelValue ? levelValue : 3;
+        double scale = level switch
+        {
+            1 => 1.45,
+            2 => 1.3,
+            3 => 1.18,
+            _ => 1.06
+        };
+        return Math.Round(size * scale, 1);
+    }
+
+    public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) =>
+        throw new NotSupportedException();
 }
 
 

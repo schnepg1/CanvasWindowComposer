@@ -126,7 +126,8 @@ public class ChatIncrementalMarkdownTests
     {
         "Sure. Here is the plan:\n\n1. Read the diff\n2. Run the tests\n\nUse `dotnet build` first.\n",
         "Intro line\n\n```csharp\nvar parser = new Parser();\nparser.Run();\n```\n\nDone.",
-        "Status: **running**\n\n- first step\n- second step\n\n> quoted note\n\nFinal answer.\n"
+        "Status: **running**\n\n- first step\n- second step\n\n> quoted note\n\nFinal answer.\n",
+        "Intro\n\n| Name | Value |\n| --- | --- |\n| a | 1 |\n\n## Done\n\n---\n"
     };
 
     private static void AssertMatchesFullParse(ChatMarkdownSnapshot snapshot)
