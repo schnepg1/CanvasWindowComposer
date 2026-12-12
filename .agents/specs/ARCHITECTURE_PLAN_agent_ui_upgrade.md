@@ -161,13 +161,19 @@ Order: `P1-03` before `P1-02` and `P1-04` (both consume the incremental parser).
 - **Owner**: Programmer. **Deps**: `P1-03` (append-only body rebuild), `P1-01`
   (selectable host must survive the new template).
 - **Accept**: the item template produces the three shapes; user rows are right
-  aligned and never span the viewport; assistant rows have `BorderThickness = 0`;
+  aligned and never span the viewport; the bubble sizes to its text up to a 78%
+  cap (a one-word prompt is narrow); assistant rows have `BorderThickness = 0`;
   tool rows have a single text line at the collapsed size; horizontal scrollbar
   stays disabled; a 500-entry transcript still virtualizes (no per-item
-  `ScrollViewer` growth).
+  `ScrollViewer` growth), measured, not only asserted.
+- **Measured (iteration 2)**: 500 entries (250 prompts, 250 answers with three
+  blocks) in a 640x480 host: build + layout 261 ms, 4 realized item containers,
+  6 live text hosts, scroll to the last entry 0 ms, managed memory delta 1 377 KB.
+  The per-block `RichTextBox` is a recorded deviation from the "no per-item
+  `ScrollViewer` growth" line: only realized rows hold a host.
 - **Verify**: build; extend `Tests/Ai/AgentChatPaneTests.cs` to assert the
-  template choice per role and the borderless assistant path; manual visual check
-  in `P4-02`.
+  template choice per role, the borderless assistant path, the short-prompt
+  bubble width and the measured 500-entry run; manual visual check in `P4-02`.
 
 ### [x] P1-03 — Incremental rebuild: cached parsed blocks, only the last block re-parsed
 - **Why**: gap 3. Today a 120 ms delta re-parses and re-creates the whole entry.
@@ -186,9 +192,10 @@ Order: `P1-03` before `P1-02` and `P1-04` (both consume the incremental parser).
 - **Accept**: appending text to a streaming entry re-parses at most one block;
   a changed earlier block (test case) invalidates from that block onward; block
   identity/prefix equality is asserted; output equals full `ChatMarkdown.Parse`
-  for the same input in a property-style test over 3 transcripts; no per-delta
-  allocation of a new visual tree for closed blocks (count rebuilt blocks with an
-  internal test hook).
+  for *every* mutation, including shrink and replace, proven by a seeded fuzz
+  test (6 seeds, 200 mutations each, append/delete/replace/truncate) plus the
+  original append walk; no per-delta allocation of a new visual tree for closed
+  blocks (count rebuilt blocks with an internal test hook).
 - **Verify**: `dotnet test Tests/Ai/Module/CanvasDesktop.Ai.Tests.csproj -c Release`
   (new `ChatIncrementalMarkdownTests.cs`), then the pane test run from `P1-01`.
 
@@ -566,6 +573,11 @@ git worktree add "..\CanvasWindowComposer-agent-ui-phase<n>-<name>" -b "agent/ag
 | P1-03 | `agent/agent-ui-phase1-foundation` | `14f7269` | module run (`dotnet test Tests/Ai/Module/CanvasDesktop.Ai.Tests.csproj`) | The incremental entry point takes the previous *snapshot* (`ChatIncrementalMarkdown.Parse(ChatMarkdownSnapshot?, string)`) instead of only the previous block list, because reuse needs the source spans. Blank lines now end a paragraph, so `ChatMarkdown.Parse` returns more blocks for multi-paragraph text than before. |
 | P1-04 | `agent/agent-ui-phase1-foundation` | `ca31e60` | `TestResults/run-20261212-133524-4980` | Table cells are plain text (no inline emphasis inside a cell). Heading size follows the chat font size through a converter, so P3-06 needs no extra work. Added `MissionControlTheme.WarningText` for system rows. |
 | P1-05 | `agent/agent-ui-phase1-foundation` | `8587a77` | `TestResults/run-20261212-133733-9096` | Only the six named languages are styled; any other language is one unstyled run. Tokenizer is bounded at 200k characters per block. |
+| P1-03 fix | `agent/agent-ui-phase1-foundation` | `bb0d65e` | `TestResults/run-20261212-135656-19708`, module 201/201 | Review iteration 1, item 1. Reuse is gated by `ChatBlockTerminator`: a block is reused only when `Closed && Ends[i] < cut`, and a paragraph or quote additionally only when its terminator was a blank line or a fence. Added a seeded fuzz test over shrink, replace and truncate. |
+| P1-02 fix | `agent/agent-ui-phase1-foundation` | `bb83882` | `TestResults/run-20261212-140132-18932` | Review iteration 1, item 2. Bubble is sized from `FormattedText` with a 78% cap and a 48 px floor. Covered again by every later pane run. |
+| P1-01 fix | `agent/agent-ui-phase1-foundation` | `1933378` | `TestResults/run-20261212-140321-20920` | Review iteration 1, item 3 (owner decision). Every block host is a tab stop; selection stays per block, and per-message/per-code-block Copy covers larger ranges. The accept line above is restated to match. |
+| P1-02 measure | `agent/agent-ui-phase1-foundation` | `ef2ac3f` | `TestResults/run-20261212-140132-18932` | Review iteration 1, item 4. Real numbers with 500 entries in a 640x480 host: 261 ms build+layout, 4 realized containers, 6 live text hosts, 0 ms scroll to end, 1 377 KB managed memory. Measured in one process; the numbers include JIT warm-up of the row template. |
+| Review minors | `agent/agent-ui-phase1-foundation` | `fc78ad4` | `TestResults/run-20261212-140321-20920` | Review iteration 1, items 5 and 6 in one commit: the CS8604 fix, the Copied label, dead `TableText` code, the dead `font` parameter, link label emphasis, whitespace hrefs and the exact rebuilt-block count. |
 | P2-01 | | | | |
 | P2-02 | | | | |
 | P2-03 | | | | |
@@ -584,19 +596,39 @@ git worktree add "..\CanvasWindowComposer-agent-ui-phase<n>-<name>" -b "agent/ag
 ### Phase 1 gate result (Programmer)
 
 - Build: `dotnet restore CanvasDesktop.slnx --locked-mode` then
-  `dotnet build CanvasDesktop.slnx -c Release --no-restore` — clean, 0 warnings/errors.
-- Chat runs: green (rows above), plus the 500-entry virtualization test.
+  `dotnet build CanvasDesktop.slnx -c Release --no-restore -t:Rebuild` — clean,
+  0 warnings and 0 errors on iteration 2. The iteration-1 claim of "0 warnings"
+  was **wrong**: `AgentChatEntryView.cs` had a CS8604 (nullable `Button` passed to
+  the copied-label helper). Fixed in `fc78ad4`.
+- Chat runs: green (rows above), plus the measured 500-entry transcript run.
 - Full serialized suite: `TestResults/run-20261212-133806-10412` reports 20 unit and
   7 native failures in card-glow, placeholder-icon, zone-resize, shape and dock
-  rendering tests. **These are pre-existing in this desktop environment:** an
-  unmodified `main` worktree run with the same filter failed 21 of 174 of those
-  same tests (`ActiveWindowPlaceholderGlowTests`, `PlaceholderIconRenderingTests`,
+  rendering tests. **These are pre-existing in this desktop environment:** the
+  reviewer measured 25 of 216 failing in the same classes on an unmodified `main`
+  (my earlier figure, 21 of 174, came from a narrower filter and understated the
+  baseline, so treat 25 of 216 as the reference). The classes
+  (`ActiveWindowPlaceholderGlowTests`, `PlaceholderIconRenderingTests`,
   `ZoneResizeTests`, `AgentCardTests`, `ShapeEditorTests`, `UnifiedDockTests`,
   `DynamicLodTests`, `WorkspaceApplicationSettingsTests`, `WorkspaceViewTests`,
   `AgentContextRadiusOverlayTests`, `AnnotationTextReviewRegressionTests`).
   No chat, markdown or syntax-highlight test fails.
 - Visual behaviour (selection, copy, row shapes, highlighting) was **not viewed**;
   it is covered by template/visual-tree tests only and needs the `P4-02` pass.
+
+### Review iteration 1 (Reviewer `8d36990`, CHANGES_REQUESTED)
+
+All six groups are fixed on `agent/agent-ui-phase1-foundation`; nothing from phase 2
+was started. Deviations to know about:
+
+- Items 5 and 6 are **one commit** (`fc78ad4`) because both touch the same region of
+  `AgentChatEntryView.cs`; the other groups have one commit each.
+- The measured numbers in `P1-02` come from a single process run and include row
+  template JIT warm-up, so treat them as an upper bound for steady state.
+- The 500-entry test builds the transcript through one coalesced refresh. Refreshing
+  after every delta is deliberately not measured, because the pane throttles to one
+  queued refresh and the count then depends on dispatcher scheduling.
+- The copy-feedback fallback (`CodeCopyButton(...) ?? _copyButton`) is unreachable for
+  a code visual; it exists so the helper takes a non-null button and the CS8604 goes away.
 
 ### Notes for the next phase
 
