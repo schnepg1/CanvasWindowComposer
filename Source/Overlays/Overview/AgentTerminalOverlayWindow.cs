@@ -47,7 +47,7 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
     private readonly Action? _onPopOut;
     private readonly Action? _onDock;
     private AgentExecutionState? _agentState;
-    private Func<AgentExecutionState?>? _stateProvider;
+    private Func<HerdrSessions.Terminal?>? _observedTerminal;
     private Action? _onCollapse;
     private bool _disposed;
     private bool _isClosing;
@@ -185,7 +185,8 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
             FontSize = 10,
             Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184)), // #94A3B8
             VerticalAlignment = VerticalAlignment.Center,
-            TextTrimming = TextTrimming.CharacterEllipsis
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(2, 0, 0, 4)
         };
         _clockText = new TextBlock
         {
@@ -204,7 +205,6 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         leftHeaderStack.Children.Add(_badgeBorder);
         leftHeaderStack.Children.Add(_stateDot);
         leftHeaderStack.Children.Add(_stateText);
-        leftHeaderStack.Children.Add(_statusText);
         leftHeaderStack.Children.Add(_clockText);
 
         // 3. Icon buttons. Each carries a tooltip and an accessible name.
@@ -263,12 +263,19 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
 
         _headerGrid = new Grid
         {
-            Height = 26,
             Background = headerBg,
             Margin = new Thickness(0)
         };
+        _headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        _headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _headerGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(26) });
+        _headerGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid.SetColumn(rightHeaderStack, 1);
+        Grid.SetRow(_statusText, 1);
+        Grid.SetColumnSpan(_statusText, 2);
         _headerGrid.Children.Add(leftHeaderStack);
         _headerGrid.Children.Add(rightHeaderStack);
+        _headerGrid.Children.Add(_statusText);
 
         var headerContainer = new Border
         {
@@ -359,16 +366,14 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
     internal AgentExecutionState? AgentState => _agentState;
 
     /// <summary>
-    /// Supplies the drawer header's agent state from live terminal/telemetry data. A null result
-    /// leaves the header honest ("Unknown") rather than guessing "Idle", and a chat pane that is
-    /// currently busy still reports Working even before the first telemetry update arrives.
+    /// Supplies the latest terminal snapshot while the monitor is connected.
     /// </summary>
-    internal Func<AgentExecutionState?>? AgentStateProvider
+    internal Func<HerdrSessions.Terminal?>? ObservedTerminal
     {
-        get => _stateProvider;
+        get => _observedTerminal;
         set
         {
-            _stateProvider = value;
+            _observedTerminal = value;
             RefreshAgentState();
         }
     }
@@ -388,18 +393,20 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
     internal void SetAgentState(AgentExecutionState state, string? detail = null)
     {
         if (_disposed) return;
+        if (!StateBrushes.TryGetValue(state, out var brush)) return;
         _agentState = state;
-        _stateDot.Background = StateBrushes[state];
         string label = string.IsNullOrWhiteSpace(detail) ? state.ToString() : detail;
-        _stateText.Text = label;
-        System.Windows.Automation.AutomationProperties.SetName(_stateDot, "Agent state: " + label);
+        SetStateIndicator(label, brush);
     }
 
     /// <summary>Re-reads the host's state provider and repaints the header.</summary>
     internal void RefreshAgentState()
     {
         if (_disposed) return;
-        if (_stateProvider?.Invoke() is { } state)
+        var terminal = _observedTerminal?.Invoke();
+        bool live = terminal is { IsLive: true };
+        if (live && Enum.TryParse<AgentExecutionState>(terminal?.AgentState, ignoreCase: true, out var state)
+            && StateBrushes.ContainsKey(state))
         {
             SetAgentState(state);
             return;
@@ -410,9 +417,16 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
             return;
         }
         _agentState = null;
-        _stateDot.Background = StateBrushes[AgentExecutionState.Idle];
-        _stateText.Text = "Unknown";
-        System.Windows.Automation.AutomationProperties.SetName(_stateDot, "Agent state: Unknown");
+        live = live || _pane is AgentTerminalPane { HasLiveConnection: true }
+            || _pane is AgentChatPane { Source.IsAttached: true };
+        SetStateIndicator(live ? "Live" : "Unknown", StateBrushes[AgentExecutionState.Idle]);
+    }
+
+    private void SetStateIndicator(string label, Brush brush)
+    {
+        _stateDot.Background = brush;
+        _stateText.Text = label;
+        System.Windows.Automation.AutomationProperties.SetName(_stateDot, "Agent state: " + label);
     }
 
     private static readonly Dictionary<AgentExecutionState, SolidColorBrush> StateBrushes = CreateStateBrushes();
@@ -486,6 +500,7 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
             ? "Switch to terminal console"
             : "Switch to chat transcript";
         _statusText.Text = mode == AgentConsoleMode.Chat ? "Chat Transcript" : ">_ Live Terminal Console";
+        RefreshAgentState();
         Title = mode == AgentConsoleMode.Chat
             ? $"Agent Chat ({Profile.DisplayName})"
             : $"Agent Terminal ({Profile.DisplayName})";

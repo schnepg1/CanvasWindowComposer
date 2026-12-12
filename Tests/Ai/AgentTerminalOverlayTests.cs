@@ -524,18 +524,31 @@ public class AgentTerminalOverlayTests
             Assert.Equal("Unknown", overlay.StateText.Text);
             Assert.Null(overlay.AgentState);
             // A provider turns the header into live state instead of a hard-coded idle dot.
-            var live = AgentExecutionState.Working;
-            overlay.AgentStateProvider = () => live;
+            var terminal = new HerdrSessions.Terminal("terminal", "live", "working", null);
+            overlay.ObservedTerminal = () => terminal;
             Assert.Equal(AgentExecutionState.Working, overlay.AgentState);
             Assert.Equal("Working", overlay.StateText.Text);
 
-            live = AgentExecutionState.Blocked;
+            terminal = terminal with { AgentState = "blocked" };
             overlay.RefreshAgentState();
             Assert.Equal(AgentExecutionState.Blocked, overlay.AgentState);
 
-            live = AgentExecutionState.Idle;
+            terminal = terminal with { AgentState = "idle" };
             overlay.RefreshAgentState();
             Assert.Equal(AgentExecutionState.Idle, overlay.AgentState);
+
+            foreach (string? unreported in new[] { null, "unrecognized", "999" })
+            {
+                terminal = terminal with { AgentState = unreported };
+                overlay.RefreshAgentState();
+                Assert.Null(overlay.AgentState);
+                Assert.Equal("Live", overlay.StateText.Text);
+            }
+
+            terminal = terminal with { State = "finished", AgentState = "working" };
+            overlay.RefreshAgentState();
+            Assert.Null(overlay.AgentState);
+            Assert.Equal("Unknown", overlay.StateText.Text);
 
             overlay.SetAgentState(AgentExecutionState.Working, "Working");
             Assert.Equal(AgentExecutionState.Working, overlay.AgentState);
@@ -548,6 +561,9 @@ public class AgentTerminalOverlayTests
             Assert.Equal("09:05", AgentTerminalOverlayWindow.FormatClock(local));
             Assert.Contains(":", overlay.ClockText.Text);
             Assert.False(overlay.IsClockRunning);
+            Assert.Equal(1, System.Windows.Controls.Grid.GetRow(overlay.StatusTextBlock));
+            Assert.Equal(2, System.Windows.Controls.Grid.GetColumnSpan(overlay.StatusTextBlock));
+            Assert.Equal(System.Windows.TextWrapping.Wrap, overlay.StatusTextBlock.TextWrapping);
 
             var buttons = WorkspaceViewTests.Descendants(overlay)
                 .OfType<System.Windows.Controls.Button>().ToArray();
@@ -615,7 +631,7 @@ public class AgentTerminalOverlayTests
             var cardId = Guid.NewGuid();
             var card = new CanvasAnnotation(cardId, Guid.NewGuid(), AnnotationKind.Text,
                 new(100, 100), new(380, 240), Text: "Codex", AgentTaskId: "task-01", AgentRole: "codex");
-            var live = AgentExecutionState.Working;
+            var terminal = new HerdrSessions.Terminal("terminal", "live", "working", null);
 
             var host = new AgentTerminalOverlayHost(
                 () => new MockAgentSessionManager(),
@@ -627,14 +643,14 @@ public class AgentTerminalOverlayTests
                 () => false,
                 _ => { },
                 (_, _) => { },
-                state: _ => live);
+                observedTerminal: _ => terminal);
 
             host.Show(cardId);
             var overlay = host.Open[cardId];
             Assert.Equal(AgentExecutionState.Working, overlay.AgentState);
             Assert.Equal("Working", overlay.StateText.Text);
 
-            live = AgentExecutionState.Blocked;
+            terminal = terminal with { AgentState = "blocked" };
             overlay.RefreshAgentState();
             Assert.Equal(AgentExecutionState.Blocked, overlay.AgentState);
 

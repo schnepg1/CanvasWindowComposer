@@ -80,10 +80,13 @@ internal sealed partial class OverviewManager
             () => _temporaryDrawer?.RaiseWithoutActivation(),
             () => _temporaryDrawer is { IsVisible: true });
 
-        // The drawer may expand over the toolbelt; dock refreshes raise this tier too.
-        _layerCoordinator.Register(CanvasLayerTier.DrawerOverlays, "AgentSessionsDrawer",
+        _layerCoordinator.Register(CanvasLayerTier.DrawerOverlays, "AgentSessionsDrawerRail",
             () => _agentSessionsDrawer?.RaiseWithoutActivation(),
-            () => _agentSessionsDrawer is { IsVisible: true });
+            () => _agentSessionsDrawer is { IsVisible: true, CoversCanvas: false });
+        // Keep visible row actions above in-canvas terminal overlays while the drawer is expanded.
+        _layerCoordinator.Register(CanvasLayerTier.ExpandedAgentSessions, "AgentSessionsDrawer",
+            () => _agentSessionsDrawer?.RaiseWithoutActivation(),
+            () => _agentSessionsDrawer is { IsVisible: true, CoversCanvas: true });
 
         _layerCoordinator.Register(CanvasLayerTier.DockAndToolbars, "UnifiedDock",
             () => _unifiedDock?.RaiseWithoutActivation(),

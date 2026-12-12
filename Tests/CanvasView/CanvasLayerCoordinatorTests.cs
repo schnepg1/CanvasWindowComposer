@@ -139,6 +139,20 @@ public class CanvasLayerCoordinatorTests
     }
 
     [Fact]
+    public void ExpandedAgentSessions_RaisesAboveTerminalButBelowContextPopups()
+    {
+        var coordinator = new CanvasLayerCoordinator();
+        var executionLog = new List<string>();
+        coordinator.Register(CanvasLayerTier.ContextPopups, "Popup", () => executionLog.Add("Popup"));
+        coordinator.Register(CanvasLayerTier.ExpandedAgentSessions, "Sessions", () => executionLog.Add("Sessions"));
+        coordinator.Register(CanvasLayerTier.AgentTerminal, "Terminal", () => executionLog.Add("Terminal"));
+
+        coordinator.RaiseAll();
+
+        Assert.Equal(new[] { "Terminal", "Sessions", "Popup" }, executionLog);
+    }
+
+    [Fact]
     public void IsAlive_False_SkipsInvocationWithoutThrowing()
     {
         var coordinator = new CanvasLayerCoordinator();
