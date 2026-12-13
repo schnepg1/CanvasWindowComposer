@@ -383,7 +383,7 @@ public class ShapeEditorTests
         => WorkspaceViewTests.OnSta(() =>
         {
             var desktop = Guid.NewGuid();
-            var center = new System.Drawing.Point(150, 110);
+            const double worldCenterX = 150, worldCenterY = 110;
 
             byte AlphaAtCenter(AnnotationCardFill fill)
             {
@@ -395,11 +395,14 @@ public class ShapeEditorTests
                 surface.Measure(new System.Windows.Size(300, 220));
                 surface.Arrange(new System.Windows.Rect(0, 0, 300, 220));
                 surface.UpdateLayout();
+                var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(surface);
+                int centerX = (int)Math.Round(worldCenterX / dpi.DpiScaleX);
+                int centerY = (int)Math.Round(worldCenterY / dpi.DpiScaleY);
                 var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap(300, 220, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
                 bmp.Render(surface);
                 var pixels = new byte[300 * 220 * 4];
                 bmp.CopyPixels(pixels, 1200, 0);
-                return pixels[(center.Y * 300 + center.X) * 4 + 3];
+                return pixels[(centerY * 300 + centerX) * 4 + 3];
             }
 
             // Outline has transparent interior (alpha = 0)

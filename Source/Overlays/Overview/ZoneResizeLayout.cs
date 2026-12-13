@@ -21,7 +21,10 @@ internal static class ZoneResizeLayout
         double x = rect.X, y = rect.Y, w = rect.Width, h = rect.Height;
         var monitor = view.Monitor;
         double dpiX = view.DpiX, dpiY = view.DpiY;
-        if (!AnnotationGeometry.ShowHandles(new CanvasRect(bounds.X, bounds.Y, bounds.W, bounds.H), view) || ZoneLabelLayout.IsMicroBeacon(w / dpiX, h / dpiY))
+        // Keep handles usable in screen space, but do not use the 48x48 annotation
+        // rule: a zone that is 48 DIP wide and 36 DIP tall is not a micro-beacon
+        // (the beacon threshold is on the longest side) and must still be resizable.
+        if (w < 24 * dpiX || h < 24 * dpiY || ZoneLabelLayout.IsMicroBeacon(w / dpiX, h / dpiY))
             return handles;
         double size = hitTarget ? 18 : 8;
         void Add(ZoneResizeCorner corner, double cx, double cy)

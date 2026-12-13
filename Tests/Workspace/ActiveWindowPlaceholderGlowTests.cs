@@ -16,6 +16,10 @@ public class ActiveWindowPlaceholderGlowTests
     private static byte[] Render(PlaceholderAnnotation card, double zoom, long timestamp = 0, bool reduceMotion = false)
     {
         var surface = new OverviewAnnotationSurface();
+        // Render into a 96 DPI bitmap, so pin the visual tree DPI to 1:1 before layout.
+        // Without this, a high-DPI desktop (e.g. 144 DPI -> 1.5x) makes the surface
+        // project the card to DIPs and the exact-pixel samples miss it entirely.
+        VisualTreeHelper.SetRootDpi(surface, new DpiScale(1, 1));
         var snapshot = OverviewAnnotationSnapshot.Create([], 0, 0, zoom, new(0, 0, 400, 300),
             null, false, placeholders: [card], showHints: false, reduceMotion: reduceMotion, timestamp: timestamp);
         surface.Update(snapshot);
@@ -272,6 +276,9 @@ public class ActiveWindowPlaceholderGlowTests
                 new WorldRect { X = 100, Y = 100, W = 200, H = 100 }, ImageOpacity: 0, IsActiveWindow: true);
 
             var surface = new OverviewAnnotationSurface();
+            // Pin to 1:1 DPI so the exact-pixel glow sample below hits the same
+            // 96 DPI render target the card is drawn into.
+            VisualTreeHelper.SetRootDpi(surface, new DpiScale(1, 1));
             var snapshot = OverviewAnnotationSnapshot.Create([], 0, 0, 1, new(0, 0, 400, 300),
                 null, false, placeholders: [card], showHints: false, motionActive: true, timestamp: 550);
             surface.Update(snapshot);
