@@ -37,9 +37,9 @@ internal static class OverviewNavigationInput
 
         // Physical mouse input / synthetic fallback:
         // - Shift+wheel or horizontal tilt -> Pan X
-        // - Ctrl+wheel -> Zoom (standard Windows shortcut)
+        // - Ctrl+wheel -> Pan Y (the canvas-navigation modifier)
         // - Bare wheel -> Zoom (canvas overview default)
         if (horizontal || shift) return (delta, 0, 0);
-        return (0, 0, delta / WheelDelta);
+        return control ? (0, delta, 0) : (0, 0, delta / WheelDelta);
     }
 }
