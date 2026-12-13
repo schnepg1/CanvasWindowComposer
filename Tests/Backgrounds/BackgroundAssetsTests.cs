@@ -1,4 +1,5 @@
 using CanvasDesktop;
+using System.Diagnostics;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -148,10 +149,15 @@ public sealed class BackgroundAssetsTests : IDisposable
     {
         var assets=new[]{Assets.Import(Image("one.png",80,40),true),Assets.Import(Image("two.png",80,40),true),Assets.Import(Image("three.png",80,40),true)};
         using var cache=new BackgroundImageCache(Assets,new SynchronizationContext(),maximumBytes:80*40*4*2);
-        int changes=0;cache.Changed+=()=>Interlocked.Increment(ref changes);
-        var until=DateTime.UtcNow.AddSeconds(3);
-        while(DateTime.UtcNow<until)
-        { foreach(var asset in assets)cache.TryGet(asset.Id,false);Thread.Sleep(20); }
+        int changes=0;using var changed=new ManualResetEventSlim();
+        cache.Changed+=()=>{Interlocked.Increment(ref changes);changed.Set();};
+        // The Changed event decides when the working set has settled. The stopwatch
+        // is only a hang guard, so a busy machine cannot fail the test on timing.
+        var guard=Stopwatch.StartNew();
+        while(!assets.All(asset=>cache.GetResident(asset.Id)!=null)&&guard.Elapsed<TimeSpan.FromSeconds(60))
+        { foreach(var asset in assets)cache.TryGet(asset.Id,false);changed.Wait(TimeSpan.FromSeconds(5));changed.Reset(); }
+        // Drain any Changed post that is still in flight before the snapshot.
+        while(changed.Wait(TimeSpan.FromMilliseconds(100))&&guard.Elapsed<TimeSpan.FromSeconds(60))changed.Reset();
         int settled=Volatile.Read(ref changes);
         Assert.InRange(settled,3,9);
         for(int i=0;i<20;i++)foreach(var asset in assets)cache.TryGet(asset.Id,false);
