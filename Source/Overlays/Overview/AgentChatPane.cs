@@ -461,7 +461,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
     /// <summary>The completion entries of the open `@` or `/` popup, in display order.</summary>
     internal IReadOnlyList<string> CompletionItems => _completionItems;
 
-    /// <summary>True while a completion is pending, whether or not a host window shows the popup.</summary>
+    /// <summary>True while a completion is pending, whether or not a host window shows the palette panel.</summary>
     internal bool IsCompletionOpen => _completionPanel.Visibility == Visibility.Visible;
 
     internal double ComposerMaxHeight => _composer.MaxHeight;

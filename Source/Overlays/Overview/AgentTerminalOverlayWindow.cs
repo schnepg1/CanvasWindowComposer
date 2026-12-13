@@ -209,19 +209,19 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
 
         // 3. Icon buttons. Each carries a tooltip and an accessible name.
         _modeButton = CreateHeaderButton(
-            Mode == AgentConsoleMode.Chat ? Wpf.Ui.Controls.SymbolRegular.Keyboard20 : Wpf.Ui.Controls.SymbolRegular.DocumentText20,
+            Mode == AgentConsoleMode.Chat ? "⌨" : "📄",
             Mode == AgentConsoleMode.Chat ? "Switch to terminal console" : "Switch to chat transcript",
             "Switch console view",
             RequestModeChange);
-        var clearBtn = CreateHeaderButton(Wpf.Ui.Controls.SymbolRegular.ArrowClockwise20,
+        var clearBtn = CreateHeaderButton("↻",
             "Clear the console", "Clear the console", () => ClearRequested?.Invoke());
-        var detachBtn = CreateHeaderButton(Wpf.Ui.Controls.SymbolRegular.ArrowUndo20,
+        var detachBtn = CreateHeaderButton("↩",
             "Detach the console", "Detach the console", () =>
             {
                 DetachRequested?.Invoke();
                 _onCollapse?.Invoke();
             });
-        var collapseBtn = CreateHeaderButton(Wpf.Ui.Controls.SymbolRegular.Dismiss16,
+        var collapseBtn = CreateHeaderButton("×",
             "Collapse console", "Collapse the console", () =>
             {
                 CollapseRequested?.Invoke();
@@ -231,12 +231,12 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         var headerButtons = new List<Button> { _modeButton, clearBtn, detachBtn, collapseBtn };
         if (_onPopOut is not null)
         {
-            headerButtons.Add(CreateHeaderButton(Wpf.Ui.Controls.SymbolRegular.Open20,
+            headerButtons.Add(CreateHeaderButton("↗",
                 "Open the console in its own window", "Pop out the console", () => _onPopOut()));
         }
         if (_onDock is not null)
         {
-            headerButtons.Add(CreateHeaderButton(Wpf.Ui.Controls.SymbolRegular.Pin20,
+            headerButtons.Add(CreateHeaderButton("📌",
                 "Dock the chat into Mission Control", "Dock into Mission Control", () => _onDock()));
         }
         _headerButtons.AddRange(headerButtons);
@@ -337,12 +337,19 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         }
     }
 
-    private static Button CreateHeaderButton(Wpf.Ui.Controls.SymbolRegular symbol, string toolTip,
+    private static Button CreateHeaderButton(string glyph, string toolTip,
         string accessibleName, Action onClick)
     {
         var button = new Button
         {
-            Content = new Wpf.Ui.Controls.SymbolIcon { Symbol = symbol, FontSize = 13 },
+            Content = new TextBlock
+            {
+                Text = glyph,
+                FontSize = 13,
+                FontFamily = new FontFamily("Segoe UI Emoji"),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            },
             ToolTip = toolTip,
             FontSize = 10,
             Foreground = new SolidColorBrush(Color.FromRgb(203, 213, 225)),
@@ -393,7 +400,12 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
     internal void SetAgentState(AgentExecutionState state, string? detail = null)
     {
         if (_disposed) return;
-        if (!StateBrushes.TryGetValue(state, out var brush)) return;
+        if (!StateBrushes.TryGetValue(state, out var brush))
+        {
+            _agentState = null;
+            SetStateIndicator("Unknown", StateBrushes[AgentExecutionState.Idle]);
+            return;
+        }
         _agentState = state;
         string label = string.IsNullOrWhiteSpace(detail) ? state.ToString() : detail;
         SetStateIndicator(label, brush);
@@ -421,7 +433,8 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         _agentState = null;
         live = live || _pane is AgentTerminalPane { HasLiveConnection: true }
             || _pane is AgentChatPane { Source.IsAttached: true };
-        SetStateIndicator(live ? "Live" : "Unknown", StateBrushes[AgentExecutionState.Idle]);
+        SetStateIndicator(live ? "Live" : "Unknown",
+            StateBrushes[live ? AgentExecutionState.Live : AgentExecutionState.Idle]);
     }
 
     private void SetStateIndicator(string label, Brush brush)
@@ -491,12 +504,13 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         else _rootGrid.Children.Add(_pane.Visual);
         Grid.SetRow(_pane.Visual, 1);
 
-        _modeButton.Content = new Wpf.Ui.Controls.SymbolIcon
+        _modeButton.Content = new TextBlock
         {
-            Symbol = mode == AgentConsoleMode.Chat
-                ? Wpf.Ui.Controls.SymbolRegular.Keyboard20
-                : Wpf.Ui.Controls.SymbolRegular.DocumentText20,
-            FontSize = 13
+            Text = mode == AgentConsoleMode.Chat ? "⌨" : "📄",
+            FontSize = 13,
+            FontFamily = new FontFamily("Segoe UI Emoji"),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
         };
         _modeButton.ToolTip = mode == AgentConsoleMode.Chat
             ? "Switch to terminal console"

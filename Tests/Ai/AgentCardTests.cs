@@ -471,4 +471,46 @@ public class AgentCardTests
             }
         });
     }
+
+    [Fact]
+    public void MissionReport_UsesReportedStateOrLiveForUnreportedTerminal()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var desktop = Guid.NewGuid();
+            var folder = Path.Combine(Path.GetTempPath(), "mission_report_" + Guid.NewGuid().ToString("N"));
+            var cardAnnotation = new CanvasAnnotation(Guid.NewGuid(), desktop, AnnotationKind.Text,
+                new(100, 100), new(380, 240), Text: "Codex", AgentTaskId: "task", AgentRole: "codex");
+            Directory.CreateDirectory(folder);
+            try
+            {
+                var canvas = new Canvas();
+                var api = new FakeWindowApi();
+                var input = new FakeInputRouter();
+                var config = new FakeAppConfig { EnableStartupIntro = false, AnimateWindowNavigation = false };
+                var desktops = new FakeVirtualDesktops { CurrentDesktopId = desktop };
+                var wm = new WindowManager(canvas, api, config, input, new FakeClock());
+                using var overview = new OverviewManager(canvas, wm, api, input, config);
+                overview.HerdrSessions = new MockAgentSessionManager();
+                overview.AttachAnnotations(desktops, Path.Combine(folder, "annotations.json"));
+                overview.TransitionTo(OverviewMode.Zooming);
+                overview.Annotations!.Put(cardAnnotation);
+
+                var card = new MissionAgentCard(cardAnnotation);
+                overview.ObserveTerminalForTesting(card.Id,
+                    new HerdrSessions.Terminal("t1h", "live", "working", null));
+                Assert.Equal(AgentExecutionState.Working,
+                    overview.MissionReportForTesting(card)?.State);
+
+                overview.ObserveTerminalForTesting(card.Id,
+                    new HerdrSessions.Terminal("t1h", "live", null, null));
+                Assert.Equal(AgentExecutionState.Live,
+                    overview.MissionReportForTesting(card)?.State);
+            }
+            finally
+            {
+                if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            }
+        });
+    }
 }

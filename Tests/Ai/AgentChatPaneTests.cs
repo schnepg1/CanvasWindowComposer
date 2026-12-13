@@ -1693,6 +1693,72 @@ public class AgentChatPaneTests
     private static void Pump()
         => Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
 
+    [Fact]
+    public void Pane_DraftHandoverPopOutKeepsOverlayDraftAfterDockedDispose()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var manager = new MockAgentSessionManager();
+            var profile = manager.DefaultAgent;
+            var cardId = Guid.NewGuid();
+            AgentChatDraftStore.Clear(cardId);
+            var sourceA = new FakeChatSource();
+            using var docked = new AgentChatPane(manager, cardId, profile, sourceA);
+            docked.Attach(false).GetAwaiter().GetResult();
+            docked.Composer.Text = "A";
+            Pump();
+            docked.RetireDraftOwnership();
+
+            var sourceB = new FakeChatSource();
+            using var overlay = new AgentChatPane(manager, cardId, profile, sourceB);
+            overlay.ReloadDraftFromStore();
+            Pump();
+            Assert.Equal("A", overlay.Composer.Text);
+
+            overlay.Composer.Text = "B";
+            Pump();
+            overlay.SaveDraft();
+
+            docked.Dispose();
+            Pump();
+
+            Assert.Equal("B", overlay.Composer.Text);
+            Assert.Equal("B", AgentChatDraftStore.Get(cardId)?.Text);
+        });
+    }
+
+    [Fact]
+    public void Pane_DraftHandoverDockedReloadsNewestOverlayDraft()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var manager = new MockAgentSessionManager();
+            var profile = manager.DefaultAgent;
+            var cardId = Guid.NewGuid();
+            AgentChatDraftStore.Clear(cardId);
+            var sourceOverlay = new FakeChatSource();
+            using var overlay = new AgentChatPane(manager, cardId, profile, sourceOverlay);
+            overlay.Attach(false).GetAwaiter().GetResult();
+            overlay.Composer.Text = "A";
+            Pump();
+            overlay.SaveDraft();
+
+            var sourceDocked = new FakeChatSource();
+            using var docked = new AgentChatPane(manager, cardId, profile, sourceDocked);
+            docked.ReloadDraftFromStore();
+            Pump();
+            Assert.Equal("A", docked.Composer.Text);
+
+            docked.Composer.Text = "B";
+            Pump();
+            docked.SaveDraft();
+
+            overlay.ReloadDraftFromStore();
+            Pump();
+            Assert.Equal("B", overlay.Composer.Text);
+        });
+    }
+
     private sealed class FakeChatSource : IChatTranscriptSource
     {
         private readonly List<bool> _attachModes = [];
