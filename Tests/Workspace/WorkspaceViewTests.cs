@@ -2,6 +2,7 @@ using System.Runtime.ExceptionServices;
 using System.Windows.Forms;
 using CanvasDesktop;
 using System.Windows;
+using System.Windows.Media;
 using WpfControls = System.Windows.Controls;
 
 namespace CanvasDesktop.Tests;
@@ -51,6 +52,7 @@ public class WorkspaceViewTests
         => OnSta(() =>
         {
             var drawing = new OverviewAnnotationSurface();
+            VisualTreeHelper.SetRootDpi(drawing, new DpiScale(1, 1));
             drawing.Update(OverviewAnnotationSnapshot.Create([], 0, 0, 1, new System.Drawing.Rectangle(0, 0, 400, 300), null, false, null,
                 [new PlaceholderAnnotation((IntPtr)42, "Project", new WorldRect { X = 100, Y = 100, W = 200, H = 150 },
                     Occluders: [new WorldRect { X = 250, Y = 100, W = 50, H = 150 }],
@@ -75,6 +77,7 @@ public class WorkspaceViewTests
         OnSta(() =>
         {
             var drawing = new OverviewAnnotationSurface();
+            VisualTreeHelper.SetRootDpi(drawing, new DpiScale(1, 1));
             drawing.Update(OverviewAnnotationSnapshot.Create([], 0, 0, .25, new System.Drawing.Rectangle(0, 0, 400, 300), null, false, null,
                 [new PlaceholderAnnotation((IntPtr)42, "Project", new WorldRect { X = 400, Y = 400, W = 800, H = 600 })], false));
             drawing.Measure(new Size(400, 300)); drawing.Arrange(new Rect(0, 0, 400, 300));
@@ -230,6 +233,7 @@ public class WorkspaceViewTests
             using var form = new PlaceholderForm(commands, commands.Items[0]);
             form.ShowAt(new WindowRect(-10000, -10000, 800, 550));
             var drawing = new OverviewAnnotationSurface();
+            VisualTreeHelper.SetRootDpi(drawing, new DpiScale(1, 1));
             drawing.Update(OverviewAnnotationSnapshot.Create([], 0, 0, 1, new System.Drawing.Rectangle(0, 0, 300, 300), null, false, null,
                 [new PlaceholderAnnotation(form.Handle, "Notes", new WorldRect { X = 100, Y = 100, W = 100, H = 100 },
                     Image: form.GetOverviewImage(), Occluders: [new WorldRect { X = 150, Y = 100, W = 50, H = 100 }])], false));
