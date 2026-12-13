@@ -30,13 +30,34 @@ internal sealed partial class OverviewManager
 
     private IEnumerable<MissionAgentCard> MissionCards() => _agentCardController.QueryCards();
 
+    internal static bool TryReportedState(string? value, out AgentExecutionState state)
+    {
+        state = default;
+        if (string.IsNullOrWhiteSpace(value)) return false;
+        var trimmed = value.Trim();
+        return Enum.TryParse(trimmed, ignoreCase: true, out state)
+            && Enum.IsDefined(typeof(AgentExecutionState), state);
+    }
+
     private AgentStatusReport? MissionReport(MissionAgentCard card)
     {
         var workflow = _telemetryProvider?.GetReportForCard(card.Layout);
         if (workflow is { State: AgentExecutionState.Testing }) return workflow;
-        if (_missionStatus.TerminalFor(card.Id) is { IsLive: true } terminal
-            && Enum.TryParse<AgentExecutionState>(terminal.AgentState, true, out var state))
-            return new(card.Role, state, TaskId: card.TaskId);
+        if (_missionStatus.TerminalFor(card.Id) is { IsLive: true } terminal)
+        {
+            if (TryReportedState(terminal.AgentState, out var state))
+            {
+                return new(card.Role, state, TaskId: card.TaskId);
+            }
+            // A live terminal with no reported execution state keeps any telemetry state
+            // the manager already reports (including Blocked); Live is used only when
+            // there is truly no state at all.
+            if (workflow?.State is { } reported && Enum.IsDefined(typeof(AgentExecutionState), reported))
+            {
+                return workflow;
+            }
+            return new(card.Role, AgentExecutionState.Live, TaskId: card.TaskId);
+        }
         return workflow;
     }
 
@@ -46,9 +67,17 @@ internal sealed partial class OverviewManager
         if (terminal == null) return null;
         if (!_missionStatus.Connected) return "Herdr disconnected";
         if (!terminal.IsLive) return "Session ended";
-        return !Enum.TryParse<AgentExecutionState>(terminal.AgentState, true, out _)
-            ? "Terminal live · no status" : null;
+        if (!TryReportedState(terminal.AgentState, out _)) return "no status reported";
+        return null;
     }
+
+    internal void ObserveTerminalForTesting(Guid cardId, HerdrSessions.Terminal terminal) =>
+        _missionStatus.Observe(cardId, terminal);
+
+    internal void SetTelemetryProviderForTesting(ITeamTelemetryProvider provider) =>
+        _telemetryProvider = provider;
+
+    internal AgentStatusReport? MissionReportForTesting(MissionAgentCard card) => MissionReport(card);
 
     public void ToggleAiTeams(CanvasPoint? anchor = null)
     {
@@ -394,10 +423,21 @@ internal sealed partial class OverviewManager
 
     internal void FocusAgentTerminalOverlay(Guid cardId)
     {
-        // The docked chat pane saves on every composer change; flush once more so a pop-out
-        // never loses the last keystroke to a pending dispatcher turn.
+        // Flush the docked draft first; retire ownership only if the overlay actually opens.
         if (_missionWindows.Window?.TerminalPane is AgentChatPane chat) chat.SaveDraft();
         _terminalOverlays.Focus(cardId);
+        if (_terminalOverlays.Open.ContainsKey(cardId)
+            && _missionWindows.Window?.TerminalPane is AgentChatPane retired)
+        {
+            retired.RetireDraftOwnership();
+        }
+        // An open overlay must pick up edits made in the docked composer instead of keeping
+        // the text it had when it was first popped out (including a newly opened overlay).
+        if (_terminalOverlays.TryGet(cardId, out var overlayChatWindow)
+            && overlayChatWindow.ConsolePane is AgentChatPane overlayChat)
+        {
+            overlayChat.ReloadDraftFromStore();
+        }
     }
 
     internal void SetAgentConsoleMode(Guid cardId, AgentConsoleMode mode)

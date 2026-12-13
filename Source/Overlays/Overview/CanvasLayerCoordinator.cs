@@ -14,6 +14,7 @@ internal enum CanvasLayerTier
     DrawerOverlays = 35,
     PeekPreview = 40,
     AgentTerminal = 45,
+    ExpandedAgentSessions = 46,
     ContextPopups = 50,
     ModalDialogs = 60
 }

@@ -84,6 +84,7 @@ internal sealed partial class OverviewManager
             drawer.Panel.RenameRequested += id => PromptRenameAgentCard(id, new WindowInteropHelper(drawer).Handle);
             _agentSessionsDrawer.Panel.RefreshRequested += RefreshAgentSessions;
             _agentSessionsDrawer.RefreshRequested += RefreshAgentSessions;
+            _agentSessionsDrawer.CoverageChanged += () => _layerCoordinator.RaiseAbove(CanvasLayerTier.DockAndToolbars);
         }
         _agentSessionsDrawer.SetCanvasOwner(CanvasPanelOwner);
         return _agentSessionsDrawer;

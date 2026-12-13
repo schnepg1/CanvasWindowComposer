@@ -10,7 +10,8 @@ public enum AgentExecutionState
     Testing,    // Running tests under mutex (Amber glow #F59E0B)
     Blocked,    // Waiting for peer review or user confirmation (Orange glow #FB923C)
     Done,       // Task completed successfully (Emerald green glow #10B981)
-    Error       // Failed or merge conflict (Red glow #EF4444)
+    Error,      // Failed or merge conflict (Red glow #EF4444)
+    Live        // Live terminal with no reported agent state (Slate glow #94A3B8)
 }
 
 public sealed record AgentStatusReport(

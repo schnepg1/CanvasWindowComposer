@@ -26,6 +26,9 @@ internal sealed class AgentSessionsDrawerWindow : CanvasPanelWindow, IDisposable
     /// <summary>Raised when the drawer opens so the host can re-read Herdr sessions.</summary>
     public event Action? RefreshRequested;
 
+    internal event Action? CoverageChanged;
+    internal bool CoversCanvas => State.IsOpen || _progress > 0;
+
     public AgentSessionsDrawerWindow(ScreenRect work)
     {
         _work = work;
@@ -51,6 +54,7 @@ internal sealed class AgentSessionsDrawerWindow : CanvasPanelWindow, IDisposable
     public void Toggle()
     {
         if (_disposing) return;
+        bool covered = CoversCanvas;
         if (State.IsOpen) State.Close();
         else
         {
@@ -58,6 +62,7 @@ internal sealed class AgentSessionsDrawerWindow : CanvasPanelWindow, IDisposable
             RefreshRequested?.Invoke();
         }
         Animate();
+        if (!covered && CoversCanvas) CoverageChanged?.Invoke();
     }
 
     public void ClosePeek()
@@ -110,11 +115,14 @@ internal sealed class AgentSessionsDrawerWindow : CanvasPanelWindow, IDisposable
             _animationStarted = now;
         }
         double t = _reduceMotion ? 1 : Math.Clamp((now - _animationStarted) / 240.0, 0, 1);
+        bool covered = CoversCanvas;
         _progress = _from + (_target - _from) * (1 - Math.Pow(1 - t, 3));
         double width = AgentSessionsDrawerPanel.RailWidth + AgentSessionsDrawerPanel.PanelWidth * _progress;
         if (Math.Abs(Width - width) > 0.01) Width = width;
         Position();
-        if (!State.IsOpen && _progress == 0) _timer.Stop();
+        if (State.IsOpen || _progress > 0) return;
+        _timer.Stop();
+        if (covered) CoverageChanged?.Invoke();
     }
 
     private void Position()

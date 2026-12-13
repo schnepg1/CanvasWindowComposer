@@ -1531,6 +1531,41 @@ public class AgentChatPaneTests
     }
 
     [Fact]
+    public void Pane_RestoresVisibleSlashPaletteWhileLiveAttachIsStillRunning()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var cardId = Guid.NewGuid();
+            var manager = new MockAgentSessionManager();
+            var connected = new TaskCompletionSource();
+            AgentChatDraftStore.Save(cardId, "/", []);
+            try
+            {
+                var source = new FakeChatSource { AttachLifetime = connected.Task };
+                using var pane = new AgentChatPane(manager, cardId, manager.DefaultAgent, source);
+                var attach = pane.Attach(false);
+                Pump();
+
+                Assert.False(attach.IsCompleted);
+                Assert.True(pane.Composer.IsEnabled);
+                Assert.Equal(["/clear", "/stop", "/retry", "/fork", "/copy"], pane.CompletionItems);
+                var palette = Assert.Single(LogicalDescendants(pane).OfType<ListBox>(),
+                    list => !ReferenceEquals(list, pane.Transcript));
+                Assert.Equal(Visibility.Visible, ((Border)LogicalTreeHelper.GetParent(palette)).Visibility);
+
+                Assert.True(pane.HandleComposerKey(Key.Escape, ModifierKeys.None));
+                Assert.Equal(Visibility.Collapsed, ((Border)LogicalTreeHelper.GetParent(palette)).Visibility);
+                connected.SetResult();
+                Pump();
+            }
+            finally
+            {
+                AgentChatDraftStore.Clear(cardId);
+            }
+        });
+    }
+
+    [Fact]
     public void Pane_SlashPaletteRunsAnExistingActionAndSendsUnknownTextLiterally()
     {
         WorkspaceViewTests.OnSta(() =>
@@ -1658,6 +1693,72 @@ public class AgentChatPaneTests
     private static void Pump()
         => Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
 
+    [Fact]
+    public void Pane_DraftHandoverPopOutKeepsOverlayDraftAfterDockedDispose()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var manager = new MockAgentSessionManager();
+            var profile = manager.DefaultAgent;
+            var cardId = Guid.NewGuid();
+            AgentChatDraftStore.Clear(cardId);
+            var sourceA = new FakeChatSource();
+            using var docked = new AgentChatPane(manager, cardId, profile, sourceA);
+            docked.Attach(false).GetAwaiter().GetResult();
+            docked.Composer.Text = "A";
+            Pump();
+            docked.RetireDraftOwnership();
+
+            var sourceB = new FakeChatSource();
+            using var overlay = new AgentChatPane(manager, cardId, profile, sourceB);
+            overlay.ReloadDraftFromStore();
+            Pump();
+            Assert.Equal("A", overlay.Composer.Text);
+
+            overlay.Composer.Text = "B";
+            Pump();
+            overlay.SaveDraft();
+
+            docked.Dispose();
+            Pump();
+
+            Assert.Equal("B", overlay.Composer.Text);
+            Assert.Equal("B", AgentChatDraftStore.Get(cardId)?.Text);
+        });
+    }
+
+    [Fact]
+    public void Pane_DraftHandoverDockedReloadsNewestOverlayDraft()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var manager = new MockAgentSessionManager();
+            var profile = manager.DefaultAgent;
+            var cardId = Guid.NewGuid();
+            AgentChatDraftStore.Clear(cardId);
+            var sourceOverlay = new FakeChatSource();
+            using var overlay = new AgentChatPane(manager, cardId, profile, sourceOverlay);
+            overlay.Attach(false).GetAwaiter().GetResult();
+            overlay.Composer.Text = "A";
+            Pump();
+            overlay.SaveDraft();
+
+            var sourceDocked = new FakeChatSource();
+            using var docked = new AgentChatPane(manager, cardId, profile, sourceDocked);
+            docked.ReloadDraftFromStore();
+            Pump();
+            Assert.Equal("A", docked.Composer.Text);
+
+            docked.Composer.Text = "B";
+            Pump();
+            docked.SaveDraft();
+
+            overlay.ReloadDraftFromStore();
+            Pump();
+            Assert.Equal("B", overlay.Composer.Text);
+        });
+    }
+
     private sealed class FakeChatSource : IChatTranscriptSource
     {
         private readonly List<bool> _attachModes = [];
@@ -1672,6 +1773,7 @@ public class AgentChatPaneTests
         public int ClearCount { get; private set; }
         public bool Disposed { get; private set; }
         public Exception? AttachFailure { get; init; }
+        public Task? AttachLifetime { get; init; }
         public Exception? SendFailure { get; init; }
         public IReadOnlyList<bool> AttachModes => _attachModes;
 
@@ -1682,7 +1784,7 @@ public class AgentChatPaneTests
             _attachModes.Add(observe);
             IsAttached = true;
             Changed?.Invoke();
-            return Task.CompletedTask;
+            return AttachLifetime ?? Task.CompletedTask;
         }
 
         public Task SendAsync(string text, CancellationToken cancellation = default)

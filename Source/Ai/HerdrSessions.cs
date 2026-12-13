@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using CanvasDesktop.CanvasView;
 
 namespace CanvasDesktop.Agent;
 
@@ -500,6 +501,18 @@ internal sealed partial class HerdrSessions(
             throw new InvalidOperationException("Herdr did not return a local terminal ID.");
         var status = record.TryGetProperty("status", out var value) && value.ValueKind == JsonValueKind.Object
             ? ReadString(value, "state") : ReadString(record, "status");
+        // A live terminal may omit its agent status, and an undefined value must not leak
+        // through as a state the UI cannot render. Normalize to a known state or null.
+        if (status is not null)
+        {
+            status = status.Trim();
+            if (status.Length == 0
+                || !Enum.TryParse<AgentExecutionState>(status, ignoreCase: true, out var parsed)
+                || !Enum.IsDefined(typeof(AgentExecutionState), parsed))
+            {
+                status = null;
+            }
+        }
         return new(address, ReadString(record, "state") ?? "", status, ReadString(record, "cwd"))
         {
             Reported = IsTrue(record, "reported")

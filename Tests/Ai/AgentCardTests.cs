@@ -471,4 +471,112 @@ public class AgentCardTests
             }
         });
     }
+
+    [Fact]
+    public void MissionReport_UsesReportedStateOrLiveForUnreportedTerminal()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var desktop = Guid.NewGuid();
+            var folder = Path.Combine(Path.GetTempPath(), "mission_report_" + Guid.NewGuid().ToString("N"));
+            var cardAnnotation = new CanvasAnnotation(Guid.NewGuid(), desktop, AnnotationKind.Text,
+                new(100, 100), new(380, 240), Text: "Codex", AgentTaskId: "task", AgentRole: "codex");
+            Directory.CreateDirectory(folder);
+            try
+            {
+                var canvas = new Canvas();
+                var api = new FakeWindowApi();
+                var input = new FakeInputRouter();
+                var config = new FakeAppConfig { EnableStartupIntro = false, AnimateWindowNavigation = false };
+                var desktops = new FakeVirtualDesktops { CurrentDesktopId = desktop };
+                var wm = new WindowManager(canvas, api, config, input, new FakeClock());
+                using var overview = new OverviewManager(canvas, wm, api, input, config);
+                overview.HerdrSessions = new MockAgentSessionManager();
+                overview.AttachAnnotations(desktops, Path.Combine(folder, "annotations.json"));
+                overview.TransitionTo(OverviewMode.Zooming);
+                overview.Annotations!.Put(cardAnnotation);
+
+                var card = new MissionAgentCard(cardAnnotation);
+                overview.ObserveTerminalForTesting(card.Id,
+                    new HerdrSessions.Terminal("t1h", "live", "working", null));
+                Assert.Equal(AgentExecutionState.Working,
+                    overview.MissionReportForTesting(card)?.State);
+
+                overview.ObserveTerminalForTesting(card.Id,
+                    new HerdrSessions.Terminal("t1h", "live", null, null));
+                Assert.Equal(AgentExecutionState.Live,
+                    overview.MissionReportForTesting(card)?.State);
+            }
+            finally
+            {
+                if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            }
+        });
+    }
+
+    [Fact]
+    public void MissionReport_KeepsBlockedTelemetryForUnreportedLiveTerminal()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var desktop = Guid.NewGuid();
+            var folder = Path.Combine(Path.GetTempPath(), "mission_report_blocked_" + Guid.NewGuid().ToString("N"));
+            var cardAnnotation = new CanvasAnnotation(Guid.NewGuid(), desktop, AnnotationKind.Text,
+                new(100, 100), new(380, 240), Text: "Codex", AgentTaskId: "task", AgentRole: "codex");
+            Directory.CreateDirectory(folder);
+            try
+            {
+                var canvas = new Canvas();
+                var api = new FakeWindowApi();
+                var input = new FakeInputRouter();
+                var config = new FakeAppConfig { EnableStartupIntro = false, AnimateWindowNavigation = false };
+                var desktops = new FakeVirtualDesktops { CurrentDesktopId = desktop };
+                var wm = new WindowManager(canvas, api, config, input, new FakeClock());
+                using var overview = new OverviewManager(canvas, wm, api, input, config);
+                overview.HerdrSessions = new MockAgentSessionManager();
+                overview.AttachAnnotations(desktops, Path.Combine(folder, "annotations.json"));
+                overview.TransitionTo(OverviewMode.Zooming);
+                overview.Annotations!.Put(cardAnnotation);
+                var telemetry = new MockTelemetryProviderBlocked();
+                telemetry.Reports[cardAnnotation.Id] = new AgentStatusReport(
+                    "codex", AgentExecutionState.Blocked, "waiting", DateTimeOffset.UtcNow);
+                overview.SetTelemetryProviderForTesting(telemetry);
+
+                var card = new MissionAgentCard(cardAnnotation);
+                // Live terminal with no reported state, but telemetry reports Blocked.
+                overview.ObserveTerminalForTesting(card.Id,
+                    new HerdrSessions.Terminal("t1h", "live", null, null));
+                Assert.Equal(AgentExecutionState.Blocked,
+                    overview.MissionReportForTesting(card)?.State);
+
+                // A live terminal that itself reports Blocked also reads Blocked.
+                overview.ObserveTerminalForTesting(card.Id,
+                    new HerdrSessions.Terminal("t1h", "live", "blocked", null));
+                Assert.Equal(AgentExecutionState.Blocked,
+                    overview.MissionReportForTesting(card)?.State);
+            }
+            finally
+            {
+                if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            }
+        });
+    }
+
+    private sealed class MockTelemetryProviderBlocked : ITeamTelemetryProvider
+    {
+        public TeamTelemetrySnapshot Current { get; set; } = TeamTelemetrySnapshot.Empty;
+        public Dictionary<Guid, AgentStatusReport> Reports { get; } = new();
+        public event Action<TeamTelemetrySnapshot>? TelemetryUpdated { add { } remove { } }
+        public AgentStatusReport? GetReportForCard(CanvasAnnotation card) =>
+            Reports.GetValueOrDefault(card.Id);
+        public AgentExecutionState GetStateForCard(string cardText) => AgentExecutionState.Idle;
+        public AgentExecutionState GetStateForCard(string cardText, string? taskId) => AgentExecutionState.Idle;
+        public AgentExecutionState GetStateForAnnotation(CanvasAnnotation item) => AgentExecutionState.Idle;
+        public void SetState(string role, AgentExecutionState state, string detail = "") { }
+        public void SetTeamState(string taskId, string role, AgentExecutionState state, string detail = "") { }
+        public void RegisterTeam(string taskId, string name, string conversationId = "", string worktree = "") { }
+        public void CompleteTeam(string taskId, bool success = true) { }
+        public void UnregisterTeam(string taskId) { }
+        public void Dispose() { }
+    }
 }

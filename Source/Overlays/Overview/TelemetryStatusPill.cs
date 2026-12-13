@@ -73,6 +73,7 @@ internal sealed class TelemetryStatusPill
         AgentExecutionState.Blocked => Color.FromRgb(251, 146, 60),
         AgentExecutionState.Done => Color.FromRgb(16, 185, 129),
         AgentExecutionState.Error => Color.FromRgb(239, 68, 68),
+        AgentExecutionState.Live => Color.FromRgb(148, 163, 184),
         _ => Color.FromRgb(148, 163, 184)
     };
 }

@@ -76,6 +76,8 @@ internal sealed class AgentTerminalPane : Grid, IDisposable, IAgentConsolePane
         Children.Add(_view);
     }
 
+    internal bool HasLiveConnection => _connection is not null;
+
     public async Task Attach(bool observe)
     {
         if (_disposed) return;
@@ -86,6 +88,7 @@ internal sealed class AgentTerminalPane : Grid, IDisposable, IAgentConsolePane
         _attachment = attachment;
         var token = attachment.Token;
         HerdrTerminalConnection? connection = null;
+        string? disconnectStatus = null;
         try
         {
             StatusChanged?.Invoke("Connecting to Herdr…");
@@ -110,7 +113,7 @@ internal sealed class AgentTerminalPane : Grid, IDisposable, IAgentConsolePane
                     if (!token.IsCancellationRequested) Post(new { type = "grid", cols, rows });
                 }).Task,
                 token);
-            if (!token.IsCancellationRequested) StatusChanged?.Invoke("Terminal detached. Attach again to reconnect.");
+            disconnectStatus = "Terminal detached. Attach again to reconnect.";
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or TimeoutException
@@ -119,24 +122,23 @@ internal sealed class AgentTerminalPane : Grid, IDisposable, IAgentConsolePane
         {
             if (!token.IsCancellationRequested)
             {
-                string message = ex is EndOfStreamException || ex.Message.Contains("beyond the end of the stream", StringComparison.OrdinalIgnoreCase)
+                disconnectStatus = ex is EndOfStreamException || ex.Message.Contains("beyond the end of the stream", StringComparison.OrdinalIgnoreCase)
                     ? "The agent terminal was stopped."
                     : ex.Message;
-                StatusChanged?.Invoke(message);
             }
         }
         finally
         {
-            var c = Interlocked.Exchange(ref _connection, null);
-            c?.Dispose();
+            Interlocked.CompareExchange(ref _connection, null, connection);
+            connection?.Dispose();
+            attachment.Dispose();
             if (_attachment == attachment)
             {
                 _attachment = null;
-            }
-            try { attachment.Dispose(); } catch { }
-            if (!_disposed && _ready.Task.IsCompletedSuccessfully)
-            {
-                Post(new { type = "disable" });
+                if (!_disposed && _ready.Task.IsCompletedSuccessfully)
+                    Post(new { type = "disable" });
+                if (!_disposed && !token.IsCancellationRequested && disconnectStatus is not null)
+                    StatusChanged?.Invoke(disconnectStatus);
             }
         }
     }

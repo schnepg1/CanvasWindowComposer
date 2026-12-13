@@ -26,7 +26,7 @@ internal sealed class AgentTerminalOverlayHost
     private readonly Func<Guid, string, bool>? _fork;
     private readonly Action<Guid>? _inspect;
     private readonly Action<Guid, AgentCardTranscriptSummary>? _summary;
-    private readonly Func<Guid, AgentExecutionState?>? _state;
+    private readonly Func<Guid, HerdrSessions.Terminal?>? _observedTerminal;
 
     private readonly Dictionary<Guid, AgentTerminalOverlayWindow> _open = new();
 
@@ -42,7 +42,7 @@ internal sealed class AgentTerminalOverlayHost
         Func<Guid, string, bool>? fork = null,
         Action<Guid>? inspect = null,
         Action<Guid, AgentCardTranscriptSummary>? summary = null,
-        Func<Guid, AgentExecutionState?>? state = null,
+        Func<Guid, HerdrSessions.Terminal?>? observedTerminal = null,
         Action<Guid>? dock = null)
     {
         _sessions = sessions;
@@ -58,7 +58,7 @@ internal sealed class AgentTerminalOverlayHost
         _fork = fork;
         _inspect = inspect;
         _summary = summary;
-        _state = state;
+        _observedTerminal = observedTerminal;
     }
 
     internal IReadOnlyDictionary<Guid, AgentTerminalOverlayWindow> Open => _open;
@@ -108,7 +108,8 @@ internal sealed class AgentTerminalOverlayHost
         {
             ClampBelowTaskbar = _clampBelowTaskbar
         };
-        overlay.AgentStateProvider = _state is { } state ? () => state(cardId) : null;
+        overlay.ObservedTerminal = _observedTerminal is { } observedTerminal ? () => observedTerminal(cardId) : null;
+        overlay.Activated += (_, _) => _layers.RaiseAbove(CanvasLayerTier.AgentTerminal);
         overlay.ModeChangeRequested += mode => _setMode(cardId, mode);
         if (_summary is { } publish)
             overlay.TranscriptSummaryChanged += summary => publish(cardId, summary);
@@ -143,6 +144,7 @@ internal sealed class AgentTerminalOverlayHost
         if (_isDisposed()) return;
         if (_open.TryGetValue(cardId, out var overlay))
         {
+            if (overlay.ConsolePane is AgentChatPane chat) chat.ReloadDraftFromStore();
             overlay.Activate();
             overlay.Focus();
         }

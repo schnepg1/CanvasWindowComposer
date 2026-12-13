@@ -58,7 +58,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
     private readonly TextBlock _emptyState;
     private readonly TextBlock _sizeHint;
     private readonly Button _attach;
-    private readonly Popup _completionPopup;
+    private readonly Border _completionPanel;
     private readonly ListBox _completionList;
     private readonly List<string> _completionItems = [];
     private readonly List<string> _history = [];
@@ -352,25 +352,22 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
             Child = searchGrid
         };
 
-        // @file completion: a bounded, cached list in a popup, never a directory walk per key.
+        // Keep completion in the console's visual tree so its host owns layout and z-order.
         _completionList = new ListBox { MaxHeight = 160, FontSize = 12, BorderThickness = new Thickness(0) };
         System.Windows.Automation.AutomationProperties.SetName(_completionList, "File and command completions");
-        _completionPopup = new Popup
+        _completionPanel = new Border
         {
-            PlacementTarget = _composer,
-            Placement = PlacementMode.Top,
-            StaysOpen = true,
-            AllowsTransparency = true,
-            Child = new Border
-            {
-                Background = MissionControlTheme.CardBackground,
-                BorderBrush = MissionControlTheme.CardBorder,
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(6),
-                Padding = new Thickness(4),
-                MinWidth = 180,
-                Child = _completionList
-            }
+            Background = MissionControlTheme.CardBackground,
+            BorderBrush = MissionControlTheme.CardBorder,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(4),
+            Margin = new Thickness(4, 0, 4, 2),
+            MinWidth = 180,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Visibility = Visibility.Collapsed,
+            Child = _completionList
         };
 
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -388,6 +385,8 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         Children.Add(_fileStrip);
         Children.Add(composerBorder);
         Children.Add(statusRow);
+        Grid.SetRow(_completionPanel, 1);
+        Children.Add(_completionPanel);
 
         _coalesceTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
         {
@@ -462,8 +461,8 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
     /// <summary>The completion entries of the open `@` or `/` popup, in display order.</summary>
     internal IReadOnlyList<string> CompletionItems => _completionItems;
 
-    /// <summary>True while a completion is pending, whether or not a host window shows the popup.</summary>
-    internal bool IsCompletionOpen => _completionItems.Count > 0;
+    /// <summary>True while a completion is pending, whether or not a host window shows the palette panel.</summary>
+    internal bool IsCompletionOpen => _completionPanel.Visibility == Visibility.Visible;
 
     internal double ComposerMaxHeight => _composer.MaxHeight;
 
@@ -561,17 +560,8 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         }
         finally
         {
-            _attached = _source.IsAttached;
+            RefreshAttachment();
             RefreshNow();
-            // The composer takes focus when the pane is shown, so typing starts at once.
-            try
-            {
-                _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, (Action)(() =>
-                {
-                    if (!_disposed && _composer.IsEnabled) _composer.Focus();
-                }));
-            }
-            catch (InvalidOperationException) { }
         }
     }
 
@@ -990,9 +980,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         _completionList.ItemsSource = null;
         _completionList.ItemsSource = _completionItems;
         _completionList.SelectedIndex = _completionIndex;
-        // A popup needs a real window. Tests inspect the items without opening it.
-        bool open = _completionItems.Count > 0 && IsLoaded;
-        _completionPopup.IsOpen = open;
+        _completionPanel.Visibility = _completionItems.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void CloseCompletion()
@@ -1000,7 +988,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         _completionItems.Clear();
         _completionIndex = -1;
         _completionToken = "";
-        _completionPopup.IsOpen = false;
+        _completionPanel.Visibility = Visibility.Collapsed;
         _completionList.ItemsSource = null;
     }
 
@@ -1235,8 +1223,38 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         _composer.MaxHeight = Math.Max(60, Math.Round(ActualHeight * 0.4));
     }
 
+    private bool _saveDraftOnDispose = true;
+
     /// <summary>Remembers the composer and its history while this pane is detached or disposed.</summary>
-    internal void SaveDraft() => AgentChatDraftStore.Save(_cardId, _composer.Text, _history);
+    internal void SaveDraft()
+    {
+        if (_disposed) return;
+        AgentChatDraftStore.Save(_cardId, _composer.Text, _history);
+    }
+
+    /// <summary>
+    /// Hands draft ownership to another pane during a pop-out/dock transition. After this,
+    /// disposing this pane (which happens when its host closes) no longer overwrites the
+    /// store with the text it held at retirement time.
+    /// </summary>
+    internal void RetireDraftOwnership() => _saveDraftOnDispose = false;
+
+    /// <summary>
+    /// Replaces this pane's composer with the latest stored draft for its card. Used when a
+    /// handover focuses an already-open pane so edits made in the other host are not lost.
+    /// </summary>
+    internal void ReloadDraftFromStore()
+    {
+        if (AgentChatDraftStore.Get(_cardId) is not { } draft) return;
+        if (_history.Count == 0) _history.AddRange(draft.History);
+        _historyIndex = _history.Count;
+        _suppressComposerEvents = true;
+        _composer.Text = draft.Text;
+        _suppressComposerEvents = false;
+        _composer.CaretIndex = _composer.Text.Length;
+        UpdateSizeHint();
+        UpdateCompletion();
+    }
 
     /// <summary>
     /// Adds a sent prompt to the history. Only sent prompts enter it, so a recalled prompt
@@ -1309,6 +1327,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         _suppressComposerEvents = false;
         _composer.CaretIndex = _composer.Text.Length;
         UpdateSizeHint();
+        UpdateCompletion();
     }
 
     private void OnEntryViewLoaded(object sender, RoutedEventArgs e)
@@ -1389,15 +1408,30 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         UpdateLiveActions();
     }
 
+    private void RefreshAttachment()
+    {
+        if (_disposed) return;
+        bool justAttached = !_attached && _source.IsAttached;
+        _attached = _source.IsAttached;
+        if (!justAttached || _observing) return;
+        // The source's Attach task owns the connection until it ends, so focus on the
+        // live transition rather than when that task finally returns.
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+        {
+            if (!_disposed && _composer.IsEnabled && Window.GetWindow(this) is { IsActive: true })
+                _composer.Focus();
+        }));
+    }
+
     private void OnSourceChanged()
     {
-        _attached = _source.IsAttached;
         if (Interlocked.Exchange(ref _refreshQueued, 1) != 0) return;
         try
         {
             Dispatcher.BeginInvoke(DispatcherPriority.Background, (Action)(() =>
             {
                 Interlocked.Exchange(ref _refreshQueued, 0);
+                RefreshAttachment();
                 RefreshNow();
             }));
         }
@@ -1681,8 +1715,8 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
     public void Dispose()
     {
         if (_disposed) return;
+        if (_saveDraftOnDispose) SaveDraft();
         _disposed = true;
-        SaveDraft();
         _source.Changed -= OnSourceChanged;
         _source.StatusChanged -= OnSourceStatusChanged;
         _composer.PreviewKeyDown -= OnComposerPreviewKeyDown;

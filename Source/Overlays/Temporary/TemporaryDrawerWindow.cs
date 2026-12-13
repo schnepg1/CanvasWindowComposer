@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Windows;
+using Wpf.Ui.Appearance;
+using Wpf.Ui.Controls;
+using Wpf.Ui.Markup;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -24,6 +27,8 @@ internal sealed class TemporaryDrawerWindow : CanvasPanelWindow, IDisposable
     public TemporaryDrawerWindow(ScreenRect work)
     {
         _work = work;
+        Resources.MergedDictionaries.Add(new ThemesDictionary { Theme = ApplicationTheme.Dark });
+        Resources.MergedDictionaries.Add(new ControlsDictionary());
         Title = "Canvas temporary windows"; Width = TemporaryDrawerPanel.RailWidth; Height = 570;
         Content = new Grid { ClipToBounds = true, Children = { Panel } };
         Panel.ToggleRequested += () => { if (State.IsOpen) State.Close(); else State.Open(Environment.TickCount64); Animate(); };

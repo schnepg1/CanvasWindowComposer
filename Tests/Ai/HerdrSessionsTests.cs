@@ -81,6 +81,27 @@ public partial class HerdrSessionsTests
         Assert.Equal(@"D:\Videos", terminal.WorkingDirectory);
     }
 
+    [Theory]
+    [InlineData("unrecognized")]
+    [InlineData("999")]
+    [InlineData("")]
+    public void ReadTerminalDropsUnrecognizedAgentState(string state)
+    {
+        using var json = JsonDocument.Parse($$"""
+        {
+            "address": "t14",
+            "state": "live",
+            "status": "{state}"
+        }
+        """);
+
+        var terminal = HerdrSessions.ReadTerminal(json.RootElement);
+
+        Assert.True(terminal.IsLive);
+        Assert.Null(terminal.AgentState);
+        Assert.NotEqual(state, terminal.AgentState);
+    }
+
     [Fact]
     public void ReadTerminalThrowsWhenAddressIsNonLocal()
     {

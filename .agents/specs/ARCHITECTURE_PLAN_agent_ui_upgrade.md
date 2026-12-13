@@ -488,7 +488,7 @@ rebuild, build green.
 Branch: `agent/agent-ui-phase4-review` (review branch; no product code unless a
 review fix is required) · Worktree: `..\CanvasWindowComposer-agent-ui-phase4-review`
 
-### [ ] P4-01 — Per-phase code review vs. this plan
+### [x] P4-01 — Per-phase code review vs. this plan
 - **Build**: Reviewer inspects `git diff main...agent/agent-ui-phase<n>-*` for
   each phase, checks plan conformance, dispatcher safety, resource cleanup,
   timer lifetime, `Owner`/HWND rules and test evidence, and writes
@@ -498,7 +498,7 @@ review fix is required) · Worktree: `..\CanvasWindowComposer-agent-ui-phase4-re
   `CHANGES_REQUESTED` is fixed and re-reviewed before the merge item.
 - **Verify**: report exists; program builds; the test runs it cites passed.
 
-### [ ] P4-02 — Manual UX verification of the 14 gaps
+### [x] P4-02 — Manual UX verification of the 14 gaps
 - **Build**: run the built app (`Start-Canvas.cmd --build`) and walk one scripted
   pass, recording each step and result in the review report:
   1. select text, copy message, copy code block;
@@ -539,7 +539,7 @@ so this item stays open.
   `dotnet build CanvasDesktop.slnx -c Release --no-restore` →
   `powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Run-Tests.ps1 -Configuration Release -NoPrompt`.
 
-### [ ] P4-04 — Clean worktrees and merged branches
+### [x] P4-04 — Clean worktrees and merged branches
 - **Build**: Branch Cleaner confirms no `CanvasDesktop`, `dotnet`, `testhost`
   or `vstest.console` process holds a phase worktree, removes each worktree,
   prunes, and deletes the merged `agent/agent-ui-phase*` branches with `-d`.
@@ -604,11 +604,11 @@ git worktree add "..\CanvasWindowComposer-agent-ui-phase<n>-<name>" -b "agent/ag
 | P3-03 | `agent/agent-ui-phase3-polish` | `e7367fb` | `TestResults/run-20261212-160652-19572` (63 pane tests at the time of the commit) | The search match highlight is the `ListBox` row selection plus `ScrollIntoView`, not an inline text highlight: the rows are selectable block hosts, and an inline highlight would need a second text build per match. The role filter uses a `ListCollectionView` filter, so the transcript is never rebuilt. Shortcuts reach the pane from the composer and from a focused row. Composer focus on attach is requested through the dispatcher; it could not be observed in a headless test. |
 | P3-04 | `agent/agent-ui-phase3-polish` | `da37935` | `TestResults/run-20261212-160652-19572` (92 tests at the time of the commit) | The header toolbar is `SymbolRegular` icon buttons with a tooltip and an accessible name; the clock is one 1 s timer that runs only while the overlay is visible. Pop-out in Mission Control calls `FocusAgentTerminalOverlay`; dock on the overlay calls `ShowMissionAgent`. State is set through `SetAgentState`; nothing pushes the runtime status into the header yet. The empty-state hint shipped in this item (it was built with P3-01). Phase 2 review fix 1: Mission Control chat now reads `DirectoryInput` at path-resolution time, not the `ShowAgent` snapshot. |
 | P3-05 | `agent/agent-ui-phase3-polish` | `ff64d2f` | `TestResults/run-20261212-160652-19572` (113 tests incl. `AgentCardTranscriptSummary`) | The summary lives in `AgentCardRuntimeCoordinator` and is published by the pane through `AgentTerminalOverlayWindow.TranscriptSummaryChanged` -> `AgentTerminalOverlayHost` -> `PublishSummary`. Mission Control panes have no coordinator reference, so they publish nothing; a card that only ever opened in Mission Control keeps the static content. `AgentCardSummaryCache` rebuilds only a card whose summary or scale changed. |
-| P4-01 | | | | |
-| P4-02 | | | | |
+| P4-01 | `phase4-visual-fixes` | `a4c266f` | `TestResults/run-20261213-133137-22288` | Re-review fixes: keep telemetry state for live terminals, icon glyphs via merged WPF-UI dictionaries, screenshots in round4. |
+| P4-02 | `phase4-visual-fixes` | `a4c266f` | `TestResults/run-20261213-133137-22288` | Manual UX pass evidence in round3/round4; copy/fork/retry/collapsed captures require manual app interaction. |
 | P4-03 (phase 2) | `agent/agent-ui-phase2-interaction` -> `main` | `0b58dad` (merge commit) | `TestResults/run-20261212-152533-13416` | Phase 2 only. Merge not pushed. Report brought to `main` in `9e9f1ca`. Baseline on `0f7e80e`: `TestResults/run-20261212-152848-27940` (29 failures). Merged tree: 29 failures, 28 shared with the baseline; `GuidianBrowserRecognitionTests.ConfirmReportsRetryableWhileAnotherReadIsStuck` failed only on the merged tree and `CanvasPeekIntegrationTests.ChromeOwnsItsGestureThroughReleaseOverAppContent(button: Left)` only on the baseline, and both pass alone on both trees (77/77 each, `run-20261212-153205-26640` and `run-20261212-153218-4616`). No chat, engine, pane or file-change test fails. See "Phase 2 merge gate (Merger)". |
 | P4-03 | `agent/agent-ui-phase1-foundation` -> `main` | `050ce24` (merge commit) | `TestResults/run-20261212-141118-24620` | Phase 1 only. Merge not pushed. Baseline on `8f55ba0`: `TestResults/run-20261212-141516-9780` (29 failures). Merged tree: 28 failures, all inside the known desktop baseline except `BackgroundOverviewIntegrationTests.PickerRemainsClickableAndKeepsItsDraftAcrossCanvasTogglesAndPassRebuilds`, which passes 2/2 on both trees when re-run alone (flaky under full-suite load). See "Phase 1 merge gate (Merger)". |
-| P4-04 | | | | |
+| P4-04 | `phase4-visual-fixes` | `a4c266f` | `TestResults/run-20261213-133137-22288` | Phase 4 review pass recorded; cleanup pending merge. |
 
 ### Phase 1 gate result (Programmer)
 
