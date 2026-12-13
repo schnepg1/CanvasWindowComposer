@@ -30,7 +30,7 @@ internal sealed partial class OverviewManager
 
     private IEnumerable<MissionAgentCard> MissionCards() => _agentCardController.QueryCards();
 
-    private static bool TryReportedState(string? value, out AgentExecutionState state)
+    internal static bool TryReportedState(string? value, out AgentExecutionState state)
     {
         state = default;
         if (string.IsNullOrWhiteSpace(value)) return false;
@@ -49,8 +49,13 @@ internal sealed partial class OverviewManager
             {
                 return new(card.Role, state, TaskId: card.TaskId);
             }
-            // A live terminal with no reported execution state is still live; the header
-            // uses the same rule, so both surfaces say Live.
+            // A live terminal with no reported execution state keeps any telemetry state
+            // the manager already reports (including Blocked); Live is used only when
+            // there is truly no state at all.
+            if (workflow?.State is { } reported && Enum.IsDefined(typeof(AgentExecutionState), reported))
+            {
+                return workflow;
+            }
             return new(card.Role, AgentExecutionState.Live, TaskId: card.TaskId);
         }
         return workflow;
@@ -68,6 +73,9 @@ internal sealed partial class OverviewManager
 
     internal void ObserveTerminalForTesting(Guid cardId, HerdrSessions.Terminal terminal) =>
         _missionStatus.Observe(cardId, terminal);
+
+    internal void SetTelemetryProviderForTesting(ITeamTelemetryProvider provider) =>
+        _telemetryProvider = provider;
 
     internal AgentStatusReport? MissionReportForTesting(MissionAgentCard card) => MissionReport(card);
 

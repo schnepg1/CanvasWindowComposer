@@ -5,6 +5,11 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
+using Wpf.Ui.Appearance;
+using Wpf.Ui.Controls;
+using Wpf.Ui.Markup;
+using TextBlock = System.Windows.Controls.TextBlock;
+using Button = System.Windows.Controls.Button;
 using System.Windows.Threading;
 using CanvasDesktop.CanvasView;
 
@@ -98,6 +103,11 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         _onPopOut = onPopOut;
         _onDock = onDock;
         Mode = mode;
+
+        // WPF-UI icon glyphs resolve through these dictionaries; without them the SymbolIcon
+        // shows squares (the same cause as the drawer).
+        Resources.MergedDictionaries.Add(new ThemesDictionary { Theme = ApplicationTheme.Dark });
+        Resources.MergedDictionaries.Add(new ControlsDictionary());
 
         Title = mode == AgentConsoleMode.Chat
             ? $"Agent Chat ({profile.DisplayName})"
@@ -209,19 +219,19 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
 
         // 3. Icon buttons. Each carries a tooltip and an accessible name.
         _modeButton = CreateHeaderButton(
-            Mode == AgentConsoleMode.Chat ? "⌨" : "📄",
+            Mode == AgentConsoleMode.Chat ? SymbolRegular.Keyboard20 : SymbolRegular.DocumentText20,
             Mode == AgentConsoleMode.Chat ? "Switch to terminal console" : "Switch to chat transcript",
             "Switch console view",
             RequestModeChange);
-        var clearBtn = CreateHeaderButton("↻",
+        var clearBtn = CreateHeaderButton(SymbolRegular.ArrowSync20,
             "Clear the console", "Clear the console", () => ClearRequested?.Invoke());
-        var detachBtn = CreateHeaderButton("↩",
+        var detachBtn = CreateHeaderButton(SymbolRegular.ArrowExport20,
             "Detach the console", "Detach the console", () =>
             {
                 DetachRequested?.Invoke();
                 _onCollapse?.Invoke();
             });
-        var collapseBtn = CreateHeaderButton("×",
+        var collapseBtn = CreateHeaderButton(SymbolRegular.Dismiss20,
             "Collapse console", "Collapse the console", () =>
             {
                 CollapseRequested?.Invoke();
@@ -231,12 +241,12 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         var headerButtons = new List<Button> { _modeButton, clearBtn, detachBtn, collapseBtn };
         if (_onPopOut is not null)
         {
-            headerButtons.Add(CreateHeaderButton("↗",
+            headerButtons.Add(CreateHeaderButton(SymbolRegular.ArrowExportUp20,
                 "Open the console in its own window", "Pop out the console", () => _onPopOut()));
         }
         if (_onDock is not null)
         {
-            headerButtons.Add(CreateHeaderButton("📌",
+            headerButtons.Add(CreateHeaderButton(SymbolRegular.Pin20,
                 "Dock the chat into Mission Control", "Dock into Mission Control", () => _onDock()));
         }
         _headerButtons.AddRange(headerButtons);
@@ -337,16 +347,15 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         }
     }
 
-    private static Button CreateHeaderButton(string glyph, string toolTip,
+    private static Button CreateHeaderButton(SymbolRegular symbol, string toolTip,
         string accessibleName, Action onClick)
     {
         var button = new Button
         {
-            Content = new TextBlock
+            Content = new SymbolIcon(symbol)
             {
-                Text = glyph,
                 FontSize = 13,
-                FontFamily = new FontFamily("Segoe UI Emoji"),
+                Foreground = new SolidColorBrush(Color.FromRgb(203, 213, 225)),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             },
@@ -417,10 +426,7 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         if (_disposed) return;
         var terminal = _observedTerminal?.Invoke();
         bool live = terminal is { IsLive: true };
-        if (live && !string.IsNullOrWhiteSpace(terminal?.AgentState)
-            && Enum.TryParse<AgentExecutionState>(terminal.AgentState, ignoreCase: true, out var state)
-            && Enum.IsDefined(typeof(AgentExecutionState), state)
-            && StateBrushes.ContainsKey(state))
+        if (live && OverviewManager.TryReportedState(terminal?.AgentState, out var state))
         {
             SetAgentState(state);
             return;
@@ -504,11 +510,10 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         else _rootGrid.Children.Add(_pane.Visual);
         Grid.SetRow(_pane.Visual, 1);
 
-        _modeButton.Content = new TextBlock
+        _modeButton.Content = new SymbolIcon(mode == AgentConsoleMode.Chat ? SymbolRegular.Keyboard20 : SymbolRegular.DocumentText20)
         {
-            Text = mode == AgentConsoleMode.Chat ? "⌨" : "📄",
             FontSize = 13,
-            FontFamily = new FontFamily("Segoe UI Emoji"),
+            Foreground = new SolidColorBrush(Color.FromRgb(203, 213, 225)),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
         };
