@@ -543,9 +543,29 @@ card summary and the icon glyphs were not seen in the running app.
   `dotnet build CanvasDesktop.slnx -c Release --no-restore` →
   `powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Run-Tests.ps1 -Configuration Release -NoPrompt`.
 
-### [ ] P4-04 — Clean worktrees and merged branches
+### [x] P4-04 — Clean worktrees and merged branches
 
-**Status**: runs after the `main` build and suite check.
+**Status**: done. 16 worktrees of this feature removed, 10 branches deleted. The
+`phase4-visual-fixes` worktree was the primary checkout itself; it stays and is on
+`main`.
+
+**Worktrees removed**: `CanvasWindowComposer-agent-ui-phase1-foundation`,
+`CanvasWindowComposer-agent-ui-phase2-interaction`,
+`CanvasWindowComposer-agent-ui-phase3-polish`,
+`CanvasWindowComposer-CWC-review-phase3`, `CanvasWindowComposer-CWC-review-phase3r`,
+`CWC-baseline-0f7e80e`, `CWC-baseline-8f55ba0`, `CWC-phase4-implementation`,
+`CWC-postmerge-phase1`, `CWC-postmerge-phase2`, `CWC-review-main-0a12e7a`,
+`CWC-review-main-8f55ba0`, `CWC-review-phase1`, `CWC-review-phase1b`,
+`CWC-review-phase2`, `CWC-review-phase2b`.
+
+**Branches deleted**: `agent/agent-ui-phase1-foundation`,
+`agent/agent-ui-phase2-interaction`, `agent/agent-ui-phase3-polish`,
+`phase4-visual-fixes` (with `-d`); `CWC-review-phase3`, `CWC-review-phase3r`,
+`CWC-review-phase4`, `CWC-review-phase4r`, `CWC-review-weak`,
+`agent/agent-ui-phase2-review` (with `-D`, each report first confirmed on `main`).
+
+**Left in place**: `agent/agent-ui-phase1-review`, because its report
+`REVIEW_REPORT_agent_ui_upgrade_phase1.md` is not on `main`.
 
 - **Build**: Branch Cleaner confirms no `CanvasDesktop`, `dotnet`, `testhost`
   or `vstest.console` process holds a phase worktree, removes each worktree,
@@ -616,7 +636,7 @@ git worktree add "..\CanvasWindowComposer-agent-ui-phase<n>-<name>" -b "agent/ag
 | P4-03 (phase 2) | `agent/agent-ui-phase2-interaction` -> `main` | `0b58dad` (merge commit) | `TestResults/run-20261212-152533-13416` | Phase 2 only. Merge not pushed. Report brought to `main` in `9e9f1ca`. Baseline on `0f7e80e`: `TestResults/run-20261212-152848-27940` (29 failures). Merged tree: 29 failures, 28 shared with the baseline; `GuidianBrowserRecognitionTests.ConfirmReportsRetryableWhileAnotherReadIsStuck` failed only on the merged tree and `CanvasPeekIntegrationTests.ChromeOwnsItsGestureThroughReleaseOverAppContent(button: Left)` only on the baseline, and both pass alone on both trees (77/77 each, `run-20261212-153205-26640` and `run-20261212-153218-4616`). No chat, engine, pane or file-change test fails. See "Phase 2 merge gate (Merger)". |
 | P4-03 | `agent/agent-ui-phase1-foundation` -> `main` | `050ce24` (merge commit) | `TestResults/run-20261212-141118-24620` | Phase 1 only. Merge not pushed. Baseline on `8f55ba0`: `TestResults/run-20261212-141516-9780` (29 failures). Merged tree: 28 failures, all inside the known desktop baseline except `BackgroundOverviewIntegrationTests.PickerRemainsClickableAndKeepsItsDraftAcrossCanvasTogglesAndPassRebuilds`, which passes 2/2 on both trees when re-run alone (flaky under full-suite load). See "Phase 1 merge gate (Merger)". |
 | P4-03 (phase 4) | `phase4-visual-fixes` -> `main` | `4490b7f` (merge commit) | see "Phase 4 merge gate (Merger)" | Phase 4 only, `--no-ff`, no conflict, not pushed, no PR. Reports on `main`: `738b1d0` (phase 4), `b9e7197` (re-review), `e86e5ed` (weak model audit). |
-| P4-04 (phase 4) | cleanup | pending | - | Worktrees and branches of the feature are removed after the `main` check. |
+| P4-04 (phase 4) | cleanup | this commit | - | 16 worktrees removed, 10 branches deleted. All feature worktrees were clean. Left: `agent/agent-ui-phase1-review` (report not on `main`) and `agent/phase4-implementation` (merged, other work). |
 
 ### Phase 1 gate result (Programmer)
 
@@ -958,3 +978,30 @@ was started. Deviations to know about:
   a known load flake that passes alone; the flaky herdr readiness test did not fail this
   run. No phase-3, chat, pane, summary, overlay, Mission Control or scale test fails.
 - **Visual behaviour was not viewed.** `P4-02` remains the manual UX gate.
+
+### Phase 4 merge gate (Merger)
+
+- **Approval**: the owner tested `phase4-visual-fixes` and approved the merge; no new
+  review was run. Betterments come in the next round.
+- **Branch check**: `phase4-visual-fixes` at `b643c6c`, base `main` `25b4685`. `main` had
+  two doc commits on top of that (`4b45769`, `62ba812`).
+- **Merge**: `4490b7f` "Merge branch 'phase4-visual-fixes' into main", `--no-ff`, parents
+  `62ba812` and `b643c6c`, no conflict, not squashed, not pushed, no PR.
+- **Reports on `main`**: `738b1d0` (phase 4), `b9e7197` (re-review) and `e86e5ed` (weak
+  model audit). Each commit adds one file and nothing else. No review branch was merged.
+- **Build**: `dotnet restore CanvasDesktop.slnx --locked-mode` then
+  `dotnet build CanvasDesktop.slnx -c Release --no-restore` — 0 errors, 1 warning
+  (pre-existing `xUnit2013`).
+- **Suite**: `CanvasDesktop.exe --exit` first, one run at a time:
+  `TestResults/run-20261213-172827-17900` — 28 failing (20 unit, 8 native); dictation
+  62/62; module 223/223. The baseline is 27 to 29 failing, so this is inside it.
+- **Failure set**: the known desktop classes only. The two `AgentCardTests` failures are
+  pre-existing at `25b4685`; the new `MissionReport_*` tests pass. No team pod,
+  `AgentCardRefactoring` or background-asset test failed this run, and no chat, pane,
+  overlay, summary or scale test fails.
+- **Cleanup**: 16 worktrees removed, 10 branches deleted (manifest in `P4-04`). Nothing
+  was force-removed.
+- **Left in place**: `agent/agent-ui-phase1-review` (its report is not on `main`) and
+  `agent/phase4-implementation` (merged, not part of this feature).
+- **Not viewed**: copy feedback, the fork result, the collapsed card summary and the icon
+  glyphs still need a manual look in the running app. They carry into the next round.
