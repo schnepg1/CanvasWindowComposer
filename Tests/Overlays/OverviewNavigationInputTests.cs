@@ -34,8 +34,8 @@ public class OverviewNavigationInputTests
     [InlineData(-30, false, false, false, 0, 0, -0.25)]
     [InlineData(20, true, false, false, 20, 0, 0)]
     [InlineData(-20, true, false, false, -20, 0, 0)]
-    [InlineData(30, false, true, false, 0, 30, 0)]
-    [InlineData(-60, false, true, false, 0, -60, 0)]
+    [InlineData(30, false, true, false, 0, 0, 0.25)]
+    [InlineData(-60, false, true, false, 0, 0, -0.50)]
     [InlineData(30, true, true, false, 30, 0, 0)]
     [InlineData(30, false, false, true, 30, 0, 0)]
     [InlineData(-30, false, false, true, -30, 0, 0)]
@@ -81,7 +81,7 @@ public class OverviewNavigationInputTests
     }
 
     [Fact]
-    public void TranslateWheel_MouseWheelZoomsAndCtrlWheelPans()
+    public void TranslateWheel_MouseWheel_ReturnsZoom()
     {
         var (x1, y1, zoom1) = OverviewNavigationInput.TranslateWheel(delta: 120, horizontal: false, control: false, shift: false, isTouchpad: false);
         Assert.Equal(0, x1);
@@ -90,8 +90,8 @@ public class OverviewNavigationInputTests
 
         var (x2, y2, zoom2) = OverviewNavigationInput.TranslateWheel(delta: 120, horizontal: false, control: true, shift: false, isTouchpad: false);
         Assert.Equal(0, x2);
-        Assert.Equal(120, y2);
-        Assert.Equal(0, zoom2);
+        Assert.Equal(0, y2);
+        Assert.Equal(1.0, zoom2);
     }
 
     [Fact]
