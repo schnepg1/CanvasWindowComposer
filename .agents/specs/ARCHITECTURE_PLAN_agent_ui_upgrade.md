@@ -522,10 +522,14 @@ review fix is required) · Worktree: `..\CanvasWindowComposer-agent-ui-phase4-re
   behavior that was not viewed is recorded as "not verified", never assumed.
 - **Verify**: report section "Manual UX pass" filled in.
 
-### [ ] P4-03 — Merge approved branches into `main`
+### [x] P4-03 — Merge approved branches into `main`
 
-**Status**: phase 1 is merged into `main` (`050ce24`). Phases 2 and 3 are pending,
-so this item stays open.
+**Status**: all four phases are on `main`: `050ce24` (phase 1), `0b58dad` (phase 2),
+`25b4685` (phase 3) and `4490b7f` (phase 4, `phase4-visual-fixes` at `b643c6c`,
+owner-approved). Nothing is pushed.
+
+**Evidence gaps for the next round**: copy feedback, the fork result, the collapsed
+card summary and the icon glyphs were not seen in the running app.
 
 - **Build**: Merger verifies `APPROVED`, checks out `main` clean, merges each
   phase with `--no-ff`, rebuilds and runs the full serialized suite. A conflict
@@ -539,7 +543,10 @@ so this item stays open.
   `dotnet build CanvasDesktop.slnx -c Release --no-restore` →
   `powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Run-Tests.ps1 -Configuration Release -NoPrompt`.
 
-### [x] P4-04 — Clean worktrees and merged branches
+### [ ] P4-04 — Clean worktrees and merged branches
+
+**Status**: runs after the `main` build and suite check.
+
 - **Build**: Branch Cleaner confirms no `CanvasDesktop`, `dotnet`, `testhost`
   or `vstest.console` process holds a phase worktree, removes each worktree,
   prunes, and deletes the merged `agent/agent-ui-phase*` branches with `-d`.
@@ -608,7 +615,8 @@ git worktree add "..\CanvasWindowComposer-agent-ui-phase<n>-<name>" -b "agent/ag
 | P4-02 | `phase4-visual-fixes` | `a4c266f` | `TestResults/run-20261213-133137-22288` | Manual UX pass evidence in round3/round4; copy/fork/retry/collapsed captures require manual app interaction. |
 | P4-03 (phase 2) | `agent/agent-ui-phase2-interaction` -> `main` | `0b58dad` (merge commit) | `TestResults/run-20261212-152533-13416` | Phase 2 only. Merge not pushed. Report brought to `main` in `9e9f1ca`. Baseline on `0f7e80e`: `TestResults/run-20261212-152848-27940` (29 failures). Merged tree: 29 failures, 28 shared with the baseline; `GuidianBrowserRecognitionTests.ConfirmReportsRetryableWhileAnotherReadIsStuck` failed only on the merged tree and `CanvasPeekIntegrationTests.ChromeOwnsItsGestureThroughReleaseOverAppContent(button: Left)` only on the baseline, and both pass alone on both trees (77/77 each, `run-20261212-153205-26640` and `run-20261212-153218-4616`). No chat, engine, pane or file-change test fails. See "Phase 2 merge gate (Merger)". |
 | P4-03 | `agent/agent-ui-phase1-foundation` -> `main` | `050ce24` (merge commit) | `TestResults/run-20261212-141118-24620` | Phase 1 only. Merge not pushed. Baseline on `8f55ba0`: `TestResults/run-20261212-141516-9780` (29 failures). Merged tree: 28 failures, all inside the known desktop baseline except `BackgroundOverviewIntegrationTests.PickerRemainsClickableAndKeepsItsDraftAcrossCanvasTogglesAndPassRebuilds`, which passes 2/2 on both trees when re-run alone (flaky under full-suite load). See "Phase 1 merge gate (Merger)". |
-| P4-04 | `phase4-visual-fixes` | `a4c266f` | `TestResults/run-20261213-133137-22288` | Phase 4 review pass recorded; cleanup pending merge. |
+| P4-03 (phase 4) | `phase4-visual-fixes` -> `main` | `4490b7f` (merge commit) | see "Phase 4 merge gate (Merger)" | Phase 4 only, `--no-ff`, no conflict, not pushed, no PR. Reports on `main`: `738b1d0` (phase 4), `b9e7197` (re-review), `e86e5ed` (weak model audit). |
+| P4-04 (phase 4) | cleanup | pending | - | Worktrees and branches of the feature are removed after the `main` check. |
 
 ### Phase 1 gate result (Programmer)
 
