@@ -564,8 +564,9 @@ card summary and the icon glyphs were not seen in the running app.
 `CWC-review-phase4`, `CWC-review-phase4r`, `CWC-review-weak`,
 `agent/agent-ui-phase2-review` (with `-D`, each report first confirmed on `main`).
 
-**Left in place**: `agent/agent-ui-phase1-review`, because its report
-`REVIEW_REPORT_agent_ui_upgrade_phase1.md` is not on `main`.
+**Second pass**: `agent/agent-ui-phase1-review` and `agent/phase4-implementation` were
+also deleted, after the phase 1 report reached `main` in `3c36bf7`. No branch of this
+feature is left.
 
 - **Build**: Branch Cleaner confirms no `CanvasDesktop`, `dotnet`, `testhost`
   or `vstest.console` process holds a phase worktree, removes each worktree,
@@ -1001,7 +1002,8 @@ was started. Deviations to know about:
   overlay, summary or scale test fails.
 - **Cleanup**: 16 worktrees removed, 10 branches deleted (manifest in `P4-04`). Nothing
   was force-removed.
-- **Left in place**: `agent/agent-ui-phase1-review` (its report is not on `main`) and
-  `agent/phase4-implementation` (merged, not part of this feature).
+- **Second pass**: `agent/agent-ui-phase1-review` and `agent/phase4-implementation` were
+  deleted after the phase 1 report reached `main` (`3c36bf7`). Build clean, focused
+  `AgentChatPane` run 72/72 pass.
 - **Not viewed**: copy feedback, the fork result, the collapsed card summary and the icon
   glyphs still need a manual look in the running app. They carry into the next round.
