@@ -386,6 +386,10 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
             () => _disposed, ToggleAgentConsoleDrawer, SetAgentConsoleMode, ForkAgentChat,
             id =>
             {
+                // Retire any still-open Mission Control terminal pane without saving, so its
+                // disposal while inspect replaces the window cannot overwrite the docked draft.
+                if (_missionWindows.Window?.TerminalPane is AgentChatPane oldChat)
+                    oldChat.RetireDraftOwnership();
                 if (!_disposed && ResolveRuntimeCard(id, _annotationDesktop()) is { } card)
                     ShowMissionAgent(new MissionAgentCard(card));
             },

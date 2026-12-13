@@ -144,6 +144,7 @@ internal sealed class AgentTerminalOverlayHost
         if (_isDisposed()) return;
         if (_open.TryGetValue(cardId, out var overlay))
         {
+            if (overlay.ConsolePane is AgentChatPane chat) chat.ReloadDraftFromStore();
             overlay.Activate();
             overlay.Focus();
         }

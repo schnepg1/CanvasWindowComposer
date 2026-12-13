@@ -405,7 +405,9 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         if (_disposed) return;
         var terminal = _observedTerminal?.Invoke();
         bool live = terminal is { IsLive: true };
-        if (live && Enum.TryParse<AgentExecutionState>(terminal?.AgentState, ignoreCase: true, out var state)
+        if (live && !string.IsNullOrWhiteSpace(terminal?.AgentState)
+            && Enum.TryParse<AgentExecutionState>(terminal.AgentState, ignoreCase: true, out var state)
+            && Enum.IsDefined(typeof(AgentExecutionState), state)
             && StateBrushes.ContainsKey(state))
         {
             SetAgentState(state);

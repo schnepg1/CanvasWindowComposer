@@ -34,9 +34,18 @@ internal sealed partial class OverviewManager
     {
         var workflow = _telemetryProvider?.GetReportForCard(card.Layout);
         if (workflow is { State: AgentExecutionState.Testing }) return workflow;
-        if (_missionStatus.TerminalFor(card.Id) is { IsLive: true } terminal
-            && Enum.TryParse<AgentExecutionState>(terminal.AgentState, true, out var state))
-            return new(card.Role, state, TaskId: card.TaskId);
+        if (_missionStatus.TerminalFor(card.Id) is { IsLive: true } terminal)
+        {
+            if (!string.IsNullOrWhiteSpace(terminal.AgentState)
+                && Enum.TryParse<AgentExecutionState>(terminal.AgentState, true, out var state)
+                && Enum.IsDefined(typeof(AgentExecutionState), state))
+            {
+                return new(card.Role, state, TaskId: card.TaskId);
+            }
+            // A live terminal with no reported execution state still represents a live
+            // agent, so surface Idle instead of dropping back to "no status".
+            return new(card.Role, AgentExecutionState.Idle, TaskId: card.TaskId);
+        }
         return workflow;
     }
 
@@ -46,8 +55,11 @@ internal sealed partial class OverviewManager
         if (terminal == null) return null;
         if (!_missionStatus.Connected) return "Herdr disconnected";
         if (!terminal.IsLive) return "Session ended";
-        return !Enum.TryParse<AgentExecutionState>(terminal.AgentState, true, out _)
-            ? "Terminal live · no status" : null;
+        if (string.IsNullOrWhiteSpace(terminal.AgentState)) return "Terminal live · no status";
+        if (!Enum.TryParse<AgentExecutionState>(terminal.AgentState, true, out var parsed)
+            || !Enum.IsDefined(typeof(AgentExecutionState), parsed))
+            return "Terminal live · no status";
+        return null;
     }
 
     public void ToggleAiTeams(CanvasPoint? anchor = null)
@@ -395,8 +407,17 @@ internal sealed partial class OverviewManager
     internal void FocusAgentTerminalOverlay(Guid cardId)
     {
         // The docked chat pane saves on every composer change; flush once more so a pop-out
-        // never loses the last keystroke to a pending dispatcher turn.
-        if (_missionWindows.Window?.TerminalPane is AgentChatPane chat) chat.SaveDraft();
+        // never loses the last keystroke to a pending dispatcher turn. Retire its ownership
+        // afterwards so its later disposal cannot overwrite a draft typed in the overlay.
+        if (_missionWindows.Window?.TerminalPane is AgentChatPane chat)
+        {
+            chat.SaveDraft();
+            chat.RetireDraftOwnership();
+        }
+        // An already-open overlay must pick up edits made in the docked composer instead of
+        // keeping the text it had when it was first popped out.
+        if (_terminalOverlays.TryGet(cardId, out var existing) && existing.ConsolePane is AgentChatPane overlayChat)
+            overlayChat.ReloadDraftFromStore();
         _terminalOverlays.Focus(cardId);
     }
 

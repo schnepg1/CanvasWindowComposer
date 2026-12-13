@@ -1223,8 +1223,38 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         _composer.MaxHeight = Math.Max(60, Math.Round(ActualHeight * 0.4));
     }
 
+    private bool _saveDraftOnDispose = true;
+
     /// <summary>Remembers the composer and its history while this pane is detached or disposed.</summary>
-    internal void SaveDraft() => AgentChatDraftStore.Save(_cardId, _composer.Text, _history);
+    internal void SaveDraft()
+    {
+        if (_disposed) return;
+        AgentChatDraftStore.Save(_cardId, _composer.Text, _history);
+    }
+
+    /// <summary>
+    /// Hands draft ownership to another pane during a pop-out/dock transition. After this,
+    /// disposing this pane (which happens when its host closes) no longer overwrites the
+    /// store with the text it held at retirement time.
+    /// </summary>
+    internal void RetireDraftOwnership() => _saveDraftOnDispose = false;
+
+    /// <summary>
+    /// Replaces this pane's composer with the latest stored draft for its card. Used when a
+    /// handover focuses an already-open pane so edits made in the other host are not lost.
+    /// </summary>
+    internal void ReloadDraftFromStore()
+    {
+        if (AgentChatDraftStore.Get(_cardId) is not { } draft) return;
+        if (_history.Count == 0) _history.AddRange(draft.History);
+        _historyIndex = _history.Count;
+        _suppressComposerEvents = true;
+        _composer.Text = draft.Text;
+        _suppressComposerEvents = false;
+        _composer.CaretIndex = _composer.Text.Length;
+        UpdateSizeHint();
+        UpdateCompletion();
+    }
 
     /// <summary>
     /// Adds a sent prompt to the history. Only sent prompts enter it, so a recalled prompt
@@ -1685,8 +1715,8 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
     public void Dispose()
     {
         if (_disposed) return;
+        if (_saveDraftOnDispose) SaveDraft();
         _disposed = true;
-        SaveDraft();
         _source.Changed -= OnSourceChanged;
         _source.StatusChanged -= OnSourceStatusChanged;
         _composer.PreviewKeyDown -= OnComposerPreviewKeyDown;
