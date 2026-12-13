@@ -16,9 +16,18 @@ public class PlaceholderIconRenderingTests
             var item = new WorkspaceItemView(Guid.NewGuid(), "Project", "", @"C:\Work", false,
                 new WorldRect { W = 800, H = 550 }, "Placeholder", IsFolder: true);
             using var form = new PlaceholderForm(rig.Workspace, item);
+            // The card is sized in physical pixels, so a high-DPI desktop (e.g.
+            // 144 DPI -> 1.5x) gives the same 800x550 card fewer DIPs than the
+            // 96 DPI reference this test describes. The title-area cap then
+            // clamps the 96-DIP icon (~135.6 px instead of ~144 px). Grow the
+            // native window with the monitor DPI so the card keeps the reference
+            // DIP geometry; production still uses the real monitor DPI.
             form.ShowAt(new WindowRect(-10000, -10000, 800, 550));
+            double dpiScale = form.DeviceDpi / 96d;
+            form.ShowAt(new WindowRect(-10000, -10000, (int)(800 * dpiScale), (int)(550 * dpiScale)));
+            form.PerformLayout();
             var near = form.OverviewLogoBounds;
-            Assert.InRange(near.Width, 95 * form.DeviceDpi / 96d, 97 * form.DeviceDpi / 96d);
+            Assert.InRange(near.Width, 95 * dpiScale, 97 * dpiScale);
             var native = form.GetOverviewImage();
             var pixels = new byte[native.PixelWidth * native.PixelHeight * 4];
             native.CopyPixels(pixels, native.PixelWidth * 4, 0);
@@ -160,6 +169,10 @@ public class PlaceholderIconRenderingTests
     private static byte[] Render(PlaceholderAnnotation card, double zoom)
     {
         var surface = new OverviewAnnotationSurface();
+        // Render into a 96 DPI bitmap, so pin the visual tree DPI to 1:1 before
+        // layout. Without this a high-DPI desktop (144 DPI -> 1.5x) makes the
+        // surface project the card to DIPs and the exact-pixel samples miss it.
+        VisualTreeHelper.SetRootDpi(surface, new DpiScale(1, 1));
         surface.Update(OverviewAnnotationSnapshot.Create([], 0, 0, zoom, new(0, 0, 400, 300),
             null, false, placeholders: [card], showHints: false));
         surface.Measure(new Size(400, 300)); surface.Arrange(new Rect(0, 0, 400, 300));
