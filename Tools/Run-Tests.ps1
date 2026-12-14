@@ -6,6 +6,7 @@ param(
     [switch]$NoBuild,
     [switch]$Smoke,
     [switch]$NoSmoke,
+    [switch]$DryRun,
     [switch]$NoPrompt,
     [switch]$AllowRunningApp,
     [string]$ResultsDirectory,
@@ -217,6 +218,62 @@ if ($selectionMode) {
             exit 2
         }
     }
+}
+
+if ($DryRun) {
+    $skipPreflight = '-p:CanvasSkipTestPreflight=true'
+    if ($Filter) {
+        $filteredResults = Join-Path $ResultsDirectory 'filtered'
+        Write-Host "`n=== Filtered tests ===" -ForegroundColor Green
+        Write-Host ('Filter: {0}' -f $Filter)
+        Write-Host 'Reason: explicit -Filter'
+        Write-Host ('dotnet ' + (@('test', 'CanvasDesktop.slnx', '-c', $Configuration, '--no-build', '--nologo',
+            '--filter', $Filter, '--results-directory', $filteredResults, '--logger', 'trx', $skipPreflight) -join ' '))
+    } elseif ($selectionMode) {
+        if ($unitClasses.Count -gt 0) {
+            $unitResults = Join-Path $ResultsDirectory 'unit'
+            Write-Host "`n=== Unit tests (native categories excluded) ===" -ForegroundColor Green
+            Write-Host ('Filter: {0}' -f $unitCombined)
+            Write-Host ('Reason: {0} selected unit test classes' -f $unitClasses.Count)
+            Write-Host ('dotnet ' + (@('test', 'CanvasDesktop.slnx', '-c', $Configuration, '--no-build', '--nologo',
+                '--filter', $unitCombined, '--results-directory', $unitResults, '--logger', 'trx', $skipPreflight) -join ' '))
+        } else {
+            Write-Host 'Skipping unit phase: no unit tests selected.'
+        }
+
+        if ($nativeClasses.Count -gt 0) {
+            $nativeResults = Join-Path $ResultsDirectory 'native'
+            Write-Host "`n=== Native desktop tests (serialized) ===" -ForegroundColor Green
+            Write-Host ('Filter: {0}' -f $nativeCombined)
+            Write-Host ('Reason: {0} selected native test classes' -f $nativeClasses.Count)
+            Write-Host ('dotnet ' + (@('test', 'Tests\CanvasDesktop.Tests.csproj', '-c', $Configuration, '--no-build', '--nologo',
+                '--filter', $nativeCombined, '--results-directory', $nativeResults, '--logger', 'trx', $skipPreflight) -join ' '))
+        } else {
+            Write-Host 'Skipping native phase: no native tests selected (no selected test class has a Native* trait).'
+        }
+    } else {
+        $unitResults = Join-Path $ResultsDirectory 'unit'
+        Write-Host "`n=== Unit tests (native categories excluded) ===" -ForegroundColor Green
+        Write-Host ('Filter: {0}' -f $unitFilter)
+        Write-Host 'Reason: full suite'
+        Write-Host ('dotnet ' + (@('test', 'CanvasDesktop.slnx', '-c', $Configuration, '--no-build', '--nologo',
+            '--filter', $unitFilter, '--results-directory', $unitResults, '--logger', 'trx', $skipPreflight) -join ' '))
+
+        $nativeResults = Join-Path $ResultsDirectory 'native'
+        Write-Host "`n=== Native desktop tests (serialized) ===" -ForegroundColor Green
+        Write-Host ('Filter: {0}' -f $nativeFilter)
+        Write-Host 'Reason: full suite'
+        Write-Host ('dotnet ' + (@('test', 'Tests\CanvasDesktop.Tests.csproj', '-c', $Configuration, '--no-build', '--nologo',
+            '--filter', $nativeFilter, '--results-directory', $nativeResults, '--logger', 'trx', $skipPreflight) -join ' '))
+    }
+
+    if ($Smoke -and -not $NoSmoke) {
+        Write-Host "`n=== Smoke test (AutoHotkey) ===" -ForegroundColor Green
+        Write-Host 'Smoke: would run Tests\smoke_test.ahk.'
+    }
+
+    Write-Host 'Dry run: no tests were started.'
+    exit 0
 }
 
 $mutex = $null

@@ -139,6 +139,12 @@ The runner holds a machine-wide named mutex, refuses to start while a
 desktop tests. Never run two test runs concurrently, and never bypass the mutex
 with direct `dotnet test` while another run is active.
 
+### Choosing the test scope
+
+- Run `Tools\Run-Tests.ps1 -Changed` for an edit inside one area.
+- Reserve the full suite for before a merge into `main`, and only with Patrick's approval.
+- Use `-DryRun` to see what a run would do without running it, and `-Area <name>` to run one area.
+
 Test layout, categories, runner switches, and fixture-path rules are documented
 in [Tests/AGENTS.md](Tests/AGENTS.md). Read it before adding or moving tests.
 

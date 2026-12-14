@@ -32,6 +32,7 @@ code); test class filters are derived from the tree on every run.
 | `-Changed` | Run only tests reachable from files changed against `main`. |
 | `-Area <name>` | Run only the tests mapped to one named area. |
 | `-Base <ref>` | Compare against `<ref>` instead of `main`; requires `-Changed`. |
+| `-DryRun` | Print the run plan and exit without taking the mutex or running any test. |
 
 ## Rules
 

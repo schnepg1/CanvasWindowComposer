@@ -36,5 +36,6 @@
     # Kanban persistence/adapter tests live in Tests/Workspace.
     'Modules/Kanban/' = @('Kanban', 'Workspace')
     # Shared fakes and harnesses affect every test folder.
+    # Fakes are shared: a change there can break any area, so a broad run is right for a rare change.
     'Tests/TestDoubles/' = '*'
 }
