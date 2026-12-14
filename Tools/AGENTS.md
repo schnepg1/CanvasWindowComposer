@@ -57,6 +57,7 @@ Canvas to be closed. `-Filter` is a raw single phase and cannot be combined with
   source tree.
 - **Release signing stays opt-in and checked.** `Build-Release.ps1 -RequireSigning`
   verifies Authenticode status; never weaken that check to make a build pass.
+- **Test discovery pins `$env:DOTNET_CLI_UI_LANGUAGE='en-US'` and `$env:VSLANG='1033'` for the child process only** to guarantee English `--list-tests` output; the parser fails loudly if the header is missing or the set is empty.
 
 ## Verification
 

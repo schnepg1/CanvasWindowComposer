@@ -260,18 +260,49 @@ function Invoke-DotNetCapture([string[]]$Arguments) {
     return [pscustomobject]@{ ExitCode = $code; Lines = $output }
 }
 
+# Runs dotnet test --list-tests with pinned en-US locale for the child process only.
+function Invoke-DotNetDiscovery([string[]]$Arguments) {
+    $previous = $ErrorActionPreference
+    $oldLang = $env:DOTNET_CLI_UI_LANGUAGE
+    $oldVsLang = $env:VSLANG
+    try {
+        $ErrorActionPreference = 'Continue'
+        $env:DOTNET_CLI_UI_LANGUAGE = 'en-US'
+        $env:VSLANG = '1033'
+        $output = @(& dotnet @Arguments 2>&1 | ForEach-Object { $_.ToString() })
+        $code = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previous
+        if ($null -ne $oldLang) { $env:DOTNET_CLI_UI_LANGUAGE = $oldLang } else { Remove-Item Env:DOTNET_CLI_UI_LANGUAGE -ErrorAction SilentlyContinue }
+        if ($null -ne $oldVsLang) { $env:VSLANG = $oldVsLang } else { Remove-Item Env:VSLANG -ErrorAction SilentlyContinue }
+    }
+    return [pscustomobject]@{ ExitCode = $code; Lines = $output }
+}
+
 # Parses "The following Tests are available:" blocks from --list-tests output.
+# Fails loudly if the header is missing (locale mismatch) or the set is empty.
 function Get-DiscoveredTests {
     param([string[]]$Lines)
     $names = New-Object System.Collections.Generic.HashSet[string]
     $inList = $false
+    $headerFound = $false
     foreach ($line in $Lines) {
-        if ($line -match 'The following Tests are available:') { $inList = $true; continue }
+        if ($line -match 'The following Tests are available:') {
+            $inList = $true
+            $headerFound = $true
+            continue
+        }
         if (-not $inList) { continue }
         if ($line -match '^\s{4}\S') {
             $name = $line.Trim()
             if ($name -match '^CanvasDesktop\.[A-Za-z0-9_.]+') { [void]$names.Add($name) }
         }
+    }
+    if (-not $headerFound) {
+        throw 'Test discovery output does not contain the expected header "The following Tests are available:". The test runner locale may not be pinned to en-US.'
+    }
+    if ($names.Count -eq 0) {
+        throw 'Test discovery returned an empty test set; the coverage proof cannot run.'
     }
     return @($names)
 }
@@ -544,15 +575,12 @@ try {
     $discovered = @()
     if ($fullRun) {
         Write-Host "`n=== Test discovery (coverage proof) ===" -ForegroundColor Green
-        $discovery = Invoke-DotNetCapture @('test', 'CanvasDesktop.slnx', '-c', $Configuration, '--no-build', '--nologo',
+        $discovery = Invoke-DotNetDiscovery @('test', 'CanvasDesktop.slnx', '-c', $Configuration, '--no-build', '--nologo',
             '--list-tests', $skipPreflight)
         if ($discovery.ExitCode -ne 0) {
-            throw 'Test discovery failed; the coverage proof cannot run.'
+            throw 'Test discovery failed with exit code {0}; the coverage proof cannot run.' -f $discovery.ExitCode
         }
         $discovered = @(Get-DiscoveredTests -Lines $discovery.Lines)
-        if ($discovered.Count -eq 0) {
-            throw 'Test discovery returned no tests; the coverage proof cannot run.'
-        }
         Write-Host ('Discovered: {0} tests' -f $discovered.Count)
     }
 
