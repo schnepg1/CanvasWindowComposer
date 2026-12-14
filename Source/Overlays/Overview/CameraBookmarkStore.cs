@@ -41,7 +41,11 @@ internal sealed class CameraBookmarkStore
 
     internal bool Save(Guid desktop, int slot, CanvasCamera camera)
     {
-        if (slot is < 0 or > 9 || !Valid(camera)) throw new ArgumentException("Invalid camera bookmark.");
+        if (slot is < 0 or > 9 || !Valid(camera))
+        {
+            Status = "Camera bookmark could not be saved: invalid camera (zoom must be finite and between 0.002 and 10.0).";
+            return false;
+        }
         // Holding a shortcut down must not continuously rewrite an unchanged bookmark.
         if (_bookmarks.TryGetValue((desktop, slot), out var existing) && existing == camera && Status == null) return true;
         if (!_bookmarks.ContainsKey((desktop, slot)) && _bookmarks.Count >= 1000)
@@ -65,5 +69,5 @@ internal sealed class CameraBookmarkStore
     }
 
     private static bool Valid(CanvasCamera camera) => double.IsFinite(camera.X) && double.IsFinite(camera.Y)
-        && double.IsFinite(camera.Zoom) && camera.Zoom is >= OverviewCamera.ZoomMin and <= OverviewCamera.ZoomMax;
+        && double.IsFinite(camera.Zoom) && camera.Zoom is >= OverviewCamera.ZoomMin and <= OverviewCamera.AbsoluteZoomMax;
 }

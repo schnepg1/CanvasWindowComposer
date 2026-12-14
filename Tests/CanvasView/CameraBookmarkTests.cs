@@ -99,11 +99,30 @@ public sealed class CameraBookmarkTests : IDisposable
     [InlineData(1, double.NaN, 0, .5)]
     [InlineData(1, 0, double.PositiveInfinity, .5)]
     [InlineData(1, 0, 0, 0)]
-    [InlineData(1, 0, 0, 1.1)]
+    [InlineData(1, 0, 0, 10.1)]
     public void InvalidCameraCannotEnterMemoryOrDisk(int slot, double x, double y, double zoom)
     {
         var store = new CameraBookmarkStore(FilePath);
-        Assert.Throws<ArgumentException>(() => store.Save(Guid.Empty, slot, new(x, y, zoom)));
+        Assert.False(store.Save(Guid.Empty, slot, new(x, y, zoom)));
+        Assert.NotNull(store.Status);
         Assert.False(File.Exists(FilePath));
+    }
+
+    [Fact]
+    public void MagnifierZoomLevelsCanBeSavedAsBookmarks()
+    {
+        var store = new CameraBookmarkStore(FilePath);
+        var desktop = Guid.NewGuid();
+        Assert.True(store.Save(desktop, 1, new CanvasCamera(100, 200, 2.0)));
+        Assert.True(store.Save(desktop, 2, new CanvasCamera(300, 400, 5.0)));
+        Assert.True(store.TryGet(desktop, 1, out var c1));
+        Assert.True(store.TryGet(desktop, 2, out var c2));
+        Assert.Equal(2.0, c1.Zoom);
+        Assert.Equal(5.0, c2.Zoom);
+        var store2 = new CameraBookmarkStore(FilePath);
+        Assert.True(store2.TryGet(desktop, 1, out var c3));
+        Assert.True(store2.TryGet(desktop, 2, out var c4));
+        Assert.Equal(2.0, c3.Zoom);
+        Assert.Equal(5.0, c4.Zoom);
     }
 }
