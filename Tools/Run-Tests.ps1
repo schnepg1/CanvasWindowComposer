@@ -221,10 +221,14 @@ if ($selectionMode) {
 }
 
 if ($DryRun) {
+    if ($NoBuild) {
+        Write-Host 'Skipping build: -NoBuild.'
+    } else {
+        Write-Host ('dotnet ' + (@('build', 'CanvasDesktop.slnx', '-c', $Configuration, '--nologo') -join ' '))
+    }
     $skipPreflight = '-p:CanvasSkipTestPreflight=true'
     if ($Filter) {
         $filteredResults = Join-Path $ResultsDirectory 'filtered'
-        Write-Host "`n=== Filtered tests ===" -ForegroundColor Green
         Write-Host ('Filter: {0}' -f $Filter)
         Write-Host 'Reason: explicit -Filter'
         Write-Host ('dotnet ' + (@('test', 'CanvasDesktop.slnx', '-c', $Configuration, '--no-build', '--nologo',
