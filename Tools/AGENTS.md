@@ -21,6 +21,18 @@ The root `Start-Canvas.cmd` only translates `--flag` arguments and calls
 script compatible with Windows PowerShell 5.1 — it must run before any .NET 10
 build exists.
 
+## Test selection switches
+
+`Tools/Run-Tests.ps1` can run only the tests an edit can affect. The mapping
+lives in `Tools/area-map.psd1` (areas) and `Tools/area-overrides.psd1` (shared
+code); test class filters are derived from the tree on every run.
+
+| Switch | Meaning |
+| :--- | :--- |
+| `-Changed` | Run only tests reachable from files changed against `main`. |
+| `-Area <name>` | Run only the tests mapped to one named area. |
+| `-Base <ref>` | Compare against `<ref>` instead of `main`; requires `-Changed`. |
+
 ## Rules
 
 - **The project file lives at `Source/CanvasDesktop.csproj`.** Launcher, release
