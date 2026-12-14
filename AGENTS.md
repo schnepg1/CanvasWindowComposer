@@ -133,15 +133,21 @@ Tests\run_tests.bat -Configuration Release
 powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Run-Tests.ps1 -Configuration Release
 ```
 
-The runner holds a machine-wide named mutex, refuses to start while a
-`CanvasDesktop` instance is active, writes each run to
-`TestResults\run-<timestamp>-<pid>\`, and runs non-native tests before the native
-desktop tests. Never run two test runs concurrently, and never bypass the mutex
-with direct `dotnet test` while another run is active.
+The runner splits the suite into a fast half and a slow half. The fast half needs
+only `dotnet`: no window, no app instance, no mutex, no preflight. The slow half
+puts a window on screen or starts the app; it runs under a machine-wide named
+mutex with Canvas closed. A full run does both, fast first, and proves that both
+halves cover every discovered test. Each run writes to
+`TestResults\run-<timestamp>-<pid>\` with `fast` and `slow` result folders.
+
+Never run two slow test runs concurrently, and never bypass the mutex with direct
+`dotnet test` while another run is active. `-Half Fast` is safe while Canvas is
+open; it still shares `bin/` and `obj/`, so run one test run per worktree.
 
 ### Choosing the test scope
 
 - Run `Tools\Run-Tests.ps1 -Changed` for an edit inside one area.
+- Add `-Half Fast` to run only the fast half while Canvas stays open.
 - Reserve the full suite for before a merge into `main`, and only with Patrick's approval.
 - Use `-DryRun` to see what a run would do without running it, and `-Area <name>` to run one area.
 

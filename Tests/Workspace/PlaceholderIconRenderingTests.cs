@@ -9,6 +9,7 @@ namespace CanvasDesktop.Tests;
 public class PlaceholderIconRenderingTests
 {
     [Fact]
+    [Trait("Category","Desktop")]
     public void CloseUpFolderUsesADpiSizedIconAboveItsTitleAndOverviewCachesOnlyText()
         => WorkspaceViewTests.OnSta(() =>
         {

@@ -8,6 +8,7 @@ using WpfControls = System.Windows.Controls;
 namespace CanvasDesktop.Tests;
 
 [Collection("ShellViews")]
+[Trait("Category","Desktop")]
 public class WorkspaceViewTests
 {
     [Theory]

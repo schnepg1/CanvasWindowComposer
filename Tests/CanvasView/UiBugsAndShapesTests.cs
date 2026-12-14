@@ -155,6 +155,7 @@ public class UiBugsAndShapesTests
     }
 
     [Fact]
+    [Trait("Category","Desktop")]
     public void PlaceholderFormDoubleClickCallsWorkspaceOpen()
         => WorkspaceViewTests.OnSta(() =>
         {
@@ -171,6 +172,7 @@ public class UiBugsAndShapesTests
         });
 
     [Fact]
+    [Trait("Category","Desktop")]
     public void PlaceholderFormHasOnlyTitleAndLargePathRows()
         => WorkspaceViewTests.OnSta(() =>
         {
@@ -189,6 +191,7 @@ public class UiBugsAndShapesTests
         });
 
     [Fact]
+    [Trait("Category","Desktop")]
     public void PlaceholderActivatesAndItsPathSupportsDoubleClick()
         => WorkspaceViewTests.OnSta(() =>
         {

@@ -393,6 +393,7 @@ public class AgentCardTests
         });
 
     [Fact]
+    [Trait("Category","Desktop")]
     public void AgentCardInteraction_DoesNotLaunchDetachedPopupWindow_AndHandlesInPlaceControls()
     {
         WorkspaceViewTests.OnSta(() =>

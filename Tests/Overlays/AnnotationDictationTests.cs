@@ -12,6 +12,7 @@ using CanvasDesktop.Dictation;
 namespace CanvasDesktop.Tests;
 
 [Collection("ShellViews")]
+[Trait("Category","Desktop")]
 public class AnnotationDictationTests
 {
     private static CanvasAnnotation Note(string text = "Hello world") => new(

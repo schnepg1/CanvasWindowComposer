@@ -31,6 +31,7 @@ public class ApplicationErrorDialogTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    [Trait("Category","Desktop")]
     public void DetailsAreSelectableAndCopyButtonCopiesEntireReportOrAllowsRetry(bool clipboardBusy)
         => WorkspaceViewTests.OnSta(() =>
         {

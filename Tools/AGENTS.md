@@ -6,7 +6,7 @@ Developer and release tooling. Read [../AGENTS.md](../AGENTS.md) first.
 
 | Script | Purpose |
 | :--- | :--- |
-| `Tools/Run-Tests.ps1` | Serialized test runner (machine-wide named mutex, two phases). |
+| `Tools/Run-Tests.ps1` | Test runner: fast half plus serialized slow half. |
 | `Tools/Test-Preflight.ps1` | Refuses to test while `CanvasDesktop` is running. |
 | `Tools/Start-Canvas.ps1` | Builds, publishes to `publish-workspace` and launches. |
 | `Tools/Build-InteractionInput.ps1` | Builds the native input helpers with CMake. |
@@ -33,6 +33,14 @@ code); test class filters are derived from the tree on every run.
 | `-Area <name>` | Run only the tests mapped to one named area. |
 | `-Base <ref>` | Compare against `<ref>` instead of `main`; requires `-Changed`. |
 | `-DryRun` | Print the run plan and exit without taking the mutex or running any test. |
+| `-Half All\|Fast\|Slow` | Run both halves (default), only the fast half, or only the slow half. |
+
+Slow categories are `NativeRendering`, `NativeParking`, `NativePlacement`,
+`NativePreview` and `Desktop`. `Tools/Run-Tests.ps1` derives both filters from
+that one list. `-Half Fast` takes no mutex and runs no preflight, so Canvas may
+stay open; `-Half Slow` and the full run keep the machine-wide mutex and require
+Canvas to be closed. `-Filter` is a raw single phase and cannot be combined with
+`-Half Fast` or `-Half Slow`; `-Smoke` needs the slow half.
 
 ## Rules
 

@@ -6,6 +6,7 @@ using CanvasDesktop;
 namespace CanvasDesktop.Tests;
 
 [Collection("ShellViews")]
+[Trait("Category","Desktop")]
 public class WebResourceUiTests
 {
     private static T Field<T>(Window window, string name) where T : DependencyObject

@@ -118,6 +118,7 @@ public class OverviewCardImageQueueTests
 public class OverviewCardImageRenderingTests
 {
     [Fact]
+    [Trait("Category","Desktop")]
     public void OverviewImagesAreBoundedCachedForPanningAndTextRowsFitTheirContent()
         => WorkspaceViewTests.OnSta(() =>
         {

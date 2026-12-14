@@ -22,6 +22,7 @@ public class InventoryBackpackViewTests
             new() { W = 800, H = 600, InInventory = true }, state, Temporary: temporary);
 
     [Fact]
+    [Trait("Category","Desktop")]
     public void BackpackSearchBoxTextCursorAndCaretBehaviorAreConsistent()
         => WorkspaceViewTests.OnSta(() =>
         {
@@ -282,6 +283,7 @@ public class InventoryBackpackViewTests
         });
 
     [Fact]
+    [Trait("Category","Desktop")]
     public void SearchBoxFocusAndKeyHandlingPreservesTyping()
         => WorkspaceViewTests.OnSta(() =>
         {

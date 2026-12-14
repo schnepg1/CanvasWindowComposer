@@ -139,6 +139,7 @@ public class WorkspaceLaunchFeedbackTests
 public class PlaceholderLaunchFeedbackViewTests
 {
     [Fact]
+    [Trait("Category","Desktop")]
     public void ProgressIsVisibleInNativeAndCachedCardsAndClearsAfterOpening()
         => WorkspaceViewTests.OnSta(() =>
         {

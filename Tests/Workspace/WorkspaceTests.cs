@@ -277,6 +277,7 @@ public class WorkspaceTests : IDisposable
     }
 
     [Fact]
+    [Trait("Category","Desktop")]
     public void PlaceholderRendersItsTitleAndTarget()
     {
         OnSta(() =>

@@ -318,6 +318,7 @@ public class AgentTerminalOverlayTests
     }
 
     [Fact]
+    [Trait("Category","Desktop")]
     public void OverviewManager_ToggleAgentConsoleDrawer_OpensAndClosesActiveTerminalOverlay()
     {
         WorkspaceViewTests.OnSta(() =>
@@ -374,6 +375,7 @@ public class AgentTerminalOverlayTests
     }
 
     [Fact]
+    [Trait("Category","Desktop")]
     public void OverviewManager_CloseMissions_CleansUpAllActiveOverlays()
     {
         WorkspaceViewTests.OnSta(() =>
@@ -413,6 +415,7 @@ public class AgentTerminalOverlayTests
     }
 
     [Fact]
+    [Trait("Category","Desktop")]
     public void OverviewManager_StopAgentSession_WithFoldedOutTerminal_DisconnectsCleanlyWithoutCrashing()
     {
         WorkspaceViewTests.OnSta(() =>
@@ -578,6 +581,7 @@ public class AgentTerminalOverlayTests
     }
 
     [Fact]
+    [Trait("Category","Desktop")]
     public void OverviewManager_DockAgentTerminalOverlay_ClosesCompactOverlayWithoutChangingHeight()
     {
         WorkspaceViewTests.OnSta(() =>
@@ -624,6 +628,7 @@ public class AgentTerminalOverlayTests
     }
 
     [Fact]
+    [Trait("Category","Desktop")]
     public void AgentTerminalOverlayHost_AssignsTheRuntimeStateProvider()
     {
         WorkspaceViewTests.OnSta(() =>

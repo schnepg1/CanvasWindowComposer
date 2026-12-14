@@ -55,6 +55,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Run-Tests.ps1 -Configu
 | Switch | Meaning |
 | --- | --- |
 | `-Filter <expr>` | Run one VSTest filter instead of the two standard phases |
+| `-Half All\|Fast\|Slow` | Run both halves (default), only the fast half, or only the slow half |
 | `-NoBuild` | Skip the build step (use after a successful build) |
 | `-Smoke` | Also run the AutoHotkey smoke test (needs AHK v2 + admin) |
 | `-NoSmoke` | Force-disable smoke even when `-Smoke` was given |
@@ -70,25 +71,43 @@ automation:
 dotnet test Tests/CanvasDesktop.Tests.csproj -c Release -p:CanvasSkipTestPreflight=true
 ```
 
-## Native and desktop categories
+## Fast and slow halves
 
-These tests create real HWNDs, D3D/DWM thumbnails and inspect the foreground
-window. They must never overlap across processes, even in different worktrees.
+The runner splits the suite into two halves.
+
+- **Fast** needs only `dotnet`: no visible window and no app instance. It runs
+  without the mutex or the preflight, so Canvas may stay open.
+- **Slow** puts a window on screen or starts the app. It runs under the
+  machine-wide mutex with Canvas closed.
+
+A test is slow when it has one of these categories:
 
 - `NativeRendering`
 - `NativeParking`
 - `NativePlacement`
 - `NativePreview`
+- `Desktop`
 
-The runner isolates them with:
+All other tests are fast. Add `[Trait("Category", "Native…")]` to a test that
+creates real HWNDs, D3D/DWM thumbnails or inspects the foreground window. Add
+`[Trait("Category", "Desktop")]` to a test that shows its own WPF or WinForms
+window, dialog or overlay, even at an offscreen position. If the evidence is
+thin, put the test in the slow half.
 
-```text
-Category!=NativeRendering&Category!=NativeParking&Category!=NativePlacement&Category!=NativePreview
-```
+The runner checks this on every run that is not `-Filter`: it scans every test
+method for window signals (`.Show(`, `.ShowDialog(`, `.ShowAt(`,
+`Application.Run(`, the agent overlay calls) and exits 2 before any test starts
+when an untagged method matches. Tag the method or its class, or make the test
+window-free.
 
-If you write a custom filter that includes any native category, let it finish
-before starting another run. Add `[Trait("Category", "Native…")]` to new native
-tests so the runner keeps serializing them.
+The first run of this guard found 7 window tests that the manual audit missed.
+That is the guard working as intended: read a guard failure as a missing tag, not
+as a bug in the tool.
+
+A full run also discovers every test and fails when the fast and slow results do
+not add up to the discovered set, so no test can drop out of the suite. If you
+write a custom filter that includes any slow category, let it finish before
+starting another run.
 
 ## Canvas must not be running
 

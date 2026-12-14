@@ -138,6 +138,7 @@ public sealed class AgentSkillsPlugTests
         });
 
     [Fact]
+    [Trait("Category","Desktop")]
     public void CloseWithoutDisposeHidesPickerAndAllowsReopening() =>
         WorkspaceViewTests.OnSta(() =>
         {

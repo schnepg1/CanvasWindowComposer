@@ -56,6 +56,7 @@ public class CanvasAnnotationRenderingTests
         });
 
     [Fact]
+    [Trait("Category","Desktop")]
     public void NotesBeyondTheScreenKeepTheCaretReachableWithoutShrinkingText()
         => WorkspaceViewTests.OnSta(() =>
         {
@@ -175,6 +176,7 @@ public class CanvasAnnotationRenderingTests
         });
 
     [Fact]
+    [Trait("Category","Desktop")]
     public void InlineEditorKeepsCanvasWidthAndZoomWhileTextGrows()
         => WorkspaceViewTests.OnSta(() =>
         {
@@ -211,6 +213,7 @@ public class CanvasAnnotationRenderingTests
     [InlineData("First line\nSecond line\n")]
     [InlineData("LongWordWithoutSpacesLongWordWithoutSpacesLongWordWithoutSpaces")]
     [InlineData("\u0633\u0644\u0627\u0645 \U0001F338\nUnicode text")]
+    [Trait("Category","Desktop")]
     public void TextAndFontChangesNeverHideTheLastLine(string text)
         => WorkspaceViewTests.OnSta(() =>
         {
@@ -264,6 +267,7 @@ public class CanvasAnnotationRenderingTests
         });
 
     [Fact]
+    [Trait("Category","Desktop")]
     public void EditorExposesStyleControlsAndKeepsKeyboardShortcutsConsistent()
         => WorkspaceViewTests.OnSta(() =>
         {

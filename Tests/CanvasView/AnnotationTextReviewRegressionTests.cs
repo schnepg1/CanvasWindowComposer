@@ -7,6 +7,7 @@ using System.Windows.Media;
 namespace CanvasDesktop.Tests;
 
 [Collection("ShellViews")]
+[Trait("Category","Desktop")]
 public class AnnotationTextReviewRegressionTests
 {
     private static CanvasAnnotation Note() => new(Guid.NewGuid(),Guid.NewGuid(),AnnotationKind.Text,

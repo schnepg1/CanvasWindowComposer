@@ -7,6 +7,7 @@ using System.Windows.Forms;
 namespace CanvasDesktop.Tests;
 
 [Collection("ShellViews")]
+[Trait("Category","Desktop")]
 public class TutorialTourPanelTests
 {
     [Fact]
