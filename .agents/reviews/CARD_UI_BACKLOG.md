@@ -124,7 +124,18 @@
 
 ---
 
-## Not Worth Doing
+## Collapsed Card Glyph Indicators
 
-- **Collapsed Card Glyph Indicators** (Deferred #13) — fork/exclude per owner; no fork feedback desired.
-- **Fork Action Result Feedback** (Deferred #12) — fork/exclude per owner; no fork feedback desired.
+**What**: Collapsed agent cards show no message count, status dot, or unread ring, forcing users to expand every card to check activity.
+
+**Where**: `Source/Application/AgentCard.xaml` — collapsed card template; `Source/Application/AgentCard.xaml.cs` — card state and binding.
+
+**Size**: Medium — adds three lightweight glyphs (count badge, status dot, unread ring) to the collapsed template and binds them to existing `AgentCardViewModel` properties; no new services or persistent state.
+
+**Risk**: Low — purely visual additions to an existing template; must verify glyphs don't overflow at minimum card width, status dot color mapping matches expanded card, and unread ring clears on card expansion.
+
+**Prompt**: In `AgentCard.xaml`, extend the collapsed `ControlTemplate` (triggered by `IsExpanded=False`) to include a `StackPanel` in the header row showing: (1) a message count badge (`TextBlock` bound to `MessageCount`, visibility collapsed when zero), (2) a status `Ellipse` (4px) bound to `AgentStatus` with color converter matching the expanded card's `StatusColor` logic, and (3) an unread ring (`Border` with `CornerRadius=8`, `BorderBrush=AccentBlue`, `BorderThickness=2`) bound to `HasUnreadMessages` visibility. Copy the `StatusToColorConverter` and badge styling from the expanded card template. Leave the expand/collapse animation, drag handle, and context menu untouched. Verify at 240px card width all three glyphs remain legible, status dot updates live when agent goes busy/idle, and unread ring disappears immediately on expand.
+
+---
+
+(End of file)
