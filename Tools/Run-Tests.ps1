@@ -260,18 +260,21 @@ function Invoke-DotNetCapture([string[]]$Arguments) {
     return [pscustomobject]@{ ExitCode = $code; Lines = $output }
 }
 
-# Runs dotnet test --list-tests with pinned en-US locale for the child process only.
+# Runs discovery with an English locale and decodes redirected child output as UTF-8.
 function Invoke-DotNetDiscovery([string[]]$Arguments) {
     $previous = $ErrorActionPreference
     $oldLang = $env:DOTNET_CLI_UI_LANGUAGE
     $oldVsLang = $env:VSLANG
+    $oldEncoding = [Console]::OutputEncoding
     try {
         $ErrorActionPreference = 'Continue'
         $env:DOTNET_CLI_UI_LANGUAGE = 'en-US'
         $env:VSLANG = '1033'
+        [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
         $output = @(& dotnet @Arguments 2>&1 | ForEach-Object { $_.ToString() })
         $code = $LASTEXITCODE
     } finally {
+        [Console]::OutputEncoding = $oldEncoding
         $ErrorActionPreference = $previous
         if ($null -ne $oldLang) { $env:DOTNET_CLI_UI_LANGUAGE = $oldLang } else { Remove-Item Env:DOTNET_CLI_UI_LANGUAGE -ErrorAction SilentlyContinue }
         if ($null -ne $oldVsLang) { $env:VSLANG = $oldVsLang } else { Remove-Item Env:VSLANG -ErrorAction SilentlyContinue }
@@ -279,78 +282,127 @@ function Invoke-DotNetDiscovery([string[]]$Arguments) {
     return [pscustomobject]@{ ExitCode = $code; Lines = $output }
 }
 
-# Parses "The following Tests are available:" blocks from --list-tests output.
-# Fails loudly if the header is missing (locale mismatch) or the set is empty.
+# Read per-host diagnostics: the solution-wide diagnostic file can interleave concurrent writes.
+# The console listing supplies an independent row count so a missing host cannot be overlooked.
 function Get-DiscoveredTests {
-    param([string[]]$Lines)
-    $names = New-Object System.Collections.Generic.HashSet[string]
+    param([string[]]$Lines, [string]$DiagnosticDirectory)
     $inList = $false
     $headerFound = $false
+    $listedCount = 0
     foreach ($line in $Lines) {
         if ($line -match 'The following Tests are available:') {
             $inList = $true
             $headerFound = $true
             continue
         }
-        if (-not $inList) { continue }
-        if ($line -match '^\s{4}\S') {
-            $name = $line.Trim()
-            if ($name -match '^CanvasDesktop\.[A-Za-z0-9_.]+') { [void]$names.Add($name) }
+        if ($inList -and $line -match '^\s{4}CanvasDesktop\.[A-Za-z0-9_.]+') { $listedCount++ }
+    }
+    if (-not $headerFound -or $listedCount -eq 0) {
+        throw 'Test discovery output has no English test-list header or no tests; the coverage proof cannot run.'
+    }
+    $hosts = @(Get-ChildItem -LiteralPath $DiagnosticDirectory -Filter 'discovery.host.*.diag' -File)
+    if ($hosts.Count -eq 0) { throw 'Test discovery produced no per-host diagnostics; the coverage proof cannot run.' }
+    $tests = New-Object System.Collections.Generic.List[object]
+    $ids = New-Object System.Collections.Generic.HashSet[string]
+    foreach ($file in $hosts) {
+        $hostCount = 0
+        $completed = $null
+        foreach ($line in [IO.File]::ReadLines($file.FullName, [Text.Encoding]::UTF8)) {
+            if ($line -notmatch '"MessageType":"TestDiscovery\.(TestFound|Completed)"') { continue }
+            $offset = $line.IndexOf('{"Version"')
+            if ($offset -lt 0) { throw "Invalid discovery diagnostic in $($file.FullName)." }
+            try { $message = ConvertFrom-Json -InputObject $line.Substring($offset) }
+            catch { throw "Invalid discovery diagnostic in $($file.FullName): $($_.Exception.Message)" }
+            if ($message.MessageType -eq 'TestDiscovery.Completed') {
+                if ($null -ne $completed) { throw "Duplicate discovery completion in $($file.FullName)." }
+                $completed = $message.Payload
+                $rows = @($completed.LastDiscoveredTests)
+            } else {
+                $rows = @($message.Payload)
+            }
+            foreach ($row in $rows) {
+                if ($null -eq $row) { continue }
+                $id = [guid]::Empty
+                if (-not [guid]::TryParse([string]$row.Id, [ref]$id) -or $id -eq [guid]::Empty -or
+                    [string]::IsNullOrWhiteSpace([string]$row.DisplayName)) {
+                    throw "Discovery test without a valid ID and display name in $($file.FullName)."
+                }
+                $key = $id.ToString()
+                if (-not $ids.Add($key)) { throw "Duplicate discovered test ID $key ($($row.DisplayName))." }
+                $tests.Add([pscustomobject]@{ Id = $key; Name = [string]$row.DisplayName })
+                $hostCount++
+            }
+        }
+        if ($null -eq $completed -or $completed.IsAborted -ne $false -or
+            $null -eq $completed.TotalTests -or $hostCount -ne [int]$completed.TotalTests -or
+            @($completed.PartiallyDiscoveredSources).Count -gt 0 -or @($completed.NotDiscoveredSources).Count -gt 0 -or
+            @($completed.SkippedDiscoverySources).Count -gt 0) {
+            throw "Incomplete discovery diagnostic in $($file.FullName)."
         }
     }
-    if (-not $headerFound) {
-        throw 'Test discovery output does not contain the expected header "The following Tests are available:". The test runner locale may not be pinned to en-US.'
+    if ($tests.Count -ne $listedCount) {
+        throw "Discovery listed $listedCount rows but diagnostics contain $($tests.Count); the coverage proof cannot run."
     }
-    if ($names.Count -eq 0) {
-        throw 'Test discovery returned an empty test set; the coverage proof cannot run.'
-    }
-    return @($names)
+    return $tests.ToArray()
 }
 
-# Reads every UnitTestResult/@testName from the TRX files of one results directory.
-function Get-TrxTestNames {
+# XmlDocument.Load honors the TRX XML declaration and avoids PowerShell's text decoding.
+function Get-TrxTests {
     param([string]$Directory)
-    $names = New-Object System.Collections.Generic.HashSet[string]
     if (-not (Test-Path -LiteralPath $Directory)) { return @() }
     foreach ($file in @(Get-ChildItem -LiteralPath $Directory -Filter *.trx -File -Recurse)) {
-        try { [xml]$document = Get-Content -LiteralPath $file.FullName -Raw } catch { continue }
-        foreach ($result in @($document.TestRun.Results.UnitTestResult)) {
-            if ($result -and $result.testName) { [void]$names.Add([string]$result.testName) }
+        $document = New-Object System.Xml.XmlDocument
+        $document.Load($file.FullName)
+        foreach ($result in @($document.SelectNodes("//*[local-name()='UnitTestResult']"))) {
+            $id = [guid]::Empty
+            $name = $result.GetAttribute('testName')
+            $outcome = $result.GetAttribute('outcome')
+            if ([string]::IsNullOrWhiteSpace($outcome)) { throw "TRX result without an outcome in $($file.FullName)." }
+            if (-not [guid]::TryParse($result.GetAttribute('testId'), [ref]$id) -or
+                $id -eq [guid]::Empty -or [string]::IsNullOrWhiteSpace($name)) {
+                throw "TRX result without a valid test ID and name in $($file.FullName)."
+            }
+            [pscustomobject]@{ Id = $id.ToString(); Name = $name; Outcome = $outcome }
         }
     }
-    return @($names)
 }
 
-# Countable proof that the fast and slow halves cover every discovered test exactly once.
+# Compare individual IDs, retaining repeated results within and across halves.
 function Test-CoverageProof {
-    param([string[]]$Discovered, [string]$FastDirectory, [string]$SlowDirectory)
-    $discoveredSet = New-Object System.Collections.Generic.HashSet[string]
-    foreach ($name in $Discovered) { [void]$discoveredSet.Add($name) }
-    $fast = @(Get-TrxTestNames -Directory $FastDirectory)
-    $slow = @(Get-TrxTestNames -Directory $SlowDirectory)
-    $fastSet = New-Object System.Collections.Generic.HashSet[string]
-    $slowSet = New-Object System.Collections.Generic.HashSet[string]
-    foreach ($name in $fast) { [void]$fastSet.Add($name) }
-    foreach ($name in $slow) { [void]$slowSet.Add($name) }
-    $overlap = @($fastSet | Where-Object { $slowSet.Contains($_) })
-    $union = New-Object System.Collections.Generic.HashSet[string]
-    foreach ($name in $fastSet) { [void]$union.Add($name) }
-    foreach ($name in $slowSet) { [void]$union.Add($name) }
-    $missing = @($discoveredSet | Where-Object { -not $union.Contains($_) })
-    $unexpected = @($union | Where-Object { -not $discoveredSet.Contains($_) })
-
-    if ($overlap.Count -eq 0 -and $missing.Count -eq 0 -and $union.Count -eq $discoveredSet.Count) {
-        Write-Host ('Coverage: discovered {0}; fast {1}; slow {2}; total {3}; overlap 0; missing 0.' -f
-            $discoveredSet.Count, $fastSet.Count, $slowSet.Count, $union.Count) -ForegroundColor Green
+    param([object[]]$Discovered, [string]$FastDirectory, [string]$SlowDirectory)
+    $known = @{}
+    foreach ($test in $Discovered) {
+        if ($known.ContainsKey($test.Id)) { throw "Duplicate discovered test ID $($test.Id)." }
+        $known[$test.Id] = $test
+    }
+    $fast = @(Get-TrxTests -Directory $FastDirectory)
+    $slow = @(Get-TrxTests -Directory $SlowDirectory)
+    $notExecuted = @(@($fast) + @($slow) | Where-Object { $_.Outcome -eq 'NotExecuted' })
+    $runs = @{}
+    foreach ($test in @($fast) + @($slow)) {
+        if ($test.Outcome -eq 'NotExecuted') { continue }
+        if (-not $runs.ContainsKey($test.Id)) { $runs[$test.Id] = New-Object System.Collections.Generic.List[object] }
+        $runs[$test.Id].Add($test)
+    }
+    $missing = @($Discovered | Where-Object { -not $runs.ContainsKey($_.Id) })
+    $unexpected = @($runs.Keys | Where-Object { -not $known.ContainsKey($_) })
+    $duplicates = @($runs.Keys | Where-Object { $runs[$_].Count -gt 1 })
+    if ($missing.Count -eq 0 -and $unexpected.Count -eq 0 -and $duplicates.Count -eq 0 -and $notExecuted.Count -eq 0) {
+        Write-Host ('Coverage: discovered {0}; fast {1}; slow {2}; missing 0; unexpected 0; duplicate 0.' -f
+            $Discovered.Count, $fast.Count, $slow.Count) -ForegroundColor Green
         Write-Host 'Coverage proof: OK (every discovered test ran exactly once).' -ForegroundColor Green
         return $true
     }
-
-    Write-Host ('Coverage proof: FAILED (discovered {0}; fast {1}; slow {2}; overlap {3}; missing {4}).' -f
-        $discoveredSet.Count, $fastSet.Count, $slowSet.Count, $overlap.Count, $missing.Count) -ForegroundColor Red
-    foreach ($name in ($missing | Sort-Object)) { Write-Host ('  Missing: ' + $name) -ForegroundColor Red }
-    foreach ($name in ($overlap | Sort-Object)) { Write-Host ('  Duplicate: ' + $name) -ForegroundColor Red }
-    foreach ($name in ($unexpected | Sort-Object)) { Write-Host ('  Unexpected: ' + $name) -ForegroundColor Red }
+    Write-Host ('Coverage proof: FAILED (discovered {0}; fast {1}; slow {2}; missing {3}; unexpected {4}; duplicate {5}; not executed {6}).' -f
+        $Discovered.Count, $fast.Count, $slow.Count, $missing.Count, $unexpected.Count, $duplicates.Count, $notExecuted.Count) -ForegroundColor Red
+    foreach ($test in ($missing | Sort-Object Name, Id)) { Write-Host ('  Missing: {0} [{1}]' -f $test.Name, $test.Id) -ForegroundColor Red }
+    foreach ($test in ($notExecuted | Sort-Object Name, Id)) { Write-Host ('  Not executed: {0} [{1}]' -f $test.Name, $test.Id) -ForegroundColor Red }
+    foreach ($id in ($unexpected | Sort-Object)) {
+        foreach ($test in $runs[$id]) { Write-Host ('  Unexpected: {0} [{1}]' -f $test.Name, $id) -ForegroundColor Red }
+    }
+    foreach ($id in ($duplicates | Sort-Object)) {
+        Write-Host ('  Duplicate: {0} [{1}] (ran {2} times)' -f $runs[$id][0].Name, $id, $runs[$id].Count) -ForegroundColor Red
+    }
     return $false
 }
 
@@ -575,12 +627,21 @@ try {
     $discovered = @()
     if ($fullRun) {
         Write-Host "`n=== Test discovery (coverage proof) ===" -ForegroundColor Green
-        $discovery = Invoke-DotNetDiscovery @('test', 'CanvasDesktop.slnx', '-c', $Configuration, '--no-build', '--nologo',
-            '--list-tests', $skipPreflight)
-        if ($discovery.ExitCode -ne 0) {
-            throw 'Test discovery failed with exit code {0}; the coverage proof cannot run.' -f $discovery.ExitCode
+        $diagnosticDirectory = Join-Path ([IO.Path]::GetTempPath()) ('canvas-discovery-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $diagnosticDirectory)
+        try {
+            $diagnosticPath = Join-Path $diagnosticDirectory 'discovery.diag'
+            $discovery = Invoke-DotNetDiscovery @('test', 'CanvasDesktop.slnx', '-c', $Configuration, '--no-build', '--nologo',
+                '--list-tests', '--diag', $diagnosticPath, $skipPreflight)
+            if ($discovery.ExitCode -ne 0) {
+                throw 'Test discovery failed with exit code {0}; the coverage proof cannot run.' -f $discovery.ExitCode
+            }
+            $discovered = @(Get-DiscoveredTests -Lines $discovery.Lines -DiagnosticDirectory $diagnosticDirectory)
+        } finally {
+            # This fresh directory contains only this invocation's flat diagnostic files.
+            Get-ChildItem -LiteralPath $diagnosticDirectory -File | Remove-Item -Force
+            Remove-Item -LiteralPath $diagnosticDirectory -Force
         }
-        $discovered = @(Get-DiscoveredTests -Lines $discovery.Lines)
         Write-Host ('Discovered: {0} tests' -f $discovered.Count)
     }
 
