@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
+using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Threading;
 using CanvasDesktop.Ai;
@@ -68,11 +69,48 @@ internal sealed class AgentChatEntryView : Grid
     private bool _forkVisible = true;
     private DispatcherTimer? _copiedResetTimer;
 
+private const string ChatButtonStyles = """
+        <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                            xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                            xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+          <Style x:Key="ChatButton" TargetType="{x:Type ui:Button}">
+            <Setter Property="Background" Value="#30445E"/>
+            <Setter Property="Foreground" Value="#F8FAFC"/>
+            <Setter Property="BorderBrush" Value="#7187A3"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Template">
+              <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ui:Button}">
+                  <Border x:Name="Chrome" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                          BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+                  </Border>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Chrome" Property="Background" Value="#49637F"/></Trigger>
+                    <Trigger Property="IsPressed" Value="True"><Setter TargetName="Chrome" Property="Background" Value="#20344B"/></Trigger>
+                    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Chrome" Property="BorderBrush" Value="#F8FAFC"/><Setter TargetName="Chrome" Property="BorderThickness" Value="2"/></Trigger>
+                    <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Chrome" Property="Background" Value="#263140"/><Setter Property="Foreground" Value="#94A3B8"/><Setter TargetName="Chrome" Property="BorderBrush" Value="#526175"/></Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </Setter.Value>
+            </Setter>
+          </Style>
+          <Style x:Key="ChatPrimaryButton" TargetType="{x:Type ui:Button}" BasedOn="{StaticResource ChatButton}">
+            <Setter Property="Background" Value="#175B9E"/><Setter Property="BorderBrush" Value="#83BFFF"/>
+          </Style>
+          <Style x:Key="ChatDangerButton" TargetType="{x:Type ui:Button}" BasedOn="{StaticResource ChatButton}">
+            <Setter Property="Background" Value="#71313B"/><Setter Property="BorderBrush" Value="#E69BA5"/>
+          </Style>
+        </ResourceDictionary>
+        """;
+
     public AgentChatEntryView()
     {
         Margin = new Thickness(0, 0, 0, 12);
         HorizontalAlignment = HorizontalAlignment.Stretch;
         Children.Add(_root);
+
+        Resources.MergedDictionaries.Add((ResourceDictionary)XamlReader.Parse(ChatButtonStyles));
 
         _lineGlyph = new TextBlock
         {
@@ -148,15 +186,19 @@ internal sealed class AgentChatEntryView : Grid
         _tail.Children.Add(_turnFooter);
 
         _copyButton = CreateActionButton("Copy");
+        _copyButton.Style = (Style)FindResource("ChatButton");
         _copyButton.Click += (_, _) => CopyMessageText();
         _copyButton.HorizontalAlignment = HorizontalAlignment.Left;
         _retryButton = CreateActionButton("Retry");
+        _retryButton.Style = (Style)FindResource("ChatButton");
         _retryButton.ToolTip = "Send the preceding prompt again";
         _retryButton.Click += (_, _) => RetryRequested?.Invoke(this, EventArgs.Empty);
         _editButton = CreateActionButton("Edit");
+        _editButton.Style = (Style)FindResource("ChatButton");
         _editButton.ToolTip = "Load this prompt back into the composer";
         _editButton.Click += (_, _) => EditRequested?.Invoke(this, EventArgs.Empty);
         _forkButton = CreateActionButton("Fork");
+        _forkButton.Style = (Style)FindResource("ChatButton");
         _forkButton.ToolTip = "Start a new agent card from this transcript";
         _forkButton.Click += (_, _) => ForkRequested?.Invoke(this, EventArgs.Empty);
         _actionRow.Orientation = Orientation.Horizontal;
@@ -819,6 +861,7 @@ internal sealed class AgentChatEntryView : Grid
         var code = CreateTextHost(new FlowDocument(paragraph), MissionControlTheme.TextSecondary, mono: true);
 
         var copy = CreateActionButton("Copy", 10);
+        copy.Style = (Style)FindResource("ChatButton");
         copy.HorizontalAlignment = HorizontalAlignment.Right;
         copy.VerticalAlignment = VerticalAlignment.Top;
         copy.Margin = new Thickness(0, 2, 2, 0);

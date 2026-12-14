@@ -10,6 +10,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Threading;
 using CanvasDesktop.Ai;
@@ -35,6 +36,41 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
     private const int MaximumFilesToScan = 4_000;
     private static readonly string[] SlashCommands = ["/clear", "/stop", "/retry", "/fork", "/copy"];
     private static readonly TimeSpan CoalesceInterval = TimeSpan.FromMilliseconds(120);
+
+    private const string ChatButtonStyles = """
+        <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                            xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                            xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+          <Style x:Key="ChatButton" TargetType="{x:Type ui:Button}">
+            <Setter Property="Background" Value="#30445E"/>
+            <Setter Property="Foreground" Value="#F8FAFC"/>
+            <Setter Property="BorderBrush" Value="#7187A3"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Template">
+              <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ui:Button}">
+                  <Border x:Name="Chrome" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                          BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+                  </Border>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Chrome" Property="Background" Value="#49637F"/></Trigger>
+                    <Trigger Property="IsPressed" Value="True"><Setter TargetName="Chrome" Property="Background" Value="#20344B"/></Trigger>
+                    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Chrome" Property="BorderBrush" Value="#F8FAFC"/><Setter TargetName="Chrome" Property="BorderThickness" Value="2"/></Trigger>
+                    <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Chrome" Property="Background" Value="#263140"/><Setter Property="Foreground" Value="#94A3B8"/><Setter TargetName="Chrome" Property="BorderBrush" Value="#526175"/></Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </Setter.Value>
+            </Setter>
+          </Style>
+          <Style x:Key="ChatPrimaryButton" TargetType="{x:Type ui:Button}" BasedOn="{StaticResource ChatButton}">
+            <Setter Property="Background" Value="#175B9E"/><Setter Property="BorderBrush" Value="#83BFFF"/>
+          </Style>
+          <Style x:Key="ChatDangerButton" TargetType="{x:Type ui:Button}" BasedOn="{StaticResource ChatButton}">
+            <Setter Property="Background" Value="#71313B"/><Setter Property="BorderBrush" Value="#E69BA5"/>
+          </Style>
+        </ResourceDictionary>
+        """;
 
     private readonly Guid _cardId;
     private readonly AgentProfile _profile;
@@ -99,6 +135,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
 
         Resources.MergedDictionaries.Add(new ThemesDictionary { Theme = ApplicationTheme.Dark });
         Resources.MergedDictionaries.Add(new ControlsDictionary());
+        Resources.MergedDictionaries.Add((ResourceDictionary)XamlReader.Parse(ChatButtonStyles));
         Background = MissionControlTheme.WindowBackground;
 
         // The default view only filters rows. It never rebuilds the transcript.
@@ -154,6 +191,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
             IsTabStop = true,
             TabIndex = 1
         };
+        _attach.Style = (Style)FindResource("ChatButton");
         System.Windows.Automation.AutomationProperties.SetName(_attach, "Attach a file as context");
         _attach.Click += (_, _) => PromptAttachFile();
 
@@ -168,6 +206,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
             IsTabStop = true,
             TabIndex = 2
         };
+        _send.Style = (Style)FindResource("ChatPrimaryButton");
         System.Windows.Automation.AutomationProperties.SetName(_send, "Send the prompt");
         _send.Click += async (_, _) => await SendAsync();
         _stop = new Button
@@ -181,6 +220,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
             IsTabStop = true,
             TabIndex = 3
         };
+        _stop.Style = (Style)FindResource("ChatButton");
         System.Windows.Automation.AutomationProperties.SetName(_stop, "Stop the running turn");
         _stop.Click += async (_, _) => await StopAsync();
 
@@ -232,6 +272,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
             IsTabStop = true,
             TabIndex = 4
         };
+        _jump.Style = (Style)FindResource("ChatButton");
         System.Windows.Automation.AutomationProperties.SetName(_jump, "Jump to the latest message");
         _jump.Click += (_, _) => ScrollToEnd();
 
@@ -328,6 +369,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
             MinWidth = 0,
             Padding = new Thickness(6, 1, 6, 1)
         };
+        searchClose.Style = (Style)FindResource("ChatButton");
         searchClose.Click += (_, _) => CloseSearch();
         var searchGrid = new Grid { Margin = new Thickness(10, 0, 10, 4) };
         searchGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -624,7 +666,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
 
     private void OnComposerPreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (HandleComposerKey(e.Key, Keyboard.Modifiers)) e.Handled = true;
+        if (HandleComposerKey(e.Key, e.KeyboardDevice.Modifiers)) e.Handled = true;
     }
 
     /// <summary>
@@ -634,7 +676,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
     private void OnPanePreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (e.OriginalSource is TextBox) return;
-        if (HandlePaneKey(e.Key, Keyboard.Modifiers)) e.Handled = true;
+        if (HandlePaneKey(e.Key, e.KeyboardDevice.Modifiers)) e.Handled = true;
     }
 
     /// <summary>
