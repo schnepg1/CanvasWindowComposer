@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -80,9 +81,9 @@ internal static class CodexOutputNotify
                 {
                     // This is a separate, additive user-level hook source. Codex will
                     // skip it until the operator explicitly trusts it through /hooks.
-                    if (wrapper.IndexOfAny(['%', '!', '"', '\r', '\n']) >= 0) return null;
+                    if (wrapper.IndexOfAny(['"', '\r', '\n']) >= 0) return null;
                     string hookFile = Path.Combine(home, "hooks.json");
-                    var handler = new { type = "command", command = "\"" + wrapper + "\" --codex-output-stop", timeout = 15 };
+                    var handler = new { type = "command", command = BuildWindowsStopCommand(wrapper), timeout = 15 };
                     var group = new { hooks = new[] { handler } };
                     var hook = new { hooks = new { Stop = new[] { group } } };
                     using var hookStream = new FileStream(hookFile, FileMode.CreateNew, FileAccess.Write, FileShare.None);
@@ -101,6 +102,25 @@ internal static class CodexOutputNotify
         {
             try { process.Kill(entireProcessTree: true); } catch { }
         }
+    }
+
+    // Codex can run hooks under either cmd.exe or PowerShell.  A bare quoted
+    // executable is not a PowerShell command; '&' is not a cmd command.  Encode
+    // a PowerShell script so the outer shell cannot expand path characters.
+    internal static string BuildWindowsStopCommand(string wrapper)
+    {
+        string shell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),
+            "WindowsPowerShell", "v1.0", "powershell.exe");
+        // An unquoted absolute system path works in both possible outer shells.
+        // Fail closed on unusual Windows installations whose system path needs
+        // quoting: a bare executable name would be resolved from the agent cwd.
+        if (!Path.IsPathFullyQualified(shell) || !File.Exists(shell) || shell.Any(c =>
+            !char.IsAsciiLetterOrDigit(c) && c is not (':' or '\\' or '_' or '-' or '.')))
+            throw new InvalidOperationException("A safe system PowerShell path is unavailable.");
+        string literal = wrapper.Replace("'", "''", StringComparison.Ordinal);
+        string script = "& '" + literal + "' --codex-output-stop";
+        return shell + " -NoLogo -NoProfile -NonInteractive -EncodedCommand "
+            + Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
     }
 
     internal static void Activate(Guid card, IReadOnlyDictionary<string, string>? env)

@@ -1,4 +1,7 @@
 using System.Text.Json;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Diagnostics;
 using CanvasDesktop.Agent;
 
 namespace CanvasDesktop.Tests;
@@ -25,7 +28,75 @@ public sealed class CodexOutputNotifyTests
             Assert.False(File.Exists(Path.Combine(cardRoot, "current")));
             using var hook = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(root, "hooks.json")));
             var handler = hook.RootElement.GetProperty("hooks").GetProperty("Stop")[0].GetProperty("hooks")[0];
-            Assert.Contains("--codex-output-stop", handler.GetProperty("command").GetString());
+            Assert.Equal(CodexOutputNotify.BuildWindowsStopCommand(wrapper), handler.GetProperty("command").GetString());
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+            if (Directory.Exists(cardRoot)) Directory.Delete(cardRoot, true);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StopCommandRunsThroughWindowsShellAndPreservesRawUtf8(bool outerPowerShell)
+    {
+        string root = Path.Combine(Path.GetTempPath(), "canvas hook O'Brien $tick` % ! " + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var card = Guid.NewGuid(); var session = Guid.NewGuid().ToString("N");
+        string cardRoot = Path.Combine(CodexOutputNotify.Root, card.ToString("N"));
+        try
+        {
+            // The test executable needs the normal app host dependencies beside it.
+            foreach (string source in Directory.EnumerateFiles(AppContext.BaseDirectory))
+                File.Copy(source, Path.Combine(root, Path.GetFileName(source)));
+            // A cwd-local executable with this name must never be selected by the hook.
+            await File.WriteAllTextAsync(Path.Combine(root, "powershell.exe"), "not an executable");
+            string app = Path.Combine(root, "CanvasDesktop.exe");
+            Assert.True(File.Exists(app));
+            Directory.CreateDirectory(cardRoot);
+            await File.WriteAllTextAsync(Path.Combine(cardRoot, "current"), session);
+            string system = Environment.GetFolderPath(Environment.SpecialFolder.System);
+            var start = new ProcessStartInfo(outerPowerShell
+                ? Path.Combine(system, "WindowsPowerShell", "v1.0", "powershell.exe") : Path.Combine(system, "cmd.exe"))
+            {
+                UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+                WorkingDirectory = root
+            };
+            if (outerPowerShell)
+            {
+                start.ArgumentList.Add("-NoProfile"); start.ArgumentList.Add("-NonInteractive"); start.ArgumentList.Add("-Command");
+            }
+            else { start.ArgumentList.Add("/d"); start.ArgumentList.Add("/s"); start.ArgumentList.Add("/c"); }
+            start.ArgumentList.Add(CodexOutputNotify.BuildWindowsStopCommand(app));
+            start.Environment[CodexOutputNotify.SessionVariable] = card.ToString("N") + "/" + session;
+            using var process = Process.Start(start)!;
+            string answer = string.Concat(Enumerable.Repeat("Unicode Ω and 漢字\n", 5000));
+            string payload = JsonSerializer.Serialize(new { hook_event_name = "Stop", last_assistant_message = answer },
+                new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+            Assert.Contains("Ω", payload);
+            byte[] bytes = Encoding.UTF8.GetBytes(payload);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            try
+            {
+                var stdout = process.StandardOutput.ReadToEndAsync();
+                var stderr = process.StandardError.ReadToEndAsync();
+                await process.StandardInput.BaseStream.WriteAsync(bytes, timeout.Token);
+                process.StandardInput.Close();
+                await process.WaitForExitAsync(timeout.Token);
+                Assert.True(process.ExitCode == 0, await stderr);
+                Assert.Equal("{}", (await stdout).Trim());
+            }
+            finally
+            {
+                try { if (!process.HasExited) { process.Kill(entireProcessTree: true); await process.WaitForExitAsync(); } }
+                catch (InvalidOperationException) { }
+            }
+            string file = Assert.Single(Directory.GetFiles(Path.Combine(cardRoot, session), "*.json"));
+            using var eventJson = JsonDocument.Parse(await File.ReadAllTextAsync(file));
+            Assert.Equal(answer, eventJson.RootElement.GetProperty("text").GetString());
         }
         finally
         {

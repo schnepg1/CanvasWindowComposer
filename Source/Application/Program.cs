@@ -20,7 +20,13 @@ internal static class Program
     {
         if (args.Length == 1 && args[0] == "--codex-output-stop")
         {
-            try { CodexOutputNotify.HandleStop(Console.In.ReadToEnd()); }
+            try
+            {
+                // Hook JSON arrives on a byte pipe encoded as UTF-8. Console.In
+                // otherwise uses the inherited Windows console code page.
+                using var input = new System.IO.StreamReader(Console.OpenStandardInput(), new System.Text.UTF8Encoding(false, true));
+                CodexOutputNotify.HandleStop(input.ReadToEnd());
+            }
             catch { }
             try { Console.Out.WriteLine("{}"); } catch { }
             return;
