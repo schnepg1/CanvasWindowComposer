@@ -101,6 +101,8 @@ internal sealed class ForegroundCoordinator : IDisposable
             || world.PinnedToScreen) return;
         // A deliberate Alt+Tab/taskbar choice must survive the short suppression
         // interval used for incidental focus after minimize, close, or overlay exit.
+        // Keep the current camera so a quick double Alt+Q can return to it.
+        _overview.RememberViewForReturn();
         if (_overview.NavigateToWindow(window)) return;
         _overview.CancelInertia();
         var target = WindowNavigationFlight.Target(world, 1, _screens.PrimaryWorkingArea);

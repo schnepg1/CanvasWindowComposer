@@ -53,7 +53,12 @@ internal sealed class FakeOverviewController : IOverviewController
         OnNavigateToWindow?.Invoke(window);
         return NavigateToWindowResult;
     }
+    public int RememberViewForReturnCalls;
+    public void RememberViewForReturn() { RememberViewForReturnCalls++; }
     public List<CanvasCamera> NavigatedCameras = new();
+    public int ReturnToPreviousViewCalls;
+    public bool ReturnToPreviousViewResult;
+    public bool ReturnToPreviousView() { ReturnToPreviousViewCalls++; return ReturnToPreviousViewResult; }
     public bool NavigateToCamera(CanvasCamera target, bool landInDesktopView = false, double? duration = null, bool fixedDuration = false) { NavigatedCameras.Add(target); return true; }
     public Func<bool>? ToggleOverviewShortcutHandler { get; set; }
     public bool ToggleOverviewShortcut() => ToggleOverviewShortcutHandler?.Invoke() ?? false;

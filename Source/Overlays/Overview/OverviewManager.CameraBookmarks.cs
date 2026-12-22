@@ -27,6 +27,7 @@ internal sealed partial class OverviewManager
         // Decision 3: Option A
         // If bookmark has Zoom >= 0.98 and invoked from Desktop View, land in Desktop View.
         // If bookmark has Zoom < 0.98, transition to Canvas View and remain in Canvas View!
+        RememberViewForReturn();
         bool landInDesktop = CurrentMode == OverviewMode.Hidden && camera.Zoom >= 0.98;
         bool navigated = NavigateToCamera(camera, landInDesktopView: landInDesktop);
         if (navigated && CurrentMode == OverviewMode.Zooming && _passes.Count > 0)

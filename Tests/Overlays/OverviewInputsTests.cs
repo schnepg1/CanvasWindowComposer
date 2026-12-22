@@ -23,12 +23,13 @@ public class OverviewInputsTests
     private sealed class Harness
     {
         public Canvas Canvas = new();
+        public FakeClock Clock = new(1000);
         public FakeInputRouter Input = new();
         public FakeOverviewController Overview = new();
 
         public Harness()
         {
-            _ = new OverviewInputs(Overview, Input, Canvas);
+            _ = new OverviewInputs(Overview, Input, Canvas, Clock);
         }
     }
 
@@ -205,6 +206,34 @@ public class OverviewInputsTests
         h.Input.RaiseOverviewHotkey();
         Assert.Equal(OverviewMode.Hidden, h.Overview.CurrentMode);
         Assert.False(h.Overview.LastZoomOutOnOpen);
+    }
+
+    [Fact]
+    public void DoubleOverviewHotkeyWithinThresholdReturnsToPreviousView()
+    {
+        var h = new Harness();
+        h.Overview.ReturnToPreviousViewResult = true;
+        h.Clock.Now = 1000;
+        h.Input.RaiseOverviewHotkey();
+        Assert.Equal(0, h.Overview.ReturnToPreviousViewCalls);
+        Assert.Equal(OverviewMode.Zooming, h.Overview.CurrentMode);
+        h.Clock.Now = 1300;
+        h.Input.RaiseOverviewHotkey();
+        Assert.Equal(1, h.Overview.ReturnToPreviousViewCalls);
+        Assert.Single(h.Overview.Transitions);
+    }
+
+    [Fact]
+    public void SlowSecondOverviewHotkeyTogglesNormallyInsteadOfReturning()
+    {
+        var h = new Harness();
+        h.Overview.ReturnToPreviousViewResult = true;
+        h.Clock.Now = 1000;
+        h.Input.RaiseOverviewHotkey();
+        h.Clock.Now = 1800;
+        h.Input.RaiseOverviewHotkey();
+        Assert.Equal(0, h.Overview.ReturnToPreviousViewCalls);
+        Assert.Equal(OverviewMode.Hidden, h.Overview.CurrentMode);
     }
 
     [Fact]

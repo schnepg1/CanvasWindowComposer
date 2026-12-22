@@ -23,6 +23,22 @@ internal static class WorkspaceTargetIdentity
             if (adapter.Supports(exe)) return adapter.ReadTarget(title);
         return "";
     }
+
+    // A file manager that is not Explorer exposes only a caption such as
+    // "Project - FileManager". Match the folder name, not a guessed full path.
+    public static bool FolderTitleMatches(string title, string target)
+    {
+        if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(target)) return false;
+        string name;
+        try { name = Path.GetFileName(Path.TrimEndingDirectorySeparator(target)); }
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException) { return false; }
+        if (name.Length == 0) return false;
+        return title.Equals(name, StringComparison.OrdinalIgnoreCase)
+            || title.StartsWith(name + " - ", StringComparison.OrdinalIgnoreCase)
+            || title.StartsWith(name + " \u2013 ", StringComparison.OrdinalIgnoreCase)
+            || title.StartsWith(name + " \u2014 ", StringComparison.OrdinalIgnoreCase)
+            || title.Contains(name, StringComparison.OrdinalIgnoreCase);
+    }
 }
 
 internal sealed class VsCodeTargetAdapter : IWorkspaceTargetAdapter

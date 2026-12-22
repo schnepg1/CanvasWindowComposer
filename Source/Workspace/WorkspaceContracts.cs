@@ -72,6 +72,7 @@ internal interface IWorkspaceWindowActions
 internal interface IWorkspaceIdentity
 {
     Dictionary<IntPtr, string> ReadExplorerFolders();
+    string? ReadDefaultFolderHandler() => null;
     WorkspaceProcessIdentity? InspectProcess(uint pid);
     string? ReadWindowAppId(IntPtr handle);
     string? ReadVsCodeTarget(WorkspaceWindowIdentity window, string executablePath, string title);

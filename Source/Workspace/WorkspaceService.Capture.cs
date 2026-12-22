@@ -113,6 +113,17 @@ internal sealed partial class WorkspaceService
             var title = metadata.Title;
             var chromeProfile = metadata.ChromeProfilePath;
             var target = metadata.Target;
+            string? folderHandler = null;
+            if (!metadata.IsExplorer && _identity.ReadDefaultFolderHandler() is { } handler
+                && WorkspaceAppIdentity.Same(exe, handler))
+            {
+                folderHandler = handler;
+                if (target.Length == 0 && ResolveFolderTarget(title) is { } resolved)
+                {
+                    target = resolved;
+                    metadata = metadata with { Target = target };
+                }
+            }
             if (WorkspaceTargetIdentity.IsVsCode(exe) && target.Length == 0)
             {
                 string? detected = _identity.ReadVsCodeTarget(live.Identity, exe, title);
@@ -148,20 +159,33 @@ internal sealed partial class WorkspaceService
                     metadata.CaptureTargetInto(old);
                     if (old.DesktopId != _desktop) Zones.ForgetItem(old.Id);
                     old.DesktopId = _desktop;
-                    if (old.Placement == WorkspacePlacement.Deliberate || !live.NeedsInitialMatch) continue;
+                    if (old.Placement == WorkspacePlacement.Deliberate
+                        || (!live.NeedsInitialMatch && !(folderHandler != null && target.Length > 0))) continue;
                 }
                 else _bindings.Unbind(live);
             }
             Guid? requested = _launching.Keys.FirstOrDefault(key => Document.Items.Any(i => i.Id == key
-                && i.DesktopId == _desktop && WorkspaceAppIdentity.Same(i.ExecutablePath, exe))
+                && i.DesktopId == _desktop
+                && (WorkspaceAppIdentity.Same(i.ExecutablePath, exe)
+                    || (i.IsFolder && folderHandler != null && WorkspaceAppIdentity.Same(folderHandler, exe))))
                 && _launchBaselines.TryGetValue(key, out var baseline) && !baseline.Contains(handle));
             var input = new WorkspaceMatchInput(live.Token, exe, title, target, requested == Guid.Empty ? null : requested)
             {
-                ChromeProfilePath = chromeProfile
+                ChromeProfilePath = chromeProfile,
+                FolderHandlerPath = folderHandler
             };
             pending.Add(new(live, input, world, metadata));
         }
         return pending;
+    }
+
+    private string? ResolveFolderTarget(string title)
+    {
+        if (string.IsNullOrWhiteSpace(title)) return null;
+        var matches = Document.Items.Where(i => i.DesktopId == _desktop && i.Placement == WorkspacePlacement.Deliberate
+                && i.IsFolder && i.Target.Length > 0 && WorkspaceTargetIdentity.FolderTitleMatches(title, i.Target))
+            .Select(i => i.Target).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        return matches.Length == 1 ? matches[0] : null;
     }
 
     private void ApplyCaptureMatches(IReadOnlyList<PendingWindowCapture> pending)
@@ -185,7 +209,9 @@ internal sealed partial class WorkspaceService
                 && !CanFinishLaunch(item, live, input)) continue;
             if (item == null && !_migrationWindows.Contains(live.Identity))
             {
-                live.NeedsInitialMatch = false;
+                // An Explorer window whose folder is not readable yet can still
+                // match once the folder snapshot arrives.
+                if (!(metadata.IsExplorer && metadata.Target.Length == 0)) live.NeedsInitialMatch = false;
                 StageTemporary(live, metadata);
                 continue;
             }

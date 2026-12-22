@@ -178,4 +178,42 @@ public sealed class CameraBookmarkOverviewTests
             Assert.Equal(OverviewMode.Zooming, overview.CurrentMode);
             Assert.Equal(overviewZoom, overview.ViewCamera.Zoom);
         });
+
+    [Fact]
+    [Trait("Category", "NativeRendering")]
+    public void BookmarkRecallRemembersThePreviousCanvasViewForReturn()
+        => WithOverview((overview, canvas, desktops, folder) =>
+        {
+            Press(overview, Keys.Control | Keys.D1);
+            canvas.SetCamera(2500, -1800); overview.SyncCamera();
+            var beforeRecall = overview.ViewCamera;
+            Assert.True(overview.RecallBookmark(1));
+            overview.AdvanceWindowNavigation(WindowNavigationFlight.Duration);
+            Assert.NotEqual(beforeRecall, overview.ViewCamera);
+
+            Assert.True(overview.ReturnToPreviousView());
+            overview.AdvanceWindowNavigation(WindowNavigationFlight.Duration);
+            Assert.Equal(beforeRecall, overview.ViewCamera);
+            Assert.Equal(OverviewMode.Zooming, overview.CurrentMode);
+        });
+
+    [Fact]
+    [Trait("Category", "NativeRendering")]
+    public void BookmarkRecallFromDesktopViewReturnsToDesktopView()
+        => WithOverview((overview, canvas, desktops, folder) =>
+        {
+            Press(overview, Keys.Subtract);
+            Press(overview, Keys.Subtract);
+            Press(overview, Keys.Control | Keys.D2);
+            overview.TransitionTo(OverviewMode.Hidden);
+            var beforeRecall = canvas.Camera;
+            Assert.True(overview.RecallBookmark(2));
+            overview.AdvanceWindowNavigation(WindowNavigationFlight.Duration);
+            Assert.Equal(OverviewMode.Zooming, overview.CurrentMode);
+
+            Assert.True(overview.ReturnToPreviousView());
+            overview.AdvanceWindowNavigation(WindowNavigationFlight.Duration);
+            Assert.Equal(OverviewMode.Hidden, overview.CurrentMode);
+            Assert.Equal(beforeRecall, canvas.Camera);
+        });
 }

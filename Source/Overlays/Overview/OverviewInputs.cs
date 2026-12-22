@@ -13,13 +13,17 @@ internal sealed class OverviewInputs : IDisposable
     private readonly IOverviewController _overview;
     private readonly IInputRouter _input;
     private readonly Canvas _canvas;
+    private readonly IClock? _clock;
+    private const long DoubleOverviewPressMs = 500;
+    private long? _lastOverviewHotkeyTick;
     private bool _disposed, _discardIntroDrag, _guidedDrag, _rawDragActive;
 
-    public OverviewInputs(IOverviewController overview, IInputRouter input, Canvas canvas)
+    public OverviewInputs(IOverviewController overview, IInputRouter input, Canvas canvas, IClock? clock = null)
     {
         _overview = overview;
         _input = input;
         _canvas = canvas;
+        _clock = clock;
 
         canvas.CameraChanged       += OnCanvasCameraChanged;
         overview.BeforeModeChanged += OnOverviewModeChanged;
@@ -100,6 +104,14 @@ internal sealed class OverviewInputs : IDisposable
     {
         if (_disposed || _overview.TryOpenDesktopHandoffRecovery() || _overview.OverviewHotkeySuspended) return;
         if (_overview.TrySkipStartupIntro()) return;
+        long now = _clock?.TickCount64 ?? Environment.TickCount64;
+        bool doublePress = _lastOverviewHotkeyTick is { } last && now - last <= DoubleOverviewPressMs;
+        _lastOverviewHotkeyTick = now;
+        if (doublePress && _overview.ReturnToPreviousView())
+        {
+            _lastOverviewHotkeyTick = null;
+            return;
+        }
         if (_overview.ToggleOverviewShortcut()) return;
         if (_overview.CurrentMode == OverviewMode.Zooming)
             _overview.TransitionTo(OverviewMode.Hidden);

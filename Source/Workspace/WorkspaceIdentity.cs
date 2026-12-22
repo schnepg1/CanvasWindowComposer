@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
+using Microsoft.Win32;
 
 namespace CanvasDesktop.Workspace;
 
@@ -16,6 +17,9 @@ internal sealed class WorkspaceIdentity : IWorkspaceIdentity
     private Dictionary<IntPtr, string> _folderSnapshot = new();
     private int _folderRequest;
     private DateTime _nextFolderPoll;
+    private string? _folderHandler;
+    private DateTime _nextFolderHandlerPoll;
+    private readonly object _folderHandlerGate = new();
     private readonly Func<Dictionary<IntPtr, string>> _readFolders;
 
     public WorkspaceIdentity(Func<Dictionary<IntPtr, string>>? folderReader = null)
@@ -38,6 +42,56 @@ internal sealed class WorkspaceIdentity : IWorkspaceIdentity
             worker.Start();
         }
         return Volatile.Read(ref _folderSnapshot);
+    }
+
+    // A third-party file manager can replace Explorer as the default folder
+    // handler. Its window is still the folder window the user asked to open.
+    public string? ReadDefaultFolderHandler()
+    {
+        var now = DateTime.UtcNow;
+        lock (_folderHandlerGate)
+            if (now < _nextFolderHandlerPoll) return _folderHandler;
+        string? handler = null;
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Classes\Folder\shell\open\command")
+                ?? Registry.ClassesRoot.OpenSubKey(@"Folder\shell\open\command");
+            if (key?.GetValue(null) is string command) handler = ParseHandlerExecutable(command);
+        }
+        catch { /* Registry unavailable: keep the Explorer folder path. */ }
+        if (handler != null && Path.GetFileName(handler).Equals("explorer.exe", StringComparison.OrdinalIgnoreCase))
+            handler = null;
+        lock (_folderHandlerGate)
+        {
+            _folderHandler = handler;
+            _nextFolderHandlerPoll = now.AddSeconds(30);
+        }
+        return handler;
+    }
+
+    private static string? ParseHandlerExecutable(string command)
+    {
+        command = command.Trim();
+        if (command.Length == 0) return null;
+        string path;
+        if (command[0] == '"')
+        {
+            int end = command.IndexOf('"', 1);
+            if (end <= 1) return null;
+            path = command[1..end];
+        }
+        else
+        {
+            int end = command.IndexOf(' ');
+            path = end < 0 ? command : command[..end];
+        }
+        try
+        {
+            if (!Path.IsPathFullyQualified(path) || !File.Exists(path)
+                || !string.Equals(Path.GetExtension(path), ".exe", StringComparison.OrdinalIgnoreCase)) return null;
+            return Path.GetFullPath(path);
+        }
+        catch { return null; }
     }
 
     // Shell.Application exposes the active Explorer tab's actual folder, rather

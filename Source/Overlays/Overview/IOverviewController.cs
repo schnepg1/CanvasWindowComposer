@@ -15,6 +15,8 @@ internal interface IOverviewController
     bool ShowTaskbarInCanvas => true;
     void TransitionTo(OverviewMode target, bool syncCameraOnClose = true, bool zoomOutOnOpen = false);
     bool NavigateToWindow(IntPtr window);
+    void RememberViewForReturn() { }
+    bool ReturnToPreviousView() => false;
     bool WindowNavigationActive => false;
     bool NavigateToCamera(CanvasCamera target, bool landInDesktopView = false, double? duration = null, bool fixedDuration = false) => false;
     bool ToggleOverviewShortcut() => false;

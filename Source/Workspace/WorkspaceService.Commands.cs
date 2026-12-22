@@ -83,7 +83,10 @@ internal sealed partial class WorkspaceService
         => !live.Forgotten && _api.IsWindowVisible(live.Identity.Handle)
             && _desktops.IsOnCurrentDesktop(live.Identity.Handle) && StillCurrent(live)
             && _windowInspector.Inspect(live.Identity.Handle) is { } observed
-            && WorkspaceAppIdentity.Same(observed.Exe, item.ExecutablePath)
+            && (WorkspaceAppIdentity.Same(observed.Exe, item.ExecutablePath)
+                || (item.IsFolder && _identity.ReadDefaultFolderHandler() is { } handler
+                    && WorkspaceAppIdentity.Same(observed.Exe, handler)
+                    && WorkspaceTargetIdentity.FolderTitleMatches(_api.GetWindowTitle(live.Identity.Handle), item.Target)))
             && ((item.WebResource?.ProfilePath ?? item.ChromeProfilePath).Length == 0 || _windowInspector.ReadChromeProfile(live.Identity.Handle, observed.Exe) is not { } profile
                 || string.Equals(item.WebResource?.ProfilePath ?? item.ChromeProfilePath, profile, StringComparison.OrdinalIgnoreCase));
 

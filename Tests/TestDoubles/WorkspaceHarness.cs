@@ -64,6 +64,8 @@ internal sealed class TestWorkspaceIdentity : IWorkspaceIdentity
     public string? ReadVsCodeTarget(WorkspaceWindowIdentity window, string executablePath, string title)
         => VsCodeTargets.GetValueOrDefault(window.Handle, "");
     public Dictionary<IntPtr, string> Folders = new();
+    public string? DefaultFolderHandler;
+    public string? ReadDefaultFolderHandler() => DefaultFolderHandler;
     public Exception? Error;
     public long StartedAt = 1;
     public bool Unavailable;

@@ -13,8 +13,27 @@ internal sealed partial class OverviewManager
     private IntPtr _navigationDisplayTarget;
     private uint _windowFlightPid;
     private bool _cameraFlightLandsInDesktop;
+    private CanvasCamera? _returnViewCamera;
+    private OverviewMode _returnViewMode;
 
     public bool WindowNavigationActive => _windowFlight != null;
+
+    public void RememberViewForReturn()
+    {
+        // Keep the first view while a window flight is still running so a fast
+        // second Alt+Tab does not replace it with a mid-flight camera.
+        if (_disposed || DesktopHandoffPending || WindowNavigationActive) return;
+        _returnViewCamera = CurrentMode == OverviewMode.Hidden ? _mainCanvas.Camera : ViewCamera;
+        _returnViewMode = CurrentMode == OverviewMode.Hidden ? OverviewMode.Hidden : OverviewMode.Zooming;
+    }
+
+    public bool ReturnToPreviousView()
+    {
+        if (_disposed || _returnViewCamera is not { } camera) return false;
+        var mode = _returnViewMode;
+        _returnViewCamera = null;
+        return NavigateToCamera(camera, landInDesktopView: mode == OverviewMode.Hidden);
+    }
     internal event Action? WindowNavigationStarted;
     internal event Action? WindowNavigationEnded;
 

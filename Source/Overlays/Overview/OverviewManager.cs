@@ -424,7 +424,7 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
 
 
 
-        _inputs = new OverviewInputs(this, input, mainCanvas);
+        _inputs = new OverviewInputs(this, input, mainCanvas, gestureClock);
 
         InitializeWindowInteraction();
     }

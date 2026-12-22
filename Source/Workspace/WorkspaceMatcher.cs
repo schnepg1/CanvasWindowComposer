@@ -20,6 +20,7 @@ internal sealed record WorkspaceMatch(WorkspaceItem? Item, IReadOnlyList<Guid> A
 internal sealed record WorkspaceMatchInput(Guid Token, string ExecutablePath, string Title, string Target, Guid? Requested)
 {
     public string? ChromeProfilePath { get; init; }
+    public string? FolderHandlerPath { get; init; }
 }
 
 /// <summary>Pure policy: neither saved duplicates nor competing live windows are first-match-wins.</summary>
@@ -30,7 +31,8 @@ internal static class WorkspaceMatcher
         => Evaluate(items, desktop, exe, title, target, bound, requested).Item;
 
     public static WorkspaceMatch Evaluate(IReadOnlyCollection<WorkspaceItem> items, Guid desktop,
-        string exe, string title, string target, IEnumerable<Guid> bound, Guid? requested = null, string? chromeProfilePath = null)
+        string exe, string title, string target, IEnumerable<Guid> bound, Guid? requested = null, string? chromeProfilePath = null,
+        string? folderHandlerPath = null)
     {
         items = items.Where(i => i.IsMainCopy).ToArray();
         var used = bound.ToArray();
@@ -47,7 +49,7 @@ internal static class WorkspaceMatcher
                 return WorkspaceMatch.Ambiguous(new[] { chosen });
             return WorkspaceMatch.Found(chosen, WorkspaceMatchStrength.Launch);
         }
-        var legacy = EvaluateApplication(items.Where(i => i.WebResource == null).ToArray(), desktop, exe, title, target, used, requested, chromeProfilePath);
+        var legacy = EvaluateApplication(items.Where(i => i.WebResource == null).ToArray(), desktop, exe, title, target, used, requested, chromeProfilePath, folderHandlerPath);
         if (resources.Length == 0 || legacy.Item != null && legacy.Strength >= WorkspaceMatchStrength.Title) return legacy;
         // Without a browser bridge we cannot establish which URL an existing
         // window contains, even when there is just one saved resource/profile.
@@ -55,11 +57,14 @@ internal static class WorkspaceMatcher
     }
 
     private static WorkspaceMatch EvaluateApplication(IReadOnlyCollection<WorkspaceItem> items, Guid desktop,
-        string exe, string title, string target, IEnumerable<Guid> bound, Guid? requested, string? chromeProfilePath)
+        string exe, string title, string target, IEnumerable<Guid> bound, Guid? requested, string? chromeProfilePath,
+        string? folderHandlerPath = null)
     {
         var used = new HashSet<Guid>(bound);
+        bool folderHandlerWindow = folderHandlerPath != null && WorkspaceAppIdentity.Same(folderHandlerPath, exe);
         var appItems = items.Where(i => i.DesktopId == desktop
-            && WorkspaceAppIdentity.Same(i.ExecutablePath, exe)).ToArray();
+            && (WorkspaceAppIdentity.Same(i.ExecutablePath, exe)
+                || (i.IsFolder && folderHandlerWindow))).ToArray();
         if (ChromeProfiles.Supports(exe))
         {
             var configured = appItems.Where(i => i.ChromeProfilePath.Length > 0).ToArray();
@@ -74,7 +79,8 @@ internal static class WorkspaceMatcher
         var chosen = available.SingleOrDefault(i => i.Id == requested);
         if (chosen != null && (target.Length > 0
                 ? string.Equals(chosen.Target, target, StringComparison.OrdinalIgnoreCase)
-                : !chosen.IsFolder)) return WorkspaceMatch.Found(chosen, WorkspaceMatchStrength.Launch);
+                : !chosen.IsFolder || (chosen.IsFolder && folderHandlerWindow)))
+            return WorkspaceMatch.Found(chosen, WorkspaceMatchStrength.Launch);
 
         var exact = appItems.Where(i => target.Length > 0
             ? string.Equals(i.Target, target, StringComparison.OrdinalIgnoreCase)
@@ -140,7 +146,7 @@ internal static class WorkspaceMatcher
     {
         var used = bound.ToArray();
         var results = windows.ToDictionary(w => w.Token,
-            w => Evaluate(items, desktop, w.ExecutablePath, w.Title, w.Target, used, w.Requested, w.ChromeProfilePath));
+            w => Evaluate(items, desktop, w.ExecutablePath, w.Title, w.Target, used, w.Requested, w.ChromeProfilePath, w.FolderHandlerPath));
         // Launch intent is already limited to windows that were absent from the
         // pre-launch enumeration, so a window that already existed can never be
         // the launch result. Such a window keeps the evidence it does have: an

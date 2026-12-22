@@ -28,6 +28,19 @@ public class ForegroundCoordinatorTests
     }
 
     [Fact]
+    public void DeliberateSelectionRemembersTheViewBeforeNavigating()
+    {
+        var h = new Harness();
+        using var foreground = h.Foreground;
+        IntPtr selected = (IntPtr)2;
+        h.Canvas.SetWindow(selected, 5000, 5000, 400, 300);
+        h.Clock.Now = 10000;
+        h.Input.RaiseWindowSelected(selected);
+        Assert.Equal(1, h.Overview.RememberViewForReturnCalls);
+        Assert.Equal(selected, Assert.Single(h.Overview.NavigatedWindows));
+    }
+
+    [Fact]
     public void FastSelectionAfterClosingCanvasIsNotLostToOverlaySuppression()
     {
         var h = new Harness();
