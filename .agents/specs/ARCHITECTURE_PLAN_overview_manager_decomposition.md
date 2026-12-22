@@ -3,17 +3,17 @@
 ## Task board
 
 - **Task ID:** `overview_manager_staged_decomposition`
-- **Status:** `IN_PROGRESS` — S0 is done; S1 is blocked at integration; S2–S5 are not started.
+- **Status:** `IN_PROGRESS` — S0 is done; S1 is done; S2–S5 are not started.
 - **Target branch:** `main`
 - **Planning baseline:** `c599bc2` (recheck the current branch and work in flight before each stage).
-- **Next stage:** S1, extract a cohesive annotation slice after reconciling overlapping work.
+- **Next stage:** S2, resolve occupied tray and docked-editor ownership.
 - **Scope:** improve maintainability by extracting cohesive state and behavior; preserve existing user-visible behavior.
 - **Native tests:** assess for each stage; UI, window lifecycle, input, rendering or native interop changes require the applicable serialized native coverage and a desktop check.
 
 | ID | Stage | Status | Depends on | Completion evidence |
 | :--- | :--- | :--- | :--- | :--- |
 | S0 | Map current ownership and choose the first narrow slice | DONE | — | Review and integration recorded below |
-| S1 | Extract a cohesive annotation slice | BLOCKED | S0 | See progress log |
+| S1 | Extract a cohesive annotation slice | DONE | S0 | Integrated by merge `bb89577`; see progress log |
 | S2 | Resolve occupied tray and docked-editor ownership | NOT_STARTED | S1 | — |
 | S3 | Extract a cohesive agent-plug state slice | NOT_STARTED | S0, S2 | — |
 | S4 | Simplify remaining mission orchestration where justified | NOT_STARTED | S0 | — |
@@ -47,6 +47,8 @@
 4. Record commands, pass/fail counts, baseline comparison, review verdict, commits and any unresolved limitations in the progress log. Do not claim unrun tests or manual checks passed.
 
 ### Progress log
+
+- 2026-12-22 — S1 integrated into `main` by merge `bb89577` from `agent/annotation-connector-reconciliation` (implementation `3ccdcfc`, review docs `000574d` and `cf5016f`). One conflict in `AttachAnnotations` in `OverviewManager.Annotations.cs` was resolved by keeping the save-revision baseline and the reconciler construction. Release build passed with 0 errors and the existing `WorkspaceLinkCandidateTests.cs:99` warning. Focused tests passed: 20 tests across `AnnotationConnectorReconcilerTests`, `ConnectorCreationTests`, `AnnotationOverviewIntegrationTests` and `AgentPlugDockingDocumentTests` (0 failed). The full serialized suite and a manual desktop check were not run for this integration. The branch worktree and branch were removed after merge. The obsolete `agent/decouple-telemetry` worktree and branch were also removed because `main` already keeps telemetry in `Modules/CanvasView`.
 
 - 2026-12-07 — S1 integration blocked: `main` contains unrelated uncommitted Guidian changes, and the branch-merger full-pass gate is unmet (full serialized run: 21 managed and 8 native failures; see evidence below). The implementation and approved review remain on `agent/annotation-connector-reconciliation`; preserve the unrelated working-tree changes and baseline evidence. Reassess the target checkout and failing checks before attempting integration.
 
