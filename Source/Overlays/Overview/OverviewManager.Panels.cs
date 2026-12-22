@@ -68,7 +68,7 @@ internal sealed partial class OverviewManager
             () => _zoneWindow?.RaiseWithoutActivation(),
             () => _zoneWindow is { IsVisible: true });
 
-        _layerCoordinator.Register(CanvasLayerTier.BackpackAndDrawers, "BackgroundEditor",
+        _layerCoordinator.Register(CanvasLayerTier.DrawerOverlays, "BackgroundEditor",
             () => _backgroundEditor?.RaiseWithoutActivation(),
             () => _backgroundEditor is { IsVisible: true });
 

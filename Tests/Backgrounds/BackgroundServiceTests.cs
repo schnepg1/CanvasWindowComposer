@@ -9,7 +9,7 @@ public sealed class BackgroundServiceTests : IDisposable
     private Guid _desktop = Guid.NewGuid();
     private readonly List<ZoneView> _zones = new();
     public void Dispose() { if (Directory.Exists(_directory)) Directory.Delete(_directory, true); }
-    private BackgroundService Service() => new(new BackgroundPersistence(FilePath), () => _desktop, () => _zones);
+    private BackgroundService Service() => new(new BackgroundPersistence(FilePath), () => _desktop, _ => _zones);
     private BackgroundSurface Surface(string name = "Study", int z = 0) => new(Guid.NewGuid(), _desktop, name,
         "builtin:study", new WorldRect { X = -3000, Y = 500, W = 10000, H = 6000 }, ZIndex: z);
 
@@ -43,6 +43,32 @@ public sealed class BackgroundServiceTests : IDisposable
         Assert.Null(detached.ZoneId);
         Assert.Equal(moved.Bounds, detached.Bounds);
         Assert.Equal(detached, Assert.Single(Service().Items));
+    }
+
+    [Fact]
+    public void ReconciliationUsesAreasForTheBackgroundDesktopIndependentOfActiveWorkspaceDesktop()
+    {
+        var activeDesktop = Guid.NewGuid();
+        var backgroundDesktop = Guid.NewGuid();
+        var zone = new WorkspaceZone { DesktopId = backgroundDesktop, Name = "Area", Bounds = new WorldRect { X = 500, Y = 700, W = 3000, H = 2000 } };
+        var other = new WorkspaceZone { DesktopId = activeDesktop, Name = "Other", Bounds = new WorldRect { W = 100, H = 100 } };
+        var document = new WorkspaceDocument { Zones = [zone, other] };
+        var zones = new ZoneService(document, () => activeDesktop, () => true);
+        var service = new BackgroundService(new BackgroundPersistence(FilePath), () => backgroundDesktop, desktop => zones.ItemsFor(desktop));
+        var surface = Surface() with { DesktopId = backgroundDesktop, ZoneId = zone.Id };
+        Assert.True(service.Add(surface));
+        Assert.Equal(other.Id, Assert.Single(zones.Items).Id);
+        Assert.Equal(zone.Id, Assert.Single(zones.ItemsFor(backgroundDesktop)).Id);
+
+        zone.Bounds = new WorldRect { X = 2500, Y = 900, W = 3000, H = 2000 };
+        service.ReconcileZones();
+
+        var item = Assert.Single(service.Items);
+        Assert.Equal(zone.Id, item.ZoneId);
+        Assert.Equal(zone.Bounds, item.Bounds);
+        var persisted = Assert.Single(new BackgroundPersistence(FilePath).Items);
+        Assert.Equal(zone.Id, persisted.ZoneId);
+        Assert.Equal(zone.Bounds, persisted.Bounds);
     }
 
     [Fact]

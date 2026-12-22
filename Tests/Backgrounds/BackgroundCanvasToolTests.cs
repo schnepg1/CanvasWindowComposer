@@ -8,7 +8,7 @@ public class BackgroundCanvasToolTests : IDisposable
     private readonly string _directory=Path.Combine(Path.GetTempPath(),"canvas-background-tool-"+Guid.NewGuid());
     private readonly Guid _desktop=Guid.NewGuid();
     private BackgroundService Service()
-        => new(new BackgroundPersistence(Path.Combine(_directory,"backgrounds.json")),()=>_desktop,()=>[]);
+        => new(new BackgroundPersistence(Path.Combine(_directory,"backgrounds.json")),()=>_desktop,_=>[]);
     private BackgroundSurface Item(bool locked=false)
         => new(Guid.NewGuid(),_desktop,"Study","builtin:study",new(){X=100,Y=100,W=8000,H=4000},Locked:locked);
     private static CanvasPointer Pointer(double x,double y,CanvasModifiers modifiers=CanvasModifiers.None,int monitor=0)

@@ -10,6 +10,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Media;
+using SD = System.Drawing;
 
 namespace CanvasDesktop.Backgrounds;
 
@@ -74,8 +75,20 @@ internal sealed class BackgroundWindow : Window
         CanvasZOrder.AttachWpfClampHook(this, () => Topmost && (ClampBelowTaskbar?.Invoke() ?? true));
         _desktop = service.DesktopId;
         Title = "Backgrounds · Canvas";
-        Width = 1040; Height = 880; MinWidth = 880; MinHeight = 680;
-        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+
+        // Constrain window size to fit within primary screen working area
+        var workingArea = System.Windows.Forms.Screen.PrimaryScreen?.WorkingArea ?? System.Windows.Forms.SystemInformation.VirtualScreen;
+        double maxWidth = workingArea.Width * 0.95;
+        double maxHeight = workingArea.Height * 0.95;
+        Width = Math.Min(1040, maxWidth);
+        Height = Math.Min(880, maxHeight);
+        MinWidth = Math.Min(880, maxWidth);
+        MinHeight = Math.Min(680, maxHeight);
+
+        // Ensure window is positioned on screen (not off-screen top)
+        Left = Math.Max(workingArea.Left, Math.Min(workingArea.Left + (workingArea.Width - Width) / 2, workingArea.Right - Width));
+        Top = Math.Max(workingArea.Top, Math.Min(workingArea.Top + (workingArea.Height - Height) / 2, workingArea.Bottom - Height));
+        WindowStartupLocation = WindowStartupLocation.Manual;
         ZoneTheme.Apply(this);
         var root = new Grid { Margin = new Thickness(24) };
         root.RowDefinitions.Add(new() { Height = GridLength.Auto });
@@ -104,7 +117,7 @@ internal sealed class BackgroundWindow : Window
         root.Children.Add(header);
 
         var body = new Grid { Margin = new Thickness(0, 20, 0, 0) };
-        body.ColumnDefinitions.Add(new() { Width = new GridLength(260) });
+        body.ColumnDefinitions.Add(new() { Width = new GridLength(340) });
         body.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         Grid.SetRow(body, 1); root.Children.Add(body);
         var sidebar = new DockPanel { Margin = new Thickness(0, 0, 24, 0) };
@@ -268,9 +281,9 @@ internal sealed class BackgroundWindow : Window
         _list.Items.Clear();
         foreach (var item in _service.Items)
         {
-            var content = new StackPanel { Margin = new Thickness(6, 9, 6, 9) };
-            content.Children.Add(new TextBlock { Text = item.Name, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
-            var detail = Muted(); detail.FontSize = 11; detail.Margin = new Thickness(0, 4, 0, 0);
+            var content = new StackPanel { Margin = new Thickness(6, 7, 6, 7) };
+            content.Children.Add(new TextBlock { Text = item.Name, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 12 });
+            var detail = Muted(); detail.FontSize = 10; detail.Margin = new Thickness(0, 3, 0, 0);
             detail.Text = $"{(item.ZoneId == null ? "Free background" : "Project background")} · Layer {item.ZIndex} · {item.Bounds.W:N0} × {item.Bounds.H:N0}";
             content.Children.Add(detail);
             _list.Items.Add(new ListBoxItem { Content = content, Tag = item, HorizontalContentAlignment = HorizontalAlignment.Stretch });

@@ -17,7 +17,7 @@ internal sealed class BackgroundService
 
     private readonly BackgroundPersistence _persistence;
     private readonly Func<Guid> _desktop;
-    private readonly Func<IReadOnlyList<ZoneView>> _zones;
+    private readonly Func<Guid, IReadOnlyList<ZoneView>> _zones;
     private readonly Dictionary<Guid, Timeline> _history = new();
     public event Action? Changed;
     public Guid DesktopId => _desktop();
@@ -33,7 +33,7 @@ internal sealed class BackgroundService
         }
     }
 
-    public BackgroundService(BackgroundPersistence persistence, Func<Guid> desktop, Func<IReadOnlyList<ZoneView>> zones)
+    public BackgroundService(BackgroundPersistence persistence, Func<Guid> desktop, Func<Guid, IReadOnlyList<ZoneView>> zones)
     { _persistence = persistence; _desktop = desktop; _zones = zones; }
 
     public IReadOnlyList<BackgroundSurface> Items
@@ -178,7 +178,7 @@ internal sealed class BackgroundService
     private bool ValidCommand(BackgroundSurface item) => BackgroundRules.Valid(item) && item.DesktopId == DesktopId
         && (item.ZoneId == null || CurrentZones().ContainsKey(item.ZoneId.Value));
 
-    private Dictionary<Guid, ZoneView> CurrentZones() => _zones().Where(zone => !zone.IsTemporaryArea)
+    private Dictionary<Guid, ZoneView> CurrentZones() => _zones(DesktopId).Where(zone => !zone.IsTemporaryArea)
         .GroupBy(zone => zone.Id).ToDictionary(group => group.Key, group => group.First());
 
     private static BackgroundSurface Effective(BackgroundSurface item, IReadOnlyDictionary<Guid, ZoneView> zones, bool detachMissing)

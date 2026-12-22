@@ -150,7 +150,7 @@ public class BackgroundWindowTests
         public BackgroundImageCache Cache { get; }
         public Rig()
         {
-            Service = new(new BackgroundPersistence(Path.Combine(_directory, "backgrounds.json")), () => Desktop, () => Zones);
+            Service = new(new BackgroundPersistence(Path.Combine(_directory, "backgrounds.json")), () => Desktop, _ => Zones);
             Assets = new(Path.Combine(_directory, "assets"));
             Cache = new(Assets, new System.Windows.Threading.DispatcherSynchronizationContext(System.Windows.Threading.Dispatcher.CurrentDispatcher));
         }

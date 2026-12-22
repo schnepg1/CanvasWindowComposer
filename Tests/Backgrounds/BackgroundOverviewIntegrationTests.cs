@@ -25,7 +25,7 @@ public class BackgroundOverviewIntegrationTests
                 overview.AttachPlaceholderWorkspace(rig.Workspace);
                 overview.AttachAnnotations(desktops,Path.Combine(folder,"annotations.json"));
                 var service=new BackgroundService(new BackgroundPersistence(Path.Combine(folder,"backgrounds.json")),
-                    ()=>desktops.CurrentDesktopId,()=>[]);
+                    ()=>desktops.CurrentDesktopId,_=>[]);
                 using var cache=new BackgroundImageCache(new BackgroundAssets(folder),
                     new System.Windows.Threading.DispatcherSynchronizationContext(System.Windows.Threading.Dispatcher.CurrentDispatcher));
                 service.Add(new(Guid.NewGuid(),desktops.CurrentDesktopId,"Study","builtin:study",new() { W=800,H=400 }));
@@ -93,7 +93,7 @@ public class BackgroundOverviewIntegrationTests
                 var desktops=new FakeVirtualDesktops { CurrentDesktopId=Guid.NewGuid() };
                 overview.AttachAnnotations(desktops,Path.Combine(folder,"annotations.json"));
                 var service=new BackgroundService(new BackgroundPersistence(Path.Combine(folder,"backgrounds.json")),
-                    ()=>desktops.CurrentDesktopId,()=>[]);
+                    ()=>desktops.CurrentDesktopId,_=>[]);
                 using var cache=new BackgroundImageCache(new BackgroundAssets(folder),new SynchronizationContext());
                 overview.AttachBackgrounds(service,new(cache),()=>false);
                 var item=new BackgroundSurface(Guid.NewGuid(),desktops.CurrentDesktopId,"Study","builtin:study",

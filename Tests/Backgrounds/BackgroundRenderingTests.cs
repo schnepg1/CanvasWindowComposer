@@ -73,7 +73,7 @@ public class BackgroundRenderingTests
 
                 var zone=new ZoneView(Guid.NewGuid(),"Room","#60A5FA",item.Bounds);
                 var service=new BackgroundService(new BackgroundPersistence(Path.Combine(directory,"backgrounds.json")),
-                    ()=>item.DesktopId,()=>[zone]);
+                    ()=>item.DesktopId,_=>[zone]);
                 service.Add(item with { ZoneId=zone.Id });
                 var layer=new BackgroundAnnotationLayer(service,painter,()=>false,new(service));
                 var movedBounds=item.Bounds;movedBounds.X=200;

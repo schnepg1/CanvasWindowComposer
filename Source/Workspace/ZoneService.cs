@@ -13,8 +13,10 @@ internal sealed class ZoneService : IZoneCommands, IZoneNavigationSource
     private readonly Func<bool> _save;
     public event Action? Changed;
     public Guid DesktopId => _desktop();
-    private ZoneHierarchy Hierarchy => new(_document.Zones.Where(z => z.DesktopId == _desktop()).ToArray());
+    private ZoneHierarchy Hierarchy => HierarchyFor(_desktop());
+    private ZoneHierarchy HierarchyFor(Guid desktop) => new(_document.Zones.Where(z => z.DesktopId == desktop).ToArray());
     public IReadOnlyList<ZoneView> Items => Hierarchy.Views();
+    internal IReadOnlyList<ZoneView> ItemsFor(Guid desktop) => HierarchyFor(desktop).Views();
     public IReadOnlyList<ZoneNavigationArea> NavigationAreas => Items
         .Select(z => new ZoneNavigationArea(z, Find(z.Id)!.ItemIds.ToArray())).ToArray();
 

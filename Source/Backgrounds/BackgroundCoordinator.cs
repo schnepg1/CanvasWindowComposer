@@ -35,7 +35,7 @@ internal sealed class BackgroundCoordinator : IDisposable
         _context=SynchronizationContext.Current ?? new System.Windows.Forms.WindowsFormsSynchronizationContext();
         _images=new(_assets,_context);
         _visual=new(_images);
-        Service=new(new BackgroundPersistence(Path.Combine(AppConfig.ConfigDir,"backgrounds.json")),()=>desktops.CurrentDesktopId,()=>zones.Items);
+        Service=new(new BackgroundPersistence(Path.Combine(AppConfig.ConfigDir,"backgrounds.json")),()=>desktops.CurrentDesktopId,desktop=>zones.ItemsFor(desktop));
         try
         {
         Service.ReconcileZones();
@@ -63,6 +63,12 @@ internal sealed class BackgroundCoordinator : IDisposable
             _editor.IsVisibleChanged+=(_,_)=>_overview.SetBackgroundEditorVisible(_editor?.IsVisible==true);
             _editor.Closed+=(_,_)=>{_editor=null;_overview.AttachBackgroundEditor(null);_overview.SetBackgroundEditorVisible(false);};
             ElementHost.EnableModelessKeyboardInterop(_editor);
+        }
+        // Toggle: if already visible, hide it
+        if(_editor.IsVisible)
+        {
+            _editor.Hide();
+            return;
         }
         _overview.AttachBackgroundEditor(_editor);
         _editor.SetRenderingStatus(_renderingStatus);
