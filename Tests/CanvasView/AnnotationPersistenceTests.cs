@@ -40,6 +40,43 @@ public class AnnotationPersistenceTests : IDisposable
         Assert.Equal(AnnotationTextEmphasis.Normal,item.Emphasis);
         Assert.Equal(AnnotationCardFill.Solid,item.CardFill);
     }
+
+    [Fact]
+    public void LegacyAgentCardsDefaultToOutputAndExplicitOptOutSurvivesReload()
+    {
+        Directory.CreateDirectory(_folder);
+        var id = Guid.NewGuid(); var desktop = Guid.NewGuid();
+        File.WriteAllText(FilePath,
+            $"{{\"Version\":1,\"Items\":[{{\"Id\":\"{id}\",\"DesktopId\":\"{desktop}\",\"Kind\":3," +
+            "\"A\":{\"X\":0,\"Y\":0},\"B\":{\"X\":200,\"Y\":100},\"Color\":\"#FBBF24\",\"Stroke\":3," +
+            "\"Text\":\"Agent\",\"AgentTaskId\":\"task\",\"AgentRole\":\"codex\"}]}");
+        var store = new AnnotationPersistence(FilePath);
+        var legacy = Assert.Single(store.Document.Items);
+        Assert.Null(legacy.AgentOutputEnabled);
+        Assert.True(legacy.WantsAgentOutput);
+        store.Document.Update(legacy with { AgentOutputEnabled = false });
+        Assert.True(store.Save());
+        var restored = Assert.Single(new AnnotationPersistence(FilePath).Document.Items);
+        Assert.False(restored.WantsAgentOutput);
+        Assert.False(restored.AgentOutputEnabled);
+        Assert.Contains("\"AgentOutputEnabled\": false", File.ReadAllText(FilePath));
+    }
+
+    [Theory]
+    [InlineData("true", true)]
+    [InlineData("false", false)]
+    public void StoredAgentOutputChoiceIsPreserved(string value, bool expected)
+    {
+        Directory.CreateDirectory(_folder);
+        var id = Guid.NewGuid(); var desktop = Guid.NewGuid();
+        File.WriteAllText(FilePath,
+            $"{{\"Version\":1,\"Items\":[{{\"Id\":\"{id}\",\"DesktopId\":\"{desktop}\",\"Kind\":3," +
+            "\"A\":{\"X\":0,\"Y\":0},\"B\":{\"X\":200,\"Y\":100},\"Color\":\"#FBBF24\",\"Stroke\":3," +
+            "\"Text\":\"Agent\",\"AgentTaskId\":\"task\",\"AgentRole\":\"codex\",\"AgentOutputEnabled\":" + value + "}]}");
+        var card = Assert.Single(new AnnotationPersistence(FilePath).Document.Items);
+        Assert.Equal(expected, card.WantsAgentOutput);
+        Assert.Equal(expected, card.AgentOutputEnabled);
+    }
     [Fact]
     public void CorruptPrimaryRecoversBackupAndPreservesDamagedFile()
     {

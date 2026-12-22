@@ -60,7 +60,12 @@ internal sealed partial class OverviewManager
         {
             var context = AgentPromptContext.Resolve(_annotationDocument, card, ResolveRuntimeSkills(card));
             string? brain = card.AgentPlugs?.Slots?.FirstOrDefault(slot => slot.Kind == AgentPlugKind.KnowledgeBrain)?.SelectedBrainId;
-            builder.Add(card.Id, _agentRuntime.Describe(card.Id, context, _knowledgeBrainProvider.Describe(brain)));
+            var view = _agentRuntime.Describe(card.Id, context, _knowledgeBrainProvider.Describe(brain));
+            var terminal = _missionStatus.TerminalFor(card.Id);
+            if (HerdrSessions.FindAgent(card.AgentRole).Id == "codex" && card.WantsAgentOutput
+                && terminal is { IsLive: true } && view.Feedback == null)
+                view = view with { Feedback = "Existing session: restart agent if answers do not appear." };
+            builder.Add(card.Id, view);
         }
         if (_agentRuntimeViews.Count == builder.Count
             && builder.All(pair => _agentRuntimeViews.TryGetValue(pair.Key, out var previous) && previous == pair.Value)) return;
@@ -119,7 +124,7 @@ internal sealed partial class OverviewManager
             if (folder == null && !System.IO.Directory.Exists(directory))
                 directory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             var request = new AgentRuntimeRequest(card, context, profile ?? HerdrSessions.FindAgent(current.AgentRole),
-                directory, current.AgentPrompt, current.AgentOutputEnabled);
+                directory, current.AgentPrompt, current.WantsAgentOutput);
             return _agentRuntime.StartAsync(request, cancellation);
         });
 
@@ -127,7 +132,7 @@ internal sealed partial class OverviewManager
         RunAgentCardCommand(card, default, (current, context) =>
         {
             var request = new AgentRuntimeRequest(card, context, HerdrSessions.FindAgent(current.AgentRole),
-                ResolveCardFolder(new(current)), task, current.AgentOutputEnabled);
+                ResolveCardFolder(new(current)), task, current.WantsAgentOutput);
             return _agentRuntime.SubmitTaskAsync(request, ConfirmAgentRetry(card));
         });
 

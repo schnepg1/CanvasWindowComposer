@@ -72,7 +72,7 @@ internal static class AgentCardContextMenuBuilder
         menu.Items.Add(toggleAgent);
         if (onToggleOutput != null && activeProfile.Id == "codex")
         {
-            var output = new ToolStripMenuItem("Show completed answers on canvas (restart agent)") { Checked = note.AgentOutputEnabled };
+            var output = new ToolStripMenuItem("Show completed answers on canvas (restart agent to apply)") { Checked = note.WantsAgentOutput };
             output.Click += (_, _) => onToggleOutput();
             menu.Items.Add(output);
         }
