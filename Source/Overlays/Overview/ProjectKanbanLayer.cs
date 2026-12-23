@@ -1,0 +1,191 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Media;
+using CanvasDesktop.Kanban;
+
+namespace CanvasDesktop.Overlays;
+
+/// <summary>
+/// Paints the inline Kanban board inside regular project areas that are large enough.
+/// The board is passive: input lives in <see cref="KanbanBoardDragTool"/> and
+/// <see cref="OverviewManager"/>. Layout and hit testing share <see cref="KanbanInlineLayout"/>.
+/// </summary>
+internal sealed class ProjectKanbanLayer(
+    Func<Guid, KanbanBoardView?> boardOf,
+    Func<long> revision,
+    Func<KanbanInlineDragPreview?>? dragPreview = null) : IOverviewAnnotationLayer
+{
+    private static readonly Brush BoardFill = Frozen(Color.FromArgb(242, 22, 33, 51));
+    private static readonly Pen BoardBorder = FrozenPen(Color.FromRgb(59, 78, 104), 1.2);
+    private static readonly Brush ColumnFill = Frozen(Color.FromRgb(23, 34, 52));
+    private static readonly Pen ColumnBorder = FrozenPen(Color.FromRgb(48, 65, 88), 1);
+    private static readonly Brush CardFill = Frozen(Color.FromRgb(32, 45, 66));
+    private static readonly Pen CardBorder = FrozenPen(Color.FromRgb(51, 71, 99), 1);
+    private static readonly Brush HeaderText = Frozen(Color.FromRgb(199, 210, 227));
+    private static readonly Brush CardText = Frozen(Color.FromRgb(241, 245, 249));
+    private static readonly Brush MutedText = Frozen(Color.FromRgb(143, 159, 181));
+    private static readonly Brush OverflowText = Frozen(Color.FromRgb(147, 197, 253));
+    private static readonly FontFamily Family = new("Segoe UI");
+    private static readonly Typeface SemiBold = new(Family, FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+    private static readonly Typeface Regular = new(Family, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+
+    private long _knownRevision = -1;
+    private readonly Dictionary<Guid, KanbanBoardView?> _boards = new();
+    private readonly Dictionary<Guid, (double Width, double Height, double PixelsPerDip, DrawingGroup Artwork)> _artwork = new();
+
+    internal void Invalidate()
+    {
+        _knownRevision = -1;
+        _boards.Clear();
+        _artwork.Clear();
+    }
+
+    public void Draw(DrawingContext dc, OverviewAnnotationContext context)
+    {
+        long current = revision();
+        if (current != _knownRevision) Invalidate();
+        _knownRevision = current;
+        double scaleX = context.View.Zoom / context.Dpi.DpiScaleX;
+        double scaleY = context.View.Zoom / context.Dpi.DpiScaleY;
+        if (scaleX <= 0 || scaleY <= 0) return;
+        var viewport = new Rect(-32, -32, context.Size.Width + 64, context.Size.Height + 64);
+        foreach (var zone in context.Frame.Zones)
+        {
+            if (zone.IsMission || zone.IsTemporaryArea) continue;
+            if (!KanbanInlineLayout.ZoneFits(zone.Bounds.W, zone.Bounds.H)) continue;
+            if (ZoneLabelLayout.GetPresentation(zone.Bounds, context.View) is { IsMicroBeacon: true }) continue;
+            if (!_boards.TryGetValue(zone.Id, out var board))
+            {
+                board = boardOf(zone.Id);
+                _boards[zone.Id] = board;
+            }
+            if (!KanbanInlineLayout.TryLayout(zone.Bounds.W, zone.Bounds.H, board, out _)) continue;
+            var rect = context.Project(zone.Bounds);
+            if (!viewport.IntersectsWith(rect)) continue;
+            var artwork = ArtworkFor(zone.Id, zone.Bounds.W, zone.Bounds.H, board, context.Dpi.PixelsPerDip);
+            dc.PushTransform(new TranslateTransform(rect.X, rect.Y));
+            dc.PushTransform(new ScaleTransform(scaleX, scaleY));
+            dc.DrawDrawing(artwork);
+            dc.Pop();
+            dc.Pop();
+        }
+        if (dragPreview?.Invoke() is { } drag) DrawDragPreview(dc, context, drag);
+    }
+
+    private DrawingGroup ArtworkFor(Guid projectId, double width, double height, KanbanBoardView? board,
+        double pixelsPerDip)
+    {
+        if (_artwork.TryGetValue(projectId, out var cached) && cached.Width == width && cached.Height == height
+            && cached.PixelsPerDip == pixelsPerDip) return cached.Artwork;
+        var drawing = new DrawingGroup();
+        using (var dc = drawing.Open()) PaintBoard(dc, width, height, board, pixelsPerDip);
+        drawing.Freeze();
+        _artwork[projectId] = (width, height, pixelsPerDip, drawing);
+        return drawing;
+    }
+
+    private static void PaintBoard(DrawingContext dc, double width, double height, KanbanBoardView? board,
+        double pixelsPerDip)
+    {
+        if (!KanbanInlineLayout.TryLayout(width, height, board, out var layout)) return;
+        dc.DrawRoundedRectangle(BoardFill, BoardBorder,
+            new Rect(layout.Area.X, layout.Area.Y, layout.Area.Width, layout.Area.Height), 7, 7);
+        foreach (var column in layout.Columns)
+        {
+            dc.DrawRoundedRectangle(ColumnFill, ColumnBorder,
+                new Rect(column.Rect.X, column.Rect.Y, column.Rect.Width, column.Rect.Height), 5, 5);
+            dc.PushClip(new RectangleGeometry(new Rect(column.Rect.X, column.Rect.Y,
+                column.Rect.Width, column.Rect.Height)));
+            string heading = $"{column.Status} · {column.Cards.Count + column.HiddenTaskCount}";
+            DrawText(dc, heading, 9.0, HeaderText, SemiBold, pixelsPerDip,
+                column.HeaderRect.X, column.HeaderRect.Y + 4, column.HeaderRect.Width, singleLine: true);
+            double bodyTop = column.HeaderRect.Y + KanbanInlineLayout.HeaderHeight + KanbanInlineLayout.HeaderGap;
+            if (column.Cards.Count == 0 && column.HiddenTaskCount == 0)
+            {
+                DrawText(dc, column.Status == KanbanTaskStatus.Running ? "Reserved for execution" : "No tasks",
+                    8.2, MutedText, Regular, pixelsPerDip, column.Rect.X + KanbanInlineLayout.ColumnPadding,
+                    bodyTop + 2, column.Rect.Width - KanbanInlineLayout.ColumnPadding * 2, singleLine: false, maxLines: 2);
+            }
+            foreach (var card in column.Cards)
+                PaintCard(dc, card, pixelsPerDip);
+            if (column.HiddenTaskCount > 0)
+                DrawText(dc, $"+{column.HiddenTaskCount} more", 8.2, OverflowText, SemiBold, pixelsPerDip,
+                    column.Rect.X + KanbanInlineLayout.ColumnPadding, KanbanInlineLayout.OverflowY(column),
+                    column.Rect.Width - KanbanInlineLayout.ColumnPadding * 2, singleLine: true);
+            dc.Pop();
+        }
+    }
+
+    private static void PaintCard(DrawingContext dc, KanbanInlineCard card, double pixelsPerDip)
+    {
+        var rect = new Rect(card.Rect.X, card.Rect.Y, card.Rect.Width, card.Rect.Height);
+        dc.DrawRoundedRectangle(CardFill, CardBorder, rect, 4, 4);
+        var accent = StatusBrush(card.Status);
+        dc.DrawRoundedRectangle(accent, null, new Rect(rect.X + 1.5, rect.Y + 5, 2.2, rect.Height - 10), 1, 1);
+        DrawText(dc, card.Title, 8.8, CardText, SemiBold, pixelsPerDip,
+            rect.X + 8, rect.Y + 7, rect.Width - 13, singleLine: true);
+    }
+
+    private static void DrawText(DrawingContext dc, string value, double size, Brush brush, Typeface typeface,
+        double pixelsPerDip, double x, double y, double maxWidth, bool singleLine, int maxLines = 0)
+    {
+        if (string.IsNullOrEmpty(value) || maxWidth <= 1) return;
+        var text = new FormattedText(value, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+            typeface, size, brush, pixelsPerDip)
+        {
+            MaxTextWidth = maxWidth,
+            Trimming = TextTrimming.CharacterEllipsis
+        };
+        if (singleLine || maxLines == 1) text.MaxLineCount = 1;
+        else if (maxLines > 1) text.MaxLineCount = maxLines;
+        dc.DrawText(text, new Point(x, y));
+    }
+
+    private static void DrawDragPreview(DrawingContext dc, OverviewAnnotationContext context, KanbanInlineDragPreview drag)
+    {
+        var projected = context.View.WorldToDip(new CanvasRect(drag.World.X, drag.World.Y, 0, 0));
+        const double width = 190, height = 34;
+        double x = Math.Clamp(projected.X + 14, 4, Math.Max(4, context.Size.Width - width - 4));
+        double y = Math.Clamp(projected.Y + 14, 4, Math.Max(4, context.Size.Height - height - 4));
+        var rect = new Rect(x, y, width, height);
+        var fill = Frozen(Color.FromArgb(235, 32, 45, 66));
+        var border = new Pen(Frozen(Color.FromRgb(96, 165, 250)), 1.5);
+        dc.DrawRoundedRectangle(fill, border, rect, 6, 6);
+        var text = new FormattedText(drag.Title, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+            SemiBold, 11, Brushes.White, context.Dpi.PixelsPerDip)
+        {
+            MaxTextWidth = width - 16,
+            MaxLineCount = 1,
+            Trimming = TextTrimming.CharacterEllipsis
+        };
+        dc.DrawText(text, new Point(x + 8, y + (height - text.Height) / 2));
+    }
+
+    private static Brush StatusBrush(KanbanTaskStatus status) => status switch
+    {
+        KanbanTaskStatus.Backlog => Frozen(Color.FromRgb(100, 116, 139)),
+        KanbanTaskStatus.Ready => Frozen(Color.FromRgb(96, 165, 250)),
+        KanbanTaskStatus.Running => Frozen(Color.FromRgb(147, 197, 253)),
+        KanbanTaskStatus.Review => Frozen(Color.FromRgb(251, 191, 36)),
+        KanbanTaskStatus.Done => Frozen(Color.FromRgb(52, 211, 153)),
+        KanbanTaskStatus.Blocked => Frozen(Color.FromRgb(251, 113, 133)),
+        KanbanTaskStatus.Archived => Frozen(Color.FromRgb(148, 163, 184)),
+        _ => Brushes.SlateGray
+    };
+
+    private static SolidColorBrush Frozen(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+
+    private static Pen FrozenPen(Color color, double thickness)
+    {
+        var pen = new Pen(Frozen(color), thickness);
+        pen.Freeze();
+        return pen;
+    }
+}

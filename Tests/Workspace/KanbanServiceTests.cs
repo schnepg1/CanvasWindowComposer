@@ -181,6 +181,20 @@ public class KanbanServiceTests
         Assert.True(rig.Workspace.Kanban.GetBoard(project.Id)!.Tasks.Any());
     }
 
+    [Fact]
+    public void RevisionAdvancesOnlyWhenABoardChangeIsCommitted()
+    {
+        using var harness = new Harness();
+        var project = harness.AddProject();
+        Assert.Equal(0, harness.Service.Revision);
+        Assert.True(harness.Service.CreateTask(project.Id, Draft("Task"), out var taskId).Success);
+        Assert.Equal(1, harness.Service.Revision);
+        Assert.Equal(KanbanError.TaskNotFound, harness.Service.DeleteTask(project.Id, Guid.NewGuid()).Error);
+        Assert.Equal(1, harness.Service.Revision);
+        Assert.True(harness.Service.UpdateTask(project.Id, taskId, Draft("Task"), KanbanTaskStatus.Blocked).Success);
+        Assert.Equal(2, harness.Service.Revision);
+    }
+
     private static KanbanTaskDraft Draft(string title) => new(title, "Description", Array.Empty<Guid>());
 
     private sealed class Harness : IDisposable

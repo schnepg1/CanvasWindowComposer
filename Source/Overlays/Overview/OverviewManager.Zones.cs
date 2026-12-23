@@ -60,6 +60,7 @@ internal sealed partial class OverviewManager
         if (_placeholderWorkspace != null)
         {
             _placeholderWorkspace.Changed -= RefreshPlaceholderTitles;
+            _placeholderWorkspace.Kanban.Changed -= OnKanbanChanged;
             _placeholderWorkspace.ZoneLayoutRecorded -= OnZoneLayoutRecorded;
             _placeholderWorkspace.TemporaryWindowsArrived -= OnTemporaryWindowsArrived;
             _placeholderWorkspace.AdditionalPlacementObstacles = null;
@@ -68,6 +69,8 @@ internal sealed partial class OverviewManager
             _placeholderWorkspace.ArrivalViewportProvider = null;
         }
         _placeholderWorkspace = workspace;
+        _kanbanLayer?.Invalidate();
+        workspace.Kanban.Changed += OnKanbanChanged;
         if (_annotationDocument != null)
         {
             _teamPods = new(workspace, _annotationDocument);
