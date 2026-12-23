@@ -22,12 +22,14 @@ internal sealed class KanbanBoardDragTool(
     Func<CanvasPointer, KanbanInlineCardHit?> probeCard,
     Func<CanvasPointer, KanbanInlineResizeHit?> probeResize,
     Action<KanbanInlineCardHit, CanvasPoint> drop,
-    Action<Guid, double, double> resize) : ICanvasTool
+    Action<Guid, double, double> resize,
+    Action resizeFinished) : ICanvasTool
 {
     private const double DragThreshold = 4;
     private enum DragKind { None, Card, Resize }
 
     private DragKind _kind;
+    private bool _resizeChanged;
     private KanbanInlineCardHit? _source;
     private Guid _resizeZone;
     private double _resizeWidth, _resizeHeight;
@@ -46,6 +48,7 @@ internal sealed class KanbanBoardDragTool(
         if (probeResize(pointer) is { } resizeHit)
         {
             _kind = DragKind.Resize;
+            _resizeChanged = false;
             _resizeZone = resizeHit.ProjectId;
             _resizeWidth = resizeHit.Width;
             _resizeHeight = resizeHit.Height;
@@ -68,6 +71,7 @@ internal sealed class KanbanBoardDragTool(
         {
             double width = _resizeWidth + (pointer.World.X - _start.X);
             double height = _resizeHeight + (pointer.World.Y - _start.Y);
+            _resizeChanged = true;
             resize(_resizeZone, width, height);
             return;
         }
@@ -95,10 +99,13 @@ internal sealed class KanbanBoardDragTool(
 
     public void Cancel()
     {
+        bool resized = _kind == DragKind.Resize && _resizeChanged;
         _kind = DragKind.None;
         _source = null;
         _resizeZone = Guid.Empty;
+        _resizeChanged = false;
         Preview = null;
+        if (resized) resizeFinished();
     }
 
     public CanvasCursor CursorAt(CanvasPointer pointer)

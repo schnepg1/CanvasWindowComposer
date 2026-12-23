@@ -109,7 +109,7 @@ internal sealed partial class OverviewManager
         _dissolutionLayer=new(()=>_appConfig.ReduceStartupMotion || _appConfig.LowQualityMode || _prefersReducedStartupMotion());
         _kanbanLayer = new(projectId => _placeholderWorkspace?.Kanban.GetBoard(projectId),
             PreferredBoardSize, () => _placeholderWorkspace?.Kanban.Revision ?? 0, () => _kanbanBoardDragTool?.Preview);
-        AttachKanban();
+        AttachKanban(path ?? Path.Combine(AppConfig.ConfigDir, "annotations.json"));
         AttachSelection();
         AttachAgentSessions();
         AttachGuidian();

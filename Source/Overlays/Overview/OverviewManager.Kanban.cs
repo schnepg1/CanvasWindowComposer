@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using CanvasDesktop.CanvasView;
 using CanvasDesktop.Kanban;
@@ -10,18 +11,23 @@ namespace CanvasDesktop.Overlays;
 // large enough. The pure layout and text mapping live in Modules/Kanban.
 internal sealed partial class OverviewManager
 {
-    private readonly Dictionary<Guid, KanbanInlineSize> _kanbanBoardSizes = new();
+    private KanbanBoardSizeStore? _kanbanBoardSizes;
     private KanbanBoardDragTool? _kanbanBoardDragTool;
     private ProjectKanbanLayer? _kanbanLayer;
 
-    private void AttachKanban()
+    private void AttachKanban(string annotationPath)
     {
+        string folder = Path.GetDirectoryName(Path.GetFullPath(annotationPath))!;
+        _kanbanBoardSizes = new(Path.Combine(folder, "kanban-board-sizes.json"));
         _kanbanBoardDragTool = new(ProbeInlineKanbanTask, ProbeInlineKanbanResize,
-            DropInlineKanbanTask, ResizeInlineKanban);
+            DropInlineKanbanTask, ResizeInlineKanban, SaveKanbanBoardSizes);
     }
 
     private KanbanInlineSize? PreferredBoardSize(Guid projectId)
-        => _kanbanBoardSizes.TryGetValue(projectId, out var size) ? size : null;
+    {
+        if (_kanbanBoardSizes != null && _kanbanBoardSizes.TryGet(projectId, out var size)) return size;
+        return null;
+    }
 
     private void OnKanbanChanged()
     {
@@ -66,14 +72,21 @@ internal sealed partial class OverviewManager
 
     private void ResizeInlineKanban(Guid projectId, double width, double height)
     {
-        if (_disposed || CurrentMode == OverviewMode.Hidden) return;
+        if (_disposed || CurrentMode == OverviewMode.Hidden || _kanbanBoardSizes == null) return;
         var size = KanbanInlineLayout.ClampPreferredSize(width, height);
         if (_zones?.Items.FirstOrDefault(zone => zone.Id == projectId) is { } zone)
             size = KanbanInlineLayout.ResolveSize(zone.Bounds.W, zone.Bounds.H, size);
-        if (_kanbanBoardSizes.TryGetValue(projectId, out var existing) && existing == size) return;
-        _kanbanBoardSizes[projectId] = size;
+        if (_kanbanBoardSizes.TryGet(projectId, out var existing) && existing == size) return;
+        if (!_kanbanBoardSizes.Set(projectId, size)) return;
         _kanbanLayer?.Invalidate();
         ReconcileVisuals();
+    }
+
+    private void SaveKanbanBoardSizes()
+    {
+        if (_kanbanBoardSizes == null || _kanbanBoardSizes.Save()) return;
+        _annotationError = _kanbanBoardSizes.Status ?? "Kanban board size could not be saved.";
+        RefreshToolPreview();
     }
 
     private void DropInlineKanbanTask(KanbanInlineCardHit source, CanvasPoint world)
