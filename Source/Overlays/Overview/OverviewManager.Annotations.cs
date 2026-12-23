@@ -107,6 +107,9 @@ internal sealed partial class OverviewManager
         catch { }
         _annotationLayer=new(_annotationDocument,_annotationTool,_annotationDesktop,()=>CurrentMode==OverviewMode.Zooming && !IsStartupIntroActive, id => _composerPreviewIds.Contains(id) || _annotationEditor?.CurrentItem.Id == id, () => _windows.Windows.Where(w => !w.ScreenFixed).Select(w => new CanvasRect(w.World.X, w.World.Y, w.World.W, w.World.H)).ToArray(), () => _connectionTool?.Preview, item => _telemetryProvider?.GetReportForCard(item));
         _dissolutionLayer=new(()=>_appConfig.ReduceStartupMotion || _appConfig.LowQualityMode || _prefersReducedStartupMotion());
+        _kanbanLayer = new(projectId => _placeholderWorkspace?.Kanban.GetBoard(projectId),
+            PreferredBoardSize, () => _placeholderWorkspace?.Kanban.Revision ?? 0, () => _kanbanBoardDragTool?.Preview);
+        AttachKanban(path ?? Path.Combine(AppConfig.ConfigDir, "annotations.json"));
         AttachSelection();
         AttachAgentSessions();
         AttachGuidian();
@@ -115,7 +118,7 @@ internal sealed partial class OverviewManager
         _missionCards = new(MissionCards, MissionReport, MissionRuntimeLabel, ResolveCardFolder, IsAgentSessionLive,
             GetAgentTerminal, role => HerdrSessions.FindAgent(role), SampleAgentPlugs, HasAnimatedAgentPlugs,
             card => ResolveCardSkills(card.Layout), _agentRuntime.SummaryFor);
-        _drawingLayers=[_annotationLayer, _missionCards, _dissolutionLayer!, _composerLayer, _selectionLayer!, _interactionLayer!];
+        _drawingLayers=[_kanbanLayer, _annotationLayer, _missionCards, _dissolutionLayer!, _composerLayer, _selectionLayer!, _interactionLayer!];
         _ikigaiLayer ??= new IkigaiOverviewLayer(() => CurrentMode == OverviewMode.Zooming && !IsStartupIntroActive && IsMainDesktop);
         foreach(var pass in _passes)
         {

@@ -213,6 +213,7 @@ internal sealed partial class OverviewManager
         var trayDrop = _trayDrops.RouteRelease(move);
         _trayDrops.Clear();
         if (trayDrop.Kind is AgentTrayDropKind.Tray or AgentTrayDropKind.Blocked) return;
+        if (TryConvertTextCardToKanbanTask(move)) return;
         if (trayDrop.Kind != AgentTrayDropKind.PassiveNode
             && move.Before.Count == 1 && move.Before[0].Key.Kind == CanvasItemKind.Annotation)
         {

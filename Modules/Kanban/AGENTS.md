@@ -10,6 +10,8 @@ UI-free project board schema, lifecycle rules and aggregate operations. Read
 | `KanbanModels.cs` | Versioned persistence schema, detached views and result contracts. |
 | `KanbanRules.cs` | Validation, normalization, dependency DAG and manual transitions. |
 | `KanbanBoardService.cs` | Atomic task create, edit and delete operations on one board. |
+| `KanbanInlineLayout.cs` | Zone size threshold, inline board layout and task hit testing. |
+| `KanbanCardTransfer.cs` | Pure text mapping between canvas text cards and task cards. |
 
 ## Rules
 

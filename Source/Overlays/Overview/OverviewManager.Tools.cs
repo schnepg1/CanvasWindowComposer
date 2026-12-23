@@ -20,6 +20,7 @@ internal sealed partial class OverviewManager
         _tools.SetTool(tool ?? _annotationRouter ?? _zoneTool);
         var attached = new List<IOverviewAnnotationLayer>();
         if (_tutorialLayer != null) attached.Add(_tutorialLayer);
+        if (_kanbanLayer != null) attached.Add(_kanbanLayer);
         if (_annotationLayer != null) attached.Add(_annotationLayer);
         if (_missionCards != null) attached.Add(_missionCards);
         if (_dissolutionLayer != null) attached.Add(_dissolutionLayer);

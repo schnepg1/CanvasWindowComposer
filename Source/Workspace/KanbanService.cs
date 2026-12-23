@@ -28,6 +28,9 @@ internal sealed class KanbanService : IKanbanCommands
 
     public event Action? Changed;
 
+    /// <summary>Increments on every successful in-memory board change so views know to refresh.</summary>
+    public long Revision { get; private set; }
+
     public KanbanBoardView? GetBoard(Guid projectId)
         => FindProject(projectId) == null ? null : KanbanRules.ToView(FindBoard(projectId));
 
@@ -71,6 +74,7 @@ internal sealed class KanbanService : IKanbanCommands
     private KanbanResult Persist(KanbanResult result)
     {
         if (!result.Success) return result;
+        Revision++;
         bool saved = _save();
         Changed?.Invoke();
         return saved ? result : KanbanResult.Failed(KanbanError.PersistenceFailed,

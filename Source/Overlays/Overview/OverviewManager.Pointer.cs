@@ -95,6 +95,13 @@ internal sealed partial class OverviewManager
         if (e.Button == MouseButtons.Left && (HitAgentPlugChrome(pointer, _gestureClock.TickCount64) is { IsGear: false }
             || (e.Clicks > 1 && HitAgentPlugHandle(pointer) != null))) return;
         if (TryInspectMission(pointer, e.Clicks, allowPlugToggle)) return;
+        if (e.Button == MouseButtons.Left && e.Clicks <= 1 && !_tools.Active && _kanbanBoardDragTool != null
+            && _tools.TryBeginTool(pointer, _kanbanBoardDragTool))
+        {
+            ApplyPointerCapture();
+            RefreshToolPreview();
+            return;
+        }
         if (_tools.TryBeginTool(pointer)) { ApplyPointerCapture(); RefreshToolPreview(); return; }
         if (e.Button == MouseButtons.Left)
         {
