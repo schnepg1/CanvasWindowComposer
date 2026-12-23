@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using CanvasDesktop.CanvasView;
 using CanvasDesktop.Kanban;
@@ -9,13 +10,18 @@ namespace CanvasDesktop.Overlays;
 // large enough. The pure layout and text mapping live in Modules/Kanban.
 internal sealed partial class OverviewManager
 {
+    private readonly Dictionary<Guid, KanbanInlineSize> _kanbanBoardSizes = new();
     private KanbanBoardDragTool? _kanbanBoardDragTool;
     private ProjectKanbanLayer? _kanbanLayer;
 
     private void AttachKanban()
     {
-        _kanbanBoardDragTool = new(ProbeInlineKanbanTask, DropInlineKanbanTask);
+        _kanbanBoardDragTool = new(ProbeInlineKanbanTask, ProbeInlineKanbanResize,
+            DropInlineKanbanTask, ResizeInlineKanban);
     }
+
+    private KanbanInlineSize? PreferredBoardSize(Guid projectId)
+        => _kanbanBoardSizes.TryGetValue(projectId, out var size) ? size : null;
 
     private void OnKanbanChanged()
     {
@@ -35,13 +41,39 @@ internal sealed partial class OverviewManager
         // A text card drawn above the board keeps its own drag; the board hit must not steal it.
         if (_annotationTool?.Hit(pointer) != null) return null;
         var world = pointer.World;
-        var zone = InlineKanbanZoneAt(world);
-        if (zone == null) return null;
-        var board = _placeholderWorkspace!.Kanban.GetBoard(zone.Id);
-        if (!KanbanInlineLayout.TryLayout(zone.Bounds.W, zone.Bounds.H, board, out var layout)) return null;
-        if (!layout.Area.Contains(world.X - zone.Bounds.X, world.Y - zone.Bounds.Y)) return null;
-        return layout.FindTask(world.X - zone.Bounds.X, world.Y - zone.Bounds.Y) is { } card
-            ? new KanbanInlineCardHit(zone.Id, card.TaskId, card.Title) : null;
+        if (InlineKanbanBoardAt(world) is not { } boardAt) return null;
+        double localX = world.X - boardAt.Zone.Bounds.X;
+        double localY = world.Y - boardAt.Zone.Bounds.Y;
+        if (boardAt.Layout.HitResizeHandle(localX, localY)) return null;
+        return boardAt.Layout.FindTask(localX, localY) is { } card
+            ? new KanbanInlineCardHit(boardAt.Zone.Id, card.TaskId, card.Title) : null;
+    }
+
+    private KanbanInlineResizeHit? ProbeInlineKanbanResize(CanvasPointer pointer)
+    {
+        if (!CanInteractWithInlineKanban
+            || pointer.Button is not (CanvasPointerButton.Left or CanvasPointerButton.None)
+            || pointer.Modifiers != CanvasModifiers.None) return null;
+        if (_annotationTool?.Hit(pointer) != null) return null;
+        var world = pointer.World;
+        if (InlineKanbanBoardAt(world) is not { } boardAt) return null;
+        double localX = world.X - boardAt.Zone.Bounds.X;
+        double localY = world.Y - boardAt.Zone.Bounds.Y;
+        return boardAt.Layout.HitResizeHandle(localX, localY)
+            ? new KanbanInlineResizeHit(boardAt.Zone.Id, boardAt.Layout.Area.Width, boardAt.Layout.Area.Height)
+            : null;
+    }
+
+    private void ResizeInlineKanban(Guid projectId, double width, double height)
+    {
+        if (_disposed || CurrentMode == OverviewMode.Hidden) return;
+        var size = KanbanInlineLayout.ClampPreferredSize(width, height);
+        if (_zones?.Items.FirstOrDefault(zone => zone.Id == projectId) is { } zone)
+            size = KanbanInlineLayout.ResolveSize(zone.Bounds.W, zone.Bounds.H, size);
+        if (_kanbanBoardSizes.TryGetValue(projectId, out var existing) && existing == size) return;
+        _kanbanBoardSizes[projectId] = size;
+        _kanbanLayer?.Invalidate();
+        ReconcileVisuals();
     }
 
     private void DropInlineKanbanTask(KanbanInlineCardHit source, CanvasPoint world)
@@ -161,7 +193,8 @@ internal sealed partial class OverviewManager
         var zone = InlineKanbanZoneAt(world);
         if (zone == null || _placeholderWorkspace == null) return null;
         var board = _placeholderWorkspace.Kanban.GetBoard(zone.Id);
-        if (!KanbanInlineLayout.TryLayout(zone.Bounds.W, zone.Bounds.H, board, out var layout)) return null;
+        if (!KanbanInlineLayout.TryLayout(zone.Bounds.W, zone.Bounds.H, PreferredBoardSize(zone.Id),
+            board, out var layout)) return null;
         return layout.Area.Contains(world.X - zone.Bounds.X, world.Y - zone.Bounds.Y) ? (zone, layout) : null;
     }
 }

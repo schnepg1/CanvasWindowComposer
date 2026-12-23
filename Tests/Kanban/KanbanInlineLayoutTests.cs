@@ -11,14 +11,14 @@ public class KanbanInlineLayoutTests
     public void BoardIsHiddenBelowTheMinimumZoneSize(double width, double height)
     {
         Assert.False(KanbanInlineLayout.ZoneFits(width, height));
-        Assert.False(KanbanInlineLayout.TryLayout(width, height, null, out _));
+        Assert.False(KanbanInlineLayout.TryLayout(width, height, null, null, out _));
     }
 
     [Fact]
     public void EmptyProjectZoneAtMinimumSizeStillShowsTheStandardColumns()
     {
         Assert.True(KanbanInlineLayout.TryLayout(KanbanInlineLayout.MinimumZoneWidth,
-            KanbanInlineLayout.MinimumZoneHeight, null, out var layout));
+            KanbanInlineLayout.MinimumZoneHeight, null, null, out var layout));
         Assert.Equal(new[]
         {
             KanbanTaskStatus.Backlog, KanbanTaskStatus.Ready, KanbanTaskStatus.Running,
@@ -45,7 +45,7 @@ public class KanbanInlineLayoutTests
         var done = KanbanTestData.Task("Done task", KanbanTaskStatus.Done);
         var archived = KanbanTestData.Task("Archived task", KanbanTaskStatus.Archived);
         var view = KanbanRules.ToView(KanbanTestData.Board(backlog, done, archived))!;
-        Assert.True(KanbanInlineLayout.TryLayout(1200, 600, view, out var layout));
+        Assert.True(KanbanInlineLayout.TryLayout(1200, 600, null, view, out var layout));
         Assert.Contains(layout.Columns, column => column.Status == KanbanTaskStatus.Archived);
         var backlogColumn = layout.Columns.Single(column => column.Status == KanbanTaskStatus.Backlog);
         var card = Assert.Single(backlogColumn.Cards);
@@ -58,7 +58,7 @@ public class KanbanInlineLayoutTests
         Assert.Null(layout.FindTask(layout.Area.X - 5, layout.Area.Y - 5));
 
         var standard = KanbanRules.ToView(KanbanTestData.Board(backlog, done))!;
-        Assert.True(KanbanInlineLayout.TryLayout(1200, 600, standard, out var withoutArchived));
+        Assert.True(KanbanInlineLayout.TryLayout(1200, 600, null, standard, out var withoutArchived));
         Assert.DoesNotContain(withoutArchived.Columns, column => column.Status == KanbanTaskStatus.Archived);
     }
 
@@ -68,7 +68,7 @@ public class KanbanInlineLayoutTests
         var tasks = Enumerable.Range(0, 60).Select(index => KanbanTestData.Task("Task " + index)).ToArray();
         var view = KanbanRules.ToView(KanbanTestData.Board(tasks))!;
         Assert.True(KanbanInlineLayout.TryLayout(KanbanInlineLayout.MinimumZoneWidth,
-            KanbanInlineLayout.MinimumZoneHeight, view, out var layout));
+            KanbanInlineLayout.MinimumZoneHeight, null, view, out var layout));
         var backlog = layout.Columns.Single(column => column.Status == KanbanTaskStatus.Backlog);
         Assert.NotEmpty(backlog.Cards);
         Assert.True(backlog.HiddenTaskCount > 0);
@@ -87,7 +87,7 @@ public class KanbanInlineLayoutTests
         var earliest = KanbanTestData.Task("Earliest", id: Guid.Parse("00000000-0000-0000-0000-000000000003"));
         earliest.CreatedAtUtc = earliest.UpdatedAtUtc = KanbanTestData.Utc.AddMinutes(-1);
         var view = KanbanRules.ToView(KanbanTestData.Board(first, earliest, second))!;
-        Assert.True(KanbanInlineLayout.TryLayout(1200, 600, view, out var layout));
+        Assert.True(KanbanInlineLayout.TryLayout(1200, 600, null, view, out var layout));
         var backlog = layout.Columns.Single(column => column.Status == KanbanTaskStatus.Backlog);
         Assert.Equal(new[] { "Earliest", "First", "Second" }, backlog.Cards.Select(card => card.Title));
     }
@@ -142,6 +142,51 @@ public class KanbanInlineLayoutTests
         var draft = KanbanCardTransfer.FromTextCard(KanbanCardTransfer.ToTextCardText(original));
         Assert.Equal(original.Title, draft.Title);
         Assert.Equal(original.Description, draft.Description);
+    }
+
+    [Fact]
+    public void BoardKeepsASmallDefaultSizeInsteadOfStretchingOverTheProjectArea()
+    {
+        Assert.True(KanbanInlineLayout.TryLayout(2400, 1400, null, null, out var layout));
+        Assert.Equal(KanbanInlineLayout.DefaultBoardWidth, layout.Area.Width);
+        Assert.Equal(KanbanInlineLayout.DefaultBoardHeight, layout.Area.Height);
+        Assert.Equal(KanbanInlineLayout.Padding, layout.Area.X);
+        Assert.Equal(KanbanInlineLayout.Padding, layout.Area.Y);
+        Assert.True(layout.Area.Width < 2400 - KanbanInlineLayout.Padding * 2);
+        Assert.True(layout.Area.Height < 1400 - KanbanInlineLayout.Padding * 2);
+    }
+
+    [Fact]
+    public void ResizedBoardUsesThePreferredSizeAndStaysInsideTheZone()
+    {
+        Assert.True(KanbanInlineLayout.TryLayout(2400, 1400, new KanbanInlineSize(900, 420), null, out var resized));
+        Assert.Equal(900, resized.Area.Width);
+        Assert.Equal(420, resized.Area.Height);
+
+        Assert.True(KanbanInlineLayout.TryLayout(2400, 1400, new KanbanInlineSize(10, 10), null, out var small));
+        Assert.Equal(KanbanInlineLayout.MinimumBoardWidth, small.Area.Width);
+        Assert.Equal(KanbanInlineLayout.MinimumBoardHeight, small.Area.Height);
+
+        Assert.True(KanbanInlineLayout.TryLayout(KanbanInlineLayout.MinimumZoneWidth,
+            KanbanInlineLayout.MinimumZoneHeight, new KanbanInlineSize(5000, 5000), null, out var clamped));
+        Assert.Equal(KanbanInlineLayout.MinimumZoneWidth - KanbanInlineLayout.Padding * 2, clamped.Area.Width);
+        Assert.Equal(KanbanInlineLayout.MinimumZoneHeight - KanbanInlineLayout.Padding * 2, clamped.Area.Height);
+        Assert.True(clamped.Area.X + clamped.Area.Width <= KanbanInlineLayout.MinimumZoneWidth - KanbanInlineLayout.Padding + 0.001);
+        Assert.True(clamped.Area.Y + clamped.Area.Height <= KanbanInlineLayout.MinimumZoneHeight - KanbanInlineLayout.Padding + 0.001);
+    }
+
+    [Fact]
+    public void ResizeHandleSitsInTheBottomRightCornerOfTheBoard()
+    {
+        Assert.True(KanbanInlineLayout.TryLayout(1600, 900, null, null, out var layout));
+        var handle = layout.ResizeHandle;
+        Assert.Equal(KanbanInlineLayout.ResizeHandleSize, handle.Width);
+        Assert.Equal(KanbanInlineLayout.ResizeHandleSize, handle.Height);
+        Assert.Equal(layout.Area.X + layout.Area.Width - KanbanInlineLayout.ResizeHandleSize, handle.X);
+        Assert.Equal(layout.Area.Y + layout.Area.Height - KanbanInlineLayout.ResizeHandleSize, handle.Y);
+        Assert.True(layout.HitResizeHandle(handle.X + 1, handle.Y + 1));
+        Assert.False(layout.HitResizeHandle(layout.Area.X, layout.Area.Y));
+        Assert.Null(layout.FindTask(handle.X + 1, handle.Y + 1));
     }
 
     private static KanbanTaskView TaskView(string title, string description) => new(

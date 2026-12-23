@@ -6,6 +6,9 @@ public readonly record struct KanbanRect(double X, double Y, double Width, doubl
     public bool Contains(double x, double y) => x >= X && y >= Y && x < X + Width && y < Y + Height;
 }
 
+/// <summary>A preferred inline board size in canvas units.</summary>
+public readonly record struct KanbanInlineSize(double Width, double Height);
+
 public readonly record struct KanbanInlineCard(Guid TaskId, string Title, KanbanTaskStatus Status, KanbanRect Rect);
 
 public sealed record KanbanInlineColumn(
@@ -16,7 +19,10 @@ public sealed record KanbanInlineColumn(
     int HiddenTaskCount);
 
 /// <summary>Detached layout for the board drawn inside a project area, shared by paint and hit testing.</summary>
-public sealed record KanbanInlineBoard(KanbanRect Area, IReadOnlyList<KanbanInlineColumn> Columns)
+public sealed record KanbanInlineBoard(
+    KanbanRect Area,
+    IReadOnlyList<KanbanInlineColumn> Columns,
+    KanbanRect ResizeHandle)
 {
     public KanbanInlineCard? FindTask(double localX, double localY)
     {
@@ -26,16 +32,25 @@ public sealed record KanbanInlineBoard(KanbanRect Area, IReadOnlyList<KanbanInli
                     return card;
         return null;
     }
+
+    public bool HitResizeHandle(double localX, double localY)
+        => ResizeHandle.Contains(localX, localY);
 }
 
 /// <summary>
 /// Deterministic inline board layout. A regular project area shows its board as soon as it is
 /// at least <see cref="MinimumZoneWidth"/> wide and <see cref="MinimumZoneHeight"/> high.
+/// The board itself keeps a small size that the user can resize within the area.
 /// </summary>
 public static class KanbanInlineLayout
 {
     public const double MinimumZoneWidth = 840;
     public const double MinimumZoneHeight = 480;
+    public const double DefaultBoardWidth = 720;
+    public const double DefaultBoardHeight = 320;
+    public const double MinimumBoardWidth = 520;
+    public const double MinimumBoardHeight = 220;
+    public const double ResizeHandleSize = 18;
     public const double Padding = 14;
     public const double ColumnGap = 8;
     public const double ColumnPadding = 7;
@@ -71,7 +86,29 @@ public static class KanbanInlineLayout
         => double.IsFinite(zoneWidth) && double.IsFinite(zoneHeight)
             && zoneWidth >= MinimumZoneWidth && zoneHeight >= MinimumZoneHeight;
 
-    public static bool TryLayout(double zoneWidth, double zoneHeight, KanbanBoardView? board, out KanbanInlineBoard layout)
+    /// <summary>Keeps a requested board size inside the allowed range.</summary>
+    public static KanbanInlineSize ClampPreferredSize(double width, double height)
+    {
+        double safeWidth = double.IsFinite(width) ? width : DefaultBoardWidth;
+        double safeHeight = double.IsFinite(height) ? height : DefaultBoardHeight;
+        return new(Math.Max(MinimumBoardWidth, safeWidth), Math.Max(MinimumBoardHeight, safeHeight));
+    }
+
+    /// <summary>Resolves the board size: the preferred size, or the default, clamped to the area inside the zone.</summary>
+    public static KanbanInlineSize ResolveSize(double zoneWidth, double zoneHeight, KanbanInlineSize? preferred)
+    {
+        double availableWidth = Math.Max(1, zoneWidth - Padding * 2);
+        double availableHeight = Math.Max(1, zoneHeight - Padding * 2);
+        var wanted = preferred ?? new KanbanInlineSize(DefaultBoardWidth, DefaultBoardHeight);
+        double width = double.IsFinite(wanted.Width) ? wanted.Width : DefaultBoardWidth;
+        double height = double.IsFinite(wanted.Height) ? wanted.Height : DefaultBoardHeight;
+        return new(
+            Math.Clamp(width, Math.Min(MinimumBoardWidth, availableWidth), availableWidth),
+            Math.Clamp(height, Math.Min(MinimumBoardHeight, availableHeight), availableHeight));
+    }
+
+    public static bool TryLayout(double zoneWidth, double zoneHeight, KanbanInlineSize? preferred,
+        KanbanBoardView? board, out KanbanInlineBoard layout)
     {
         layout = null!;
         if (!ZoneFits(zoneWidth, zoneHeight)) return false;
@@ -79,9 +116,10 @@ public static class KanbanInlineLayout
         var statuses = tasks.Any(task => task.Status == KanbanTaskStatus.Archived)
             ? StandardColumnsWithArchived : StandardColumns;
 
+        var size = ResolveSize(zoneWidth, zoneHeight, preferred);
         double areaX = Padding, areaY = Padding;
-        double areaWidth = zoneWidth - Padding * 2;
-        double areaHeight = zoneHeight - Padding * 2;
+        double areaWidth = size.Width;
+        double areaHeight = size.Height;
         double columnWidth = (areaWidth - ColumnGap * (statuses.Count - 1)) / statuses.Count;
         double bodyHeight = areaHeight - ColumnPadding * 2 - HeaderHeight - HeaderGap;
 
@@ -117,7 +155,11 @@ public static class KanbanInlineLayout
                 columnTasks.Length - visibleCount));
         }
 
-        layout = new KanbanInlineBoard(new KanbanRect(areaX, areaY, areaWidth, areaHeight), columns);
+        var handle = new KanbanRect(
+            areaX + areaWidth - ResizeHandleSize,
+            areaY + areaHeight - ResizeHandleSize,
+            ResizeHandleSize, ResizeHandleSize);
+        layout = new KanbanInlineBoard(new KanbanRect(areaX, areaY, areaWidth, areaHeight), columns, handle);
         return true;
     }
 

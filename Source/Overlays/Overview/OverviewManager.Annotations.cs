@@ -108,7 +108,7 @@ internal sealed partial class OverviewManager
         _annotationLayer=new(_annotationDocument,_annotationTool,_annotationDesktop,()=>CurrentMode==OverviewMode.Zooming && !IsStartupIntroActive, id => _composerPreviewIds.Contains(id) || _annotationEditor?.CurrentItem.Id == id, () => _windows.Windows.Where(w => !w.ScreenFixed).Select(w => new CanvasRect(w.World.X, w.World.Y, w.World.W, w.World.H)).ToArray(), () => _connectionTool?.Preview, item => _telemetryProvider?.GetReportForCard(item));
         _dissolutionLayer=new(()=>_appConfig.ReduceStartupMotion || _appConfig.LowQualityMode || _prefersReducedStartupMotion());
         _kanbanLayer = new(projectId => _placeholderWorkspace?.Kanban.GetBoard(projectId),
-            () => _placeholderWorkspace?.Kanban.Revision ?? 0, () => _kanbanBoardDragTool?.Preview);
+            PreferredBoardSize, () => _placeholderWorkspace?.Kanban.Revision ?? 0, () => _kanbanBoardDragTool?.Preview);
         AttachKanban();
         AttachSelection();
         AttachAgentSessions();

@@ -14,11 +14,13 @@ namespace CanvasDesktop.Overlays;
 /// </summary>
 internal sealed class ProjectKanbanLayer(
     Func<Guid, KanbanBoardView?> boardOf,
+    Func<Guid, KanbanInlineSize?> sizeOf,
     Func<long> revision,
     Func<KanbanInlineDragPreview?>? dragPreview = null) : IOverviewAnnotationLayer
 {
     private static readonly Brush BoardFill = Frozen(Color.FromArgb(242, 22, 33, 51));
     private static readonly Pen BoardBorder = FrozenPen(Color.FromRgb(59, 78, 104), 1.2);
+    private static readonly Pen GripPen = FrozenPen(Color.FromRgb(127, 147, 173), 1.4);
     private static readonly Brush ColumnFill = Frozen(Color.FromRgb(23, 34, 52));
     private static readonly Pen ColumnBorder = FrozenPen(Color.FromRgb(48, 65, 88), 1);
     private static readonly Brush CardFill = Frozen(Color.FromRgb(32, 45, 66));
@@ -61,10 +63,10 @@ internal sealed class ProjectKanbanLayer(
                 board = boardOf(zone.Id);
                 _boards[zone.Id] = board;
             }
-            if (!KanbanInlineLayout.TryLayout(zone.Bounds.W, zone.Bounds.H, board, out _)) continue;
+            if (!KanbanInlineLayout.TryLayout(zone.Bounds.W, zone.Bounds.H, sizeOf(zone.Id), board, out var layout)) continue;
             var rect = context.Project(zone.Bounds);
             if (!viewport.IntersectsWith(rect)) continue;
-            var artwork = ArtworkFor(zone.Id, zone.Bounds.W, zone.Bounds.H, board, context.Dpi.PixelsPerDip);
+            var artwork = ArtworkFor(zone.Id, layout, context.Dpi.PixelsPerDip);
             dc.PushTransform(new TranslateTransform(rect.X, rect.Y));
             dc.PushTransform(new ScaleTransform(scaleX, scaleY));
             dc.DrawDrawing(artwork);
@@ -74,22 +76,21 @@ internal sealed class ProjectKanbanLayer(
         if (dragPreview?.Invoke() is { } drag) DrawDragPreview(dc, context, drag);
     }
 
-    private DrawingGroup ArtworkFor(Guid projectId, double width, double height, KanbanBoardView? board,
-        double pixelsPerDip)
+    private DrawingGroup ArtworkFor(Guid projectId, KanbanInlineBoard layout, double pixelsPerDip)
     {
+        double width = layout.Area.Width;
+        double height = layout.Area.Height;
         if (_artwork.TryGetValue(projectId, out var cached) && cached.Width == width && cached.Height == height
             && cached.PixelsPerDip == pixelsPerDip) return cached.Artwork;
         var drawing = new DrawingGroup();
-        using (var dc = drawing.Open()) PaintBoard(dc, width, height, board, pixelsPerDip);
+        using (var dc = drawing.Open()) PaintBoard(dc, layout, pixelsPerDip);
         drawing.Freeze();
         _artwork[projectId] = (width, height, pixelsPerDip, drawing);
         return drawing;
     }
 
-    private static void PaintBoard(DrawingContext dc, double width, double height, KanbanBoardView? board,
-        double pixelsPerDip)
+    private static void PaintBoard(DrawingContext dc, KanbanInlineBoard layout, double pixelsPerDip)
     {
-        if (!KanbanInlineLayout.TryLayout(width, height, board, out var layout)) return;
         dc.DrawRoundedRectangle(BoardFill, BoardBorder,
             new Rect(layout.Area.X, layout.Area.Y, layout.Area.Width, layout.Area.Height), 7, 7);
         foreach (var column in layout.Columns)
@@ -115,6 +116,18 @@ internal sealed class ProjectKanbanLayer(
                     column.Rect.X + KanbanInlineLayout.ColumnPadding, KanbanInlineLayout.OverflowY(column),
                     column.Rect.Width - KanbanInlineLayout.ColumnPadding * 2, singleLine: true);
             dc.Pop();
+        }
+        PaintResizeHandle(dc, layout.ResizeHandle);
+    }
+
+    private static void PaintResizeHandle(DrawingContext dc, KanbanRect handle)
+    {
+        double right = handle.X + handle.Width - 3;
+        double bottom = handle.Y + handle.Height - 3;
+        for (int step = 1; step <= 3; step++)
+        {
+            double length = step * 4.0;
+            dc.DrawLine(GripPen, new Point(right - length, bottom), new Point(right, bottom - length));
         }
     }
 
