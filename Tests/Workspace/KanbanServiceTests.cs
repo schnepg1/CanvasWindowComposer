@@ -1,8 +1,101 @@
 
+using CanvasDesktop.CanvasView;
+
 namespace CanvasDesktop.Tests;
 
 public class KanbanServiceTests
 {
+    [Fact]
+    public void PositionalTextDropsAndMovesPersistOnceAndRespectDesktopAndBoundaries()
+    {
+        using var harness = new Harness();
+        var project = harness.AddProject().Id;
+        var service = harness.Service;
+        const KanbanTaskStatus status = KanbanTaskStatus.Backlog;
+        Assert.True(service.CreateTask(project, Draft("First"), out var first).Success);
+        Assert.True(service.CreateTaskAtStatus(project, Draft("Second"), status, out var second, 0).Success);
+        Assert.Equal(second, service.GetBoard(project)!.Tasks.First().Id);
+        Assert.True(service.MoveTask(project, second, status, 0).Success);
+        Assert.Equal(KanbanError.InvalidInput, service.CreateTaskAtStatus(project, Draft("Invalid"), status, out _, 3).Error);
+        Assert.Equal(2, harness.Saves);
+        Assert.True(service.MoveTask(project, first, status, 0).Success);
+        Assert.Equal(first, service.GetBoard(project)!.Tasks.First().Id);
+        harness.Desktop = Guid.NewGuid();
+        Assert.Equal(KanbanError.ProjectNotFound, service.MoveTask(project, second, status, 0).Error);
+        Assert.Equal(3, harness.Saves);
+        Assert.Equal(3, harness.Changes);
+    }
+
+    [Fact]
+    public void FullCanvasCannotConsumeDraggedTask()
+    {
+        using var harness = new Harness();
+        var project = harness.AddProject().Id;
+        harness.Service.CreateTask(project, Draft("Keep"), out var id);
+        var hit = new KanbanInlineHit(project, KanbanInlineAction.EditTask, KanbanTaskStatus.Backlog, id, "Keep");
+        CanvasAnnotation Card() => new(Guid.NewGuid(), harness.Desktop, AnnotationKind.Text, new(0, 0), new(300, 160), Text: "Keep");
+        var document = new AnnotationDocument(Enumerable.Range(0, AnnotationDocument.MaximumItems).Select(_ => Card()).ToArray());
+        var result = OverviewManager.TransferTaskToCanvas(harness.Service, hit, document, Card());
+        Assert.Equal(KanbanError.LimitReached, result.Error);
+        Assert.Equal(id, Assert.Single(harness.Service.GetBoard(project)!.Tasks).Id);
+        Assert.Equal(1, harness.Saves);
+        Assert.Equal(0, document.Revision);
+    }
+
+    [Theory]
+    [InlineData(KanbanTaskStatus.Ready)]
+    [InlineData(KanbanTaskStatus.Review)]
+    [InlineData(KanbanTaskStatus.Done)]
+    [InlineData(KanbanTaskStatus.Blocked)]
+    [InlineData(KanbanTaskStatus.Archived)]
+    public void DropCreatesInRequestedColumnWithOneSave(KanbanTaskStatus status)
+    {
+        using var harness = new Harness();
+        var project = harness.AddProject().Id;
+        var rejected = harness.Service.CreateTaskAtStatus(project, Draft("Test"), KanbanTaskStatus.Running, out _);
+        Assert.Equal(KanbanError.ExecutionControlled, rejected.Error);
+        Assert.Empty(harness.Document.KanbanBoards);
+        var result = harness.Service.CreateTaskAtStatus(project, Draft("Test"), status, out var id);
+        Assert.True(result.Success);
+        var task = Assert.Single(harness.Service.GetBoard(project)!.Tasks);
+        Assert.Equal(id, task.Id);
+        Assert.Equal(status, task.Status);
+        Assert.Equal(1, harness.Saves);
+        Assert.Equal(1, harness.Changes);
+    }
+
+    [Fact]
+    public void InlineMovePreservesFieldsAndRejectsOtherProjectsAndInvalidTransitions()
+    {
+        using var harness = new Harness();
+        var project = harness.AddProject().Id;
+        var commands = harness.Service;
+        commands.CreateTask(project, Draft("Pending"), out var prerequisite);
+        commands.CreateTask(project, new("Task", "Body", [prerequisite]), out var id);
+        var board = commands.GetBoard(project)!;
+        var task = board.Tasks.Single(t => t.Id == id);
+        Assert.True(KanbanInlineLayout.TryLayout(1000, 500, null, board, out var layout));
+        KanbanDropTarget Resolve(KanbanTaskStatus status, Guid? target = null)
+        {
+            var rect = status == task.Status
+                ? layout.Columns.Single(column => column.Status == status).Cards.Single(card => card.TaskId == id).Rect
+                : layout.Columns.Single(column => column.Status == status).Rect;
+            return KanbanDropTarget.Resolve(target ?? project, layout, rect.X + 1, rect.Y + 1, project, task);
+        }
+        Assert.NotNull(Resolve(KanbanTaskStatus.Ready).Move(commands, task));
+        Assert.NotNull(Resolve(KanbanTaskStatus.Done).Move(commands, task));
+        Assert.NotNull(Resolve(KanbanTaskStatus.Blocked, Guid.NewGuid()).Move(commands, task));
+        Assert.Null(Resolve(KanbanTaskStatus.Backlog).Move(commands, task));
+        Assert.Equal(2, harness.Saves);
+        Assert.Null(Resolve(KanbanTaskStatus.Blocked).Move(commands, task));
+        Assert.Equal(3, harness.Saves);
+        var moved = commands.GetBoard(project)!.Tasks.Single(t => t.Id == id);
+        Assert.Equal(KanbanTaskStatus.Blocked, moved.Status);
+        Assert.Equal(task.Title, moved.Title);
+        Assert.Equal(task.Description, moved.Description);
+        Assert.Equal(prerequisite, Assert.Single(moved.DependencyIds));
+    }
+
     [Fact]
     public void OpeningOrSearchingDoesNotCreateOrSaveABoard()
     {

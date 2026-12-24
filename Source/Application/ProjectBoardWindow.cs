@@ -36,7 +36,7 @@ internal sealed class ProjectBoardWindow : Window
     private bool _readOnly;
     private Guid? _selectedTaskId;
 
-    public ProjectBoardWindow(IZoneCommands zones, IKanbanCommands commands, Guid projectId)
+    public ProjectBoardWindow(IZoneCommands zones, IKanbanCommands commands, Guid projectId, bool showArchived = false)
     {
         _zones = zones ?? throw new ArgumentNullException(nameof(zones));
         _commands = commands ?? throw new ArgumentNullException(nameof(commands));
@@ -74,6 +74,7 @@ internal sealed class ProjectBoardWindow : Window
         _showArchived = new CheckBox
         {
             Name = "ShowArchived",
+            IsChecked = showArchived,
             Content = "Show archived",
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(18, 0, 8, 0)
@@ -91,7 +92,8 @@ internal sealed class ProjectBoardWindow : Window
 
         var note = new TextBlock
         {
-            Text = "Canvas does not start agents in this phase. Moving a task to Review records work completed outside Canvas.",
+            Text = "Focus a task and press Ctrl+↑ or Ctrl+↓ to change its position. " +
+                "Canvas does not start agents in this phase. Moving a task to Review records work completed outside Canvas.",
             TextWrapping = TextWrapping.Wrap,
             Foreground = ZoneTheme.Brush("#A8B6C9"),
             Margin = new Thickness(20, 12, 20, 0)
@@ -155,15 +157,18 @@ internal sealed class ProjectBoardWindow : Window
         _cards.Clear();
         var statuses = _showArchived.IsChecked == true ? StandardColumns.Append(KanbanTaskStatus.Archived) : StandardColumns;
         foreach (var status in statuses) _columns.Children.Add(BuildColumn(status, tasks));
-        if (restoreTaskFocus && _selectedTaskId is { } selected && _cards.TryGetValue(selected, out var card)) card.Focus();
+        if (restoreTaskFocus && _selectedTaskId is { } selected && _cards.TryGetValue(selected, out var card))
+        {
+            // The new column's ScrollViewer must realize its presenter before the button can receive focus.
+            _columns.UpdateLayout();
+            card.Focus();
+            card.BringIntoView();
+        }
     }
 
     private FrameworkElement BuildColumn(KanbanTaskStatus status, IReadOnlyList<KanbanTaskView> tasks)
     {
-        var columnTasks = tasks.Where(task => task.Status == status)
-            .OrderBy(task => task.CreatedAtUtc)
-            .ThenBy(task => task.Id)
-            .ToArray();
+        var columnTasks = tasks.Where(task => task.Status == status).ToArray();
         var border = new Border
         {
             Name = "KanbanColumn_" + status,
@@ -262,8 +267,32 @@ internal sealed class ProjectBoardWindow : Window
         System.Windows.Automation.AutomationProperties.SetName(card,
             (task.Status == KanbanTaskStatus.Running ? "View read-only running task " : "Edit task ") + task.Title);
         card.Click += (_, _) => OpenTask(task.Id);
+        if (task.Status != KanbanTaskStatus.Running)
+        {
+            System.Windows.Automation.AutomationProperties.SetAcceleratorKey(card, "Ctrl+Up, Ctrl+Down");
+            card.PreviewKeyDown += (_, args) =>
+            {
+                if (Keyboard.Modifiers != ModifierKeys.Control || args.Key is not (Key.Up or Key.Down)) return;
+                args.Handled = true;
+                MoveWithinColumn(task.Id, args.Key == Key.Up ? -1 : 1);
+            };
+        }
         _cards[task.Id] = card;
         return card;
+    }
+
+    internal void MoveWithinColumn(Guid taskId, int direction)
+    {
+        if (_closed || _readOnly || !_cards.ContainsKey(taskId)) return;
+        var tasks = _commands.GetBoard(_projectId)?.Tasks;
+        var task = tasks?.FirstOrDefault(candidate => candidate.Id == taskId);
+        if (task == null || task.Status == KanbanTaskStatus.Running) return;
+        var column = tasks!.Where(candidate => candidate.Status == task.Status).ToList();
+        int destination = column.IndexOf(task) + direction;
+        if (destination < 0 || destination >= column.Count) return;
+        _selectedTaskId = task.Id;
+        var result = _commands.MoveTask(_projectId, task.Id, task.Status, destination);
+        if (!result.Success) _message.Text = result.Message;
     }
 
     private void OpenNewTask() => OpenEditor(null);

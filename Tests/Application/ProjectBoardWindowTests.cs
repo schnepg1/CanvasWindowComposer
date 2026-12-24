@@ -6,6 +6,61 @@ namespace CanvasDesktop.Tests;
 public class ProjectBoardWindowTests
 {
     [Fact]
+    [Trait("Category", "Desktop")]
+    public void RepeatedMovesKeepKeyboardFocusOnTheRecreatedTaskButton()
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            using var harness = new UiHarness();
+            var project = harness.AddProject();
+            harness.AddBoard(project, Enumerable.Range(0, 12).Select(i => KanbanTestData.Task($"Item {i}")).ToArray());
+            var window = new ProjectBoardWindow(harness.Zones, harness.Service, project.Id);
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+                var id = harness.Service.GetBoard(project.Id)!.Tasks[0].Id;
+                Button Card() => Control<Button>(window, "TaskCard_" + id.ToString("N"));
+                Assert.True(Card().Focus());
+                foreach (int direction in new[] { 1, 1, -1 })
+                {
+                    var previous = Card();
+                    window.MoveWithinColumn(id, direction);
+                    Assert.NotSame(previous, Card());
+                    Assert.True(Card().IsKeyboardFocused);
+                }
+                Assert.Equal(id, harness.Service.GetBoard(project.Id)!.Tasks[1].Id);
+            }
+            finally { window.Close(); }
+        });
+
+    [Fact]
+    public void KeyboardOrderingRefreshesCardsAndHonorsEdgesAndRunningLock()
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            using var harness = new UiHarness();
+            var project = harness.AddProject();
+            var running = KanbanTestData.Task("Running", KanbanTaskStatus.Running);
+            harness.AddBoard(project, KanbanTestData.Task("One"), KanbanTestData.Task("Two"), running);
+            var window = new ProjectBoardWindow(harness.Zones, harness.Service, project.Id);
+            Guid[] Order() => Descendants(Column(window, KanbanTaskStatus.Backlog)).OfType<Button>()
+                .Select(button => (Guid)button.Tag).ToArray();
+            try
+            {
+                var before = Order();
+                window.MoveWithinColumn(before[0], -1);
+                window.MoveWithinColumn(before[1], 1);
+                window.MoveWithinColumn(running.Id, -1);
+                Assert.Equal(0, harness.Saves);
+                window.MoveWithinColumn(before[0], 1);
+                Assert.Equal(before.Reverse(), Order());
+                window.MoveWithinColumn(before[0], -1);
+                Assert.Equal(before, Order());
+                Assert.Equal(2, harness.Saves);
+            }
+            finally { window.Close(); }
+        });
+
+    [Fact]
     public void ColumnsGroupAndSortCardsAndArchivedVisibilityIsExplicit()
         => WorkspaceViewTests.OnSta(() =>
         {
@@ -274,14 +329,16 @@ public class ProjectBoardWindowTests
             finally { if (!closed) editor.Close(); }
         });
 
-    [Fact]
-    public void FailedCreateSaveRetriesTheSameTaskWithoutDuplicatingOrExtraNotifications()
+    [Theory]
+    [InlineData(KanbanTaskStatus.Backlog)]
+    [InlineData(KanbanTaskStatus.Review)]
+    public void FailedCreateSaveRetriesTheSameTaskWithoutDuplicatingOrExtraNotifications(KanbanTaskStatus status)
         => WorkspaceViewTests.OnSta(() =>
         {
             using var harness = new UiHarness();
             var project = harness.AddProject();
             harness.SaveResult = false;
-            var editor = new ProjectTaskEditorWindow(harness.Service, project.Id, null);
+            var editor = new ProjectTaskEditorWindow(harness.Service, project.Id, null, initialStatus: status);
             bool closed = false;
             editor.Closed += (_, _) => closed = true;
             try
@@ -306,7 +363,7 @@ public class ProjectBoardWindowTests
                 var task = Assert.Single(harness.Document.KanbanBoards[0].Tasks);
                 Assert.Equal(createdId, task.Id);
                 Assert.Equal("Retained and edited", task.Title);
-                Assert.Equal(KanbanTaskStatus.Backlog, task.Status);
+                Assert.Equal(status, task.Status);
                 Assert.Equal(2, harness.Saves);
                 Assert.Equal(2, harness.Changes);
             }

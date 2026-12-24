@@ -60,9 +60,15 @@ public class WorkspaceApplicationSettingsTests
             {
                 menu.UpdateItem(item with { ExecutablePath = @"C:\Apps\" + executable });
                 var advanced = menu.Items.OfType<Forms.ToolStripMenuItem>().Single(a => a.Text == "Advanced launch settings");
-                var direct = menu.Items.OfType<Forms.ToolStripMenuItem>().Count(a => a.Text!.StartsWith("Choose "));
-                Assert.Equal(executable == "editor.exe" ? 0 : 2, direct);
-                Assert.Equal(executable == "editor.exe" ? 2 : 0, advanced.DropDownItems.Count);
+                var direct = menu.Items.OfType<Forms.ToolStripMenuItem>().Select(action => action.Text).ToArray();
+                var nested = advanced.DropDownItems.OfType<Forms.ToolStripMenuItem>().Select(action => action.Text).ToArray();
+                Assert.Single(direct, label => label == "Choose application to launch…");
+                Assert.DoesNotContain("Choose application to launch…", nested);
+                foreach (var target in new[] { "Choose file to reopen…", "Choose folder to reopen…" })
+                {
+                    Assert.Single(executable == "editor.exe" ? nested : direct, label => label == target);
+                    Assert.DoesNotContain(target, executable == "editor.exe" ? direct : nested);
+                }
             }
         });
 

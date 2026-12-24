@@ -45,7 +45,8 @@ internal sealed class ProjectTaskEditorWindow : Window
         IKanbanCommands commands,
         Guid projectId,
         KanbanBoardView? board,
-        KanbanTaskView? task = null)
+        KanbanTaskView? task = null,
+        KanbanTaskStatus initialStatus = KanbanTaskStatus.Backlog)
     {
         _commands = commands ?? throw new ArgumentNullException(nameof(commands));
         _projectId = projectId;
@@ -77,7 +78,7 @@ internal sealed class ProjectTaskEditorWindow : Window
         System.Windows.Automation.AutomationProperties.SetName(_description, "Task description");
         form.Children.Add(_description);
         form.Children.Add(Label("Status"));
-        PopulateStatuses(task);
+        PopulateStatuses(task, initialStatus);
         System.Windows.Automation.AutomationProperties.SetName(_status, "Task status");
         form.Children.Add(_status);
         form.Children.Add(new TextBlock
@@ -190,15 +191,17 @@ internal sealed class ProjectTaskEditorWindow : Window
     internal Guid CreatedTaskId { get; private set; }
     internal Func<string, bool>? ConfirmDelete { get; set; }
 
-    private void PopulateStatuses(KanbanTaskView? task)
+    private void PopulateStatuses(KanbanTaskView? task, KanbanTaskStatus initialStatus)
     {
-        var current = task?.Status ?? KanbanTaskStatus.Backlog;
-        _status.ItemsSource = new[] { new StatusChoice(current, current + (task == null ? "" : " (current)")) }
-            .Concat(task == null ? Array.Empty<StatusChoice>() : KanbanRules.AllowedTransitions(current)
-                .Select(status => new StatusChoice(status, status.ToString())))
-            .ToArray();
-        _status.SelectedIndex = 0;
-        _status.IsEnabled = task != null && current != KanbanTaskStatus.Running;
+        var current = task?.Status ?? initialStatus;
+        var choices = task == null
+            ? Enum.GetValues<KanbanTaskStatus>().Where(status => status != KanbanTaskStatus.Running)
+            : KanbanRules.AllowedTransitions(current).Prepend(current);
+        var items = choices.Select(status => new StatusChoice(status,
+            status + (task != null && status == current ? " (current)" : ""))).ToArray();
+        _status.ItemsSource = items;
+        _status.SelectedItem = items.FirstOrDefault(item => item.Status == current) ?? items[0];
+        _status.IsEnabled = current != KanbanTaskStatus.Running;
     }
 
     private void Save()
@@ -218,16 +221,16 @@ internal sealed class ProjectTaskEditorWindow : Window
             _title.Text,
             _description.Text,
             _dependencies.Where(pair => pair.Value.IsChecked == true).Select(pair => pair.Key).ToArray());
+        var target = ((StatusChoice)_status.SelectedItem).Status;
         if (_task == null && CreatedTaskId == Guid.Empty)
         {
-            LastResult = _commands.CreateTask(_projectId, draft, out var taskId);
+            LastResult = _commands.CreateTaskAtStatus(_projectId, draft, target, out var taskId);
             CreatedTaskId = taskId;
         }
         else
         {
             // A failed create save already accepted the task in memory; retry that same aggregate.
             var taskId = _task?.Id ?? CreatedTaskId;
-            var target = _task == null ? KanbanTaskStatus.Backlog : ((StatusChoice)_status.SelectedItem).Status;
             LastResult = _commands.UpdateTask(_projectId, taskId, draft, target);
         }
         if (!LastResult.Success)

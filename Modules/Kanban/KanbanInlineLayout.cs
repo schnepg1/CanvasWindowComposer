@@ -16,7 +16,28 @@ public sealed record KanbanInlineColumn(
     KanbanRect Rect,
     KanbanRect HeaderRect,
     IReadOnlyList<KanbanInlineCard> Cards,
-    int HiddenTaskCount);
+    int HiddenTaskCount)
+{
+    // The line tracks the painted gap, but the destination list will no longer contain the dragged card.
+    public (int Index, double LineY) InsertionAt(double localY, Guid? sourceId)
+    {
+        int index = 0;
+        foreach (var card in Cards)
+        {
+            if (localY < card.Rect.Y + card.Rect.Height / 2)
+                return (index, card.Rect.Y - KanbanInlineLayout.CardGap / 2);
+            if (card.TaskId != sourceId) index++;
+        }
+        // Insert before any hidden cards so the last visible gap is meaningful on compact boards.
+        return (index, KanbanInlineLayout.OverflowY(this) - KanbanInlineLayout.CardGap / 2);
+    }
+
+    public KanbanRect? AddButton => Status == KanbanTaskStatus.Running ? null
+        : new(HeaderRect.X + HeaderRect.Width - 18, HeaderRect.Y, 18, HeaderRect.Height);
+
+    public KanbanRect? OverflowButton => HiddenTaskCount == 0 ? null
+        : new(HeaderRect.X, KanbanInlineLayout.OverflowY(this), HeaderRect.Width, KanbanInlineLayout.OverflowHeight);
+}
 
 /// <summary>Detached layout for the board drawn inside a project area, shared by paint and hit testing.</summary>
 public sealed record KanbanInlineBoard(
@@ -24,6 +45,10 @@ public sealed record KanbanInlineBoard(
     IReadOnlyList<KanbanInlineColumn> Columns,
     KanbanRect ResizeHandle)
 {
+    public KanbanInlineColumn? FindColumn(double localX, double localY)
+        => !Area.Contains(localX, localY) || HitResizeHandle(localX, localY) ? null
+            : Columns.FirstOrDefault(column => column.Rect.Contains(localX, localY));
+
     public KanbanInlineCard? FindTask(double localX, double localY)
     {
         foreach (var column in Columns)
@@ -134,10 +159,7 @@ public static class KanbanInlineLayout
             double bodyTop = headerRect.Y + HeaderHeight + HeaderGap;
             double bodyBottom = areaY + areaHeight - ColumnPadding;
 
-            var columnTasks = tasks.Where(task => task.Status == status)
-                .OrderBy(task => task.CreatedAtUtc)
-                .ThenBy(task => task.Id)
-                .ToArray();
+            var columnTasks = tasks.Where(task => task.Status == status).ToArray();
             int capacity = Math.Max(0, (int)Math.Floor((bodyBottom - bodyTop + CardGap) / (CardHeight + CardGap)));
             bool overflow = columnTasks.Length > capacity;
             int visibleCount = overflow ? Math.Max(0, capacity - 1) : Math.Min(capacity, columnTasks.Length);

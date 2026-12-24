@@ -15,9 +15,22 @@ public sealed class KanbanBoardService
         Guid newTaskId,
         DateTimeOffset utcNow,
         out Guid createdTaskId)
+        => CreateTaskAtStatus(draft, KanbanTaskStatus.Backlog, newTaskId, utcNow, out createdTaskId);
+
+    public KanbanResult CreateTaskAtStatus(
+        KanbanTaskDraft draft,
+        KanbanTaskStatus status,
+        Guid newTaskId,
+        DateTimeOffset utcNow,
+        out Guid createdTaskId,
+        int? insertionIndex = null)
     {
         createdTaskId = Guid.Empty;
         if (!ValidAggregate(out var failure)) return failure;
+        if (status == KanbanTaskStatus.Running)
+            return KanbanResult.Failed(KanbanError.ExecutionControlled, "Running is reserved for execution.");
+        if (!Enum.IsDefined(status))
+            return KanbanResult.Failed(KanbanError.InvalidTransition, "Select a valid task status.");
         if (newTaskId == Guid.Empty)
             return KanbanResult.Failed(KanbanError.InvalidInput, "A new task requires a non-empty ID.");
         if (_board.Tasks.Count >= KanbanRules.MaximumTasksPerBoard)
@@ -34,7 +47,7 @@ public sealed class KanbanBoardService
             Id = newTaskId,
             Title = title,
             Description = description,
-            Status = KanbanTaskStatus.Backlog,
+            Status = status,
             DependencyIds = dependencies,
             CreatedAtUtc = timestamp,
             UpdatedAtUtc = timestamp
@@ -44,8 +57,22 @@ public sealed class KanbanBoardService
         if (!KanbanRules.TryValidate(candidate, out var error))
             return KanbanResult.Failed(KanbanError.InvalidInput, error);
 
+        if (status == KanbanTaskStatus.Ready && KanbanRules.UnmetDependencies(candidate, task).Count > 0)
+            return KanbanResult.Failed(KanbanError.DependenciesNotReady,
+                "Every prerequisite must be Done before the task can enter Ready.");
+
+        if (insertionIndex is { } index)
+        {
+            var position = Place(candidate, task, index, out _);
+            if (!position.Success) return position;
+        }
         createdTaskId = newTaskId;
-        _board.Tasks.Add(task);
+        if (insertionIndex == null) _board.Tasks.Add(task);
+        else
+        {
+            _board.SchemaVersion = candidate.SchemaVersion;
+            _board.Tasks = candidate.Tasks;
+        }
         return KanbanResult.Succeeded();
     }
 
@@ -102,8 +129,64 @@ public sealed class KanbanBoardService
         task.Title = title;
         task.Description = description;
         task.DependencyIds = dependencies;
+        // A status edit without a specified drop position appends on manually ordered boards.
+        if (task.Status != targetStatus && _board.SchemaVersion == KanbanRules.OrderedBoardSchemaVersion)
+        {
+            _board.Tasks.Remove(task);
+            _board.Tasks.Add(task);
+        }
         task.Status = targetStatus;
         task.UpdatedAtUtc = timestamp;
+        return KanbanResult.Succeeded();
+    }
+
+    /// <summary>The insertion index is relative to the destination after excluding the moving task.</summary>
+    public KanbanResult MoveTask(Guid taskId, KanbanTaskStatus status, int insertionIndex,
+        DateTimeOffset utcNow, out bool changed)
+    {
+        changed = false;
+        if (!ValidAggregate(out var failure)) return failure;
+        var candidate = KanbanRules.Clone(_board);
+        var task = candidate.Tasks.FirstOrDefault(item => item.Id == taskId);
+        if (task == null) return KanbanResult.Failed(KanbanError.TaskNotFound, "The selected task no longer exists.");
+        if (task.Status == KanbanTaskStatus.Running)
+            return KanbanResult.Failed(KanbanError.ExecutionControlled, "Running is reserved for execution.");
+
+        bool statusChanged = task.Status != status;
+        if (statusChanged)
+        {
+            // Apply the same transition, dependency and timestamp checks used by the task editor.
+            var draft = new KanbanTaskDraft(task.Title, task.Description, task.DependencyIds);
+            var transition = new KanbanBoardService(candidate).UpdateTask(taskId, draft, status, utcNow);
+            if (!transition.Success) return transition;
+        }
+
+        var result = Place(candidate, task, insertionIndex, out bool reordered);
+        if (!result.Success || (!reordered && !statusChanged)) return result;
+        _board.Tasks = candidate.Tasks;
+        _board.SchemaVersion = candidate.SchemaVersion;
+        changed = true;
+        return result;
+    }
+
+    private static KanbanResult Place(KanbanBoard candidate, KanbanTask task, int index, out bool reordered)
+    {
+        reordered = false;
+        var ordered = KanbanRules.DisplayOrder(candidate).ToList();
+        var column = ordered.Where(other => other.Status == task.Status).ToList();
+        if (index < 0 || index >= column.Count)
+            return KanbanResult.Failed(KanbanError.InvalidInput, "That task position is no longer available.");
+        if (column[index] == task) return KanbanResult.Succeeded();
+
+        // Materialize the legacy display order of every column before switching to array order.
+        int first = ordered.IndexOf(column[0]);
+        ordered.Remove(task);
+        ordered.Insert(first + index, task);
+        candidate.Tasks = ordered;
+        candidate.SchemaVersion = KanbanRules.OrderedBoardSchemaVersion;
+        if (!KanbanRules.TryValidate(candidate, out var error))
+            return KanbanResult.Failed(KanbanError.InvalidBoard, error);
+        reordered = true;
         return KanbanResult.Succeeded();
     }
 

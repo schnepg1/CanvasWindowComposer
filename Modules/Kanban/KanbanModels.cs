@@ -16,7 +16,7 @@ public enum KanbanTaskStatus
 
 public sealed class KanbanBoard
 {
-    public int SchemaVersion { get; set; } = KanbanRules.CurrentBoardSchemaVersion;
+    public int SchemaVersion { get; set; } = KanbanRules.DefaultBoardSchemaVersion;
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid ProjectId { get; set; }
     public List<KanbanTask> Tasks { get; set; } = new();

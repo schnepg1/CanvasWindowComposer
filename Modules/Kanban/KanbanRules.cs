@@ -4,7 +4,9 @@ namespace CanvasDesktop.Kanban;
 
 public static class KanbanRules
 {
-    public const int CurrentBoardSchemaVersion = 1;
+    // Default boards keep the original contract until a position cannot be represented by creation order.
+    public const int DefaultBoardSchemaVersion = 1;
+    public const int OrderedBoardSchemaVersion = 2;
     public const int MaximumTasksPerBoard = 2000;
     public const int MaximumDependenciesPerTask = 64;
     public const int MaximumTitleLength = 200;
@@ -47,14 +49,20 @@ public static class KanbanRules
         };
     }
 
+    internal static IEnumerable<KanbanTask> DisplayOrder(KanbanBoard board)
+    {
+        // OrderBy is stable, so schema 2 retains the saved order within each column.
+        var grouped = (board.Tasks ?? []).OrderBy(task => task.Status);
+        return board.SchemaVersion == OrderedBoardSchemaVersion
+            ? grouped : grouped.ThenBy(task => task.CreatedAtUtc).ThenBy(task => task.Id);
+    }
+
     public static KanbanBoardView? ToView(KanbanBoard? board)
     {
         if (board == null) return null;
         var tasks = board.Tasks ?? new List<KanbanTask>();
         var byId = tasks.Where(task => task != null).ToDictionary(task => task.Id);
-        var views = tasks.OrderBy(task => task.Status)
-            .ThenBy(task => task.CreatedAtUtc)
-            .ThenBy(task => task.Id)
+        var views = DisplayOrder(board)
             .Select(task => new KanbanTaskView(
                 task.Id,
                 task.Title,
@@ -80,7 +88,7 @@ public static class KanbanRules
     public static bool TryValidate(KanbanBoard? board, out string error)
     {
         if (board == null) return Invalid("The board is missing.", out error);
-        if (board.SchemaVersion != CurrentBoardSchemaVersion)
+        if (board.SchemaVersion is not (DefaultBoardSchemaVersion or OrderedBoardSchemaVersion))
             return Invalid("The board schema version is not supported.", out error);
         if (board.Id == Guid.Empty || board.ProjectId == Guid.Empty)
             return Invalid("Board and project IDs must not be empty.", out error);

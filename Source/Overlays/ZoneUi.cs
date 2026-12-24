@@ -25,6 +25,7 @@ internal sealed class ZoneUi : IDisposable
         _overview.AttachZones(workspace.Zones);
         _overview.AttachPlaceholderWorkspace(workspace);
         _overview.ZonePanelRequested += Show;
+        _overview.KanbanClickRequested += OpenInlineKanban;
         _overview.ZoneDrawn += OnZoneDrawn;
         _overview.ZoneMoveRequested += OnZoneMoveRequested;
         _overview.ZoneResizeRequested += OnZoneResizeRequested;
@@ -54,6 +55,22 @@ internal sealed class ZoneUi : IDisposable
 
     private void ChooseProjectFolder(Guid id)
         => WorkspaceDialogs.ChooseProjectFolder(null, _workspace, id, report: msg => _window?.Report(msg), wpfOwner: _window);
+
+    private void OpenInlineKanban(KanbanInlineHit hit)
+    {
+        if (_disposed || !_workspace.Zones.Items.Any(zone =>
+            zone.Id == hit.ProjectId && !zone.IsMission && !zone.IsTemporaryArea)) return;
+        var board = _workspace.Kanban.GetBoard(hit.ProjectId);
+        if (hit.Action == KanbanInlineAction.OpenBoard)
+        {
+            _overview.ShowKanbanDialog(new ProjectBoardWindow(_workspace.Zones, _workspace.Kanban, hit.ProjectId,
+                showArchived: hit.Status == KanbanTaskStatus.Archived));
+            return;
+        }
+        var task = board?.Tasks.FirstOrDefault(candidate => candidate.Id == hit.TaskId);
+        if (hit.Action == KanbanInlineAction.EditTask && task == null) return;
+        _overview.ShowKanbanDialog(new ProjectTaskEditorWindow(_workspace.Kanban, hit.ProjectId, board, task, hit.Status));
+    }
 
     private void OpenBoard(Guid id)
     {
@@ -110,6 +127,7 @@ internal sealed class ZoneUi : IDisposable
         if (_disposed) return;
         _disposed = true;
         _overview.ZonePanelRequested -= Show;
+        _overview.KanbanClickRequested -= OpenInlineKanban;
         _overview.ZoneDrawn -= OnZoneDrawn;
         _overview.ZoneMoveRequested -= OnZoneMoveRequested;
         _overview.ZoneResizeRequested -= OnZoneResizeRequested;
