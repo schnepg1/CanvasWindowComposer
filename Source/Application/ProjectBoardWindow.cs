@@ -159,6 +159,8 @@ internal sealed class ProjectBoardWindow : Window
         foreach (var status in statuses) _columns.Children.Add(BuildColumn(status, tasks));
         if (restoreTaskFocus && _selectedTaskId is { } selected && _cards.TryGetValue(selected, out var card))
         {
+            // The new column's ScrollViewer must realize its presenter before the button can receive focus.
+            _columns.UpdateLayout();
             card.Focus();
             card.BringIntoView();
         }

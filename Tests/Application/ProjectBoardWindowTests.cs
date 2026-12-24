@@ -6,6 +6,34 @@ namespace CanvasDesktop.Tests;
 public class ProjectBoardWindowTests
 {
     [Fact]
+    [Trait("Category", "Desktop")]
+    public void RepeatedMovesKeepKeyboardFocusOnTheRecreatedTaskButton()
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            using var harness = new UiHarness();
+            var project = harness.AddProject();
+            harness.AddBoard(project, Enumerable.Range(0, 12).Select(i => KanbanTestData.Task($"Item {i}")).ToArray());
+            var window = new ProjectBoardWindow(harness.Zones, harness.Service, project.Id);
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+                var id = harness.Service.GetBoard(project.Id)!.Tasks[0].Id;
+                Button Card() => Control<Button>(window, "TaskCard_" + id.ToString("N"));
+                Assert.True(Card().Focus());
+                foreach (int direction in new[] { 1, 1, -1 })
+                {
+                    var previous = Card();
+                    window.MoveWithinColumn(id, direction);
+                    Assert.NotSame(previous, Card());
+                    Assert.True(Card().IsKeyboardFocused);
+                }
+                Assert.Equal(id, harness.Service.GetBoard(project.Id)!.Tasks[1].Id);
+            }
+            finally { window.Close(); }
+        });
+
+    [Fact]
     public void KeyboardOrderingRefreshesCardsAndHonorsEdgesAndRunningLock()
         => WorkspaceViewTests.OnSta(() =>
         {
