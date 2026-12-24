@@ -36,7 +36,7 @@ internal sealed class ProjectBoardWindow : Window
     private bool _readOnly;
     private Guid? _selectedTaskId;
 
-    public ProjectBoardWindow(IZoneCommands zones, IKanbanCommands commands, Guid projectId)
+    public ProjectBoardWindow(IZoneCommands zones, IKanbanCommands commands, Guid projectId, bool showArchived = false)
     {
         _zones = zones ?? throw new ArgumentNullException(nameof(zones));
         _commands = commands ?? throw new ArgumentNullException(nameof(commands));
@@ -74,6 +74,7 @@ internal sealed class ProjectBoardWindow : Window
         _showArchived = new CheckBox
         {
             Name = "ShowArchived",
+            IsChecked = showArchived,
             Content = "Show archived",
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(18, 0, 8, 0)

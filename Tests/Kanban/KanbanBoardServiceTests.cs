@@ -4,6 +4,22 @@ namespace CanvasDesktop.Tests;
 
 public class KanbanBoardServiceTests
 {
+    [Theory]
+    [InlineData(KanbanTaskStatus.Ready, KanbanError.DependenciesNotReady)]
+    [InlineData(KanbanTaskStatus.Running, KanbanError.ExecutionControlled)]
+    [InlineData((KanbanTaskStatus)42, KanbanError.InvalidTransition)]
+    public void RejectedInitialStatusDoesNotMutateBoard(KanbanTaskStatus status, KanbanError error)
+    {
+        var prerequisite = KanbanTestData.Task("Pending");
+        var board = KanbanTestData.Board(prerequisite);
+        var before = Snapshot(board);
+        var result = new KanbanBoardService(board).CreateTaskAtStatus(
+            new("Task", "", [prerequisite.Id]), status, Guid.NewGuid(), KanbanTestData.Utc, out var created);
+        Assert.Equal(error, result.Error);
+        Assert.Equal(Guid.Empty, created);
+        Assert.Equal(before, Snapshot(board));
+    }
+
     [Fact]
     public void CreateNormalizesInputAndStartsInBacklog()
     {

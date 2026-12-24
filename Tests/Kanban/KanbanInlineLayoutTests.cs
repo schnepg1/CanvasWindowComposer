@@ -4,6 +4,33 @@ namespace CanvasDesktop.Tests;
 
 public class KanbanInlineLayoutTests
 {
+    [Fact]
+    public void ColumnHitsRespectGapsGripAndInlineActions()
+    {
+        var tasks = Enumerable.Range(0, 20).Select(i => KanbanTestData.Task($"Item {i}", KanbanTaskStatus.Archived)).ToArray();
+        var board = KanbanRules.ToView(KanbanTestData.Board(tasks))!;
+        Assert.True(KanbanInlineLayout.TryLayout(900, 600, new(520, 220), board, out var layout));
+        Assert.Null(layout.FindColumn(layout.ResizeHandle.X, layout.ResizeHandle.Y));
+        foreach (var column in layout.Columns)
+        {
+            Assert.Same(column, layout.FindColumn(column.Rect.X, column.Rect.Y));
+            Assert.Null(layout.FindColumn(column.Rect.X + column.Rect.Width + 1, column.Rect.Y));
+            if (column.Status == KanbanTaskStatus.Running) Assert.Null(column.AddButton);
+            else
+            {
+                var add = column.AddButton!.Value;
+                var hit = KanbanInlineHit.At(board.ProjectId, layout, add.X, add.Y);
+                Assert.Equal(KanbanInlineAction.AddTask, hit!.Action);
+                Assert.Equal(column.Status, hit.Status);
+            }
+        }
+        var archived = layout.Columns.Last();
+        var more = archived.OverflowButton!.Value;
+        Assert.Equal(KanbanInlineAction.OpenBoard, KanbanInlineHit.At(board.ProjectId, layout, more.X, more.Y)!.Action);
+        var card = archived.Cards.First();
+        Assert.Equal(card.TaskId, KanbanInlineHit.At(board.ProjectId, layout, card.Rect.X, card.Rect.Y)!.TaskId);
+    }
+
     [Theory]
     [InlineData(KanbanInlineLayout.MinimumZoneWidth - 1, KanbanInlineLayout.MinimumZoneHeight)]
     [InlineData(KanbanInlineLayout.MinimumZoneWidth, KanbanInlineLayout.MinimumZoneHeight - 1)]

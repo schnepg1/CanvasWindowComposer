@@ -16,8 +16,11 @@ internal sealed class ProjectKanbanLayer(
     Func<Guid, KanbanBoardView?> boardOf,
     Func<Guid, KanbanInlineSize?> sizeOf,
     Func<long> revision,
-    Func<KanbanInlineDragPreview?>? dragPreview = null) : IOverviewAnnotationLayer
+    Func<KanbanInlineDragPreview?>? dragPreview = null,
+    Func<KanbanDropTarget?>? dropPreview = null) : IOverviewAnnotationLayer
 {
+    private static readonly Pen DropAllowed = FrozenPen(Color.FromRgb(52, 211, 153), 2.5);
+    private static readonly Pen DropBlocked = FrozenPen(Color.FromRgb(251, 113, 133), 2.5);
     private static readonly Brush BoardFill = Frozen(Color.FromArgb(242, 22, 33, 51));
     private static readonly Pen BoardBorder = FrozenPen(Color.FromRgb(59, 78, 104), 1.2);
     private static readonly Pen GripPen = FrozenPen(Color.FromRgb(127, 147, 173), 1.4);
@@ -53,6 +56,7 @@ internal sealed class ProjectKanbanLayer(
         double scaleY = context.View.Zoom / context.Dpi.DpiScaleY;
         if (scaleX <= 0 || scaleY <= 0) return;
         var viewport = new Rect(-32, -32, context.Size.Width + 64, context.Size.Height + 64);
+        var target = dropPreview?.Invoke();
         foreach (var zone in context.Frame.Zones)
         {
             if (zone.IsMission || zone.IsTemporaryArea) continue;
@@ -70,10 +74,35 @@ internal sealed class ProjectKanbanLayer(
             dc.PushTransform(new TranslateTransform(rect.X, rect.Y));
             dc.PushTransform(new ScaleTransform(scaleX, scaleY));
             dc.DrawDrawing(artwork);
+            if (target?.ProjectId == zone.Id)
+            {
+                var bounds = target.Column?.Rect ?? layout.Area;
+                var pen = target.Error == null ? DropAllowed : DropBlocked;
+                dc.DrawRoundedRectangle(null, pen, new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height), 5, 5);
+            }
             dc.Pop();
             dc.Pop();
+            if (target?.ProjectId == zone.Id && target.Error is { } error)
+            {
+                var area = layout.Area;
+                var projected = new Rect(rect.X + area.X * scaleX, rect.Y + area.Y * scaleY,
+                    area.Width * scaleX, area.Height * scaleY);
+                DrawDropError(dc, context, projected, error);
+            }
         }
         if (dragPreview?.Invoke() is { } drag) DrawDragPreview(dc, context, drag);
+    }
+
+    private static void DrawDropError(DrawingContext dc, OverviewAnnotationContext context, Rect board, string error)
+    {
+        if (!board.IntersectsWith(new Rect(context.Size))) return;
+        var label = new FormattedText(error, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+            SemiBold, 12, CardText, context.Dpi.PixelsPerDip) { MaxTextWidth = Math.Max(1, context.Size.Width - 32) };
+        double width = label.Width + 20, height = label.Height + 12;
+        double x = Math.Clamp(board.Left, 4, Math.Max(4, context.Size.Width - width - 4));
+        double y = board.Bottom + height + 12 <= context.Size.Height ? board.Bottom + 6 : Math.Max(4, board.Top - height - 6);
+        dc.DrawRoundedRectangle(BoardFill, DropBlocked, new Rect(x, y, width, height), 5, 5);
+        dc.DrawText(label, new Point(x + 10, y + 6));
     }
 
     private DrawingGroup ArtworkFor(Guid projectId, KanbanInlineBoard layout, double pixelsPerDip)
@@ -100,8 +129,16 @@ internal sealed class ProjectKanbanLayer(
             dc.PushClip(new RectangleGeometry(new Rect(column.Rect.X, column.Rect.Y,
                 column.Rect.Width, column.Rect.Height)));
             string heading = $"{column.Status} · {column.Cards.Count + column.HiddenTaskCount}";
-            DrawText(dc, heading, 9.0, HeaderText, SemiBold, pixelsPerDip,
-                column.HeaderRect.X, column.HeaderRect.Y + 4, column.HeaderRect.Width, singleLine: true);
+            double headingWidth = column.HeaderRect.Width;
+            if (column.AddButton is { } add)
+            {
+                headingWidth -= add.Width;
+                dc.DrawRoundedRectangle(CardFill, CardBorder, new Rect(add.X, add.Y + 2, add.Width, add.Height - 4), 4, 4);
+                DrawText(dc, "+", 13, OverflowText, SemiBold, pixelsPerDip, add.X + 3, add.Y + 1, add.Width, singleLine: true);
+                if (headingWidth < 55) heading = column.Status.ToString();
+            }
+            DrawText(dc, heading, headingWidth < 45 ? 8 : 9, HeaderText, SemiBold, pixelsPerDip,
+                column.HeaderRect.X, column.HeaderRect.Y + 4, headingWidth, singleLine: true);
             double bodyTop = column.HeaderRect.Y + KanbanInlineLayout.HeaderHeight + KanbanInlineLayout.HeaderGap;
             if (column.Cards.Count == 0 && column.HiddenTaskCount == 0)
             {
@@ -111,10 +148,9 @@ internal sealed class ProjectKanbanLayer(
             }
             foreach (var card in column.Cards)
                 PaintCard(dc, card, pixelsPerDip);
-            if (column.HiddenTaskCount > 0)
-                DrawText(dc, $"+{column.HiddenTaskCount} more", 8.2, OverflowText, SemiBold, pixelsPerDip,
-                    column.Rect.X + KanbanInlineLayout.ColumnPadding, KanbanInlineLayout.OverflowY(column),
-                    column.Rect.Width - KanbanInlineLayout.ColumnPadding * 2, singleLine: true);
+            if (column.OverflowButton is { } more)
+                DrawText(dc, $"+{column.HiddenTaskCount} more ›", 9, OverflowText, SemiBold, pixelsPerDip,
+                    more.X, more.Y, more.Width, singleLine: true);
             dc.Pop();
         }
         PaintResizeHandle(dc, layout.ResizeHandle);

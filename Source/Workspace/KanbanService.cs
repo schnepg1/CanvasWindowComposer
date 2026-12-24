@@ -35,6 +35,9 @@ internal sealed class KanbanService : IKanbanCommands
         => FindProject(projectId) == null ? null : KanbanRules.ToView(FindBoard(projectId));
 
     public KanbanResult CreateTask(Guid projectId, KanbanTaskDraft draft, out Guid taskId)
+        => CreateTaskAtStatus(projectId, draft, KanbanTaskStatus.Backlog, out taskId);
+
+    public KanbanResult CreateTaskAtStatus(Guid projectId, KanbanTaskDraft draft, KanbanTaskStatus status, out Guid taskId)
     {
         taskId = Guid.Empty;
         if (FindProject(projectId) == null) return ProjectNotFound();
@@ -43,7 +46,7 @@ internal sealed class KanbanService : IKanbanCommands
         var creatingBoard = board == null;
         if (creatingBoard)
             board = new KanbanBoard { Id = _newId(), ProjectId = projectId };
-        var result = new KanbanBoardService(board!).CreateTask(draft, _newId(), _utcNow(), out taskId);
+        var result = new KanbanBoardService(board!).CreateTaskAtStatus(draft, status, _newId(), _utcNow(), out taskId);
         if (!result.Success) return result;
         if (creatingBoard) _document.KanbanBoards.Add(board!);
         return Persist(result);

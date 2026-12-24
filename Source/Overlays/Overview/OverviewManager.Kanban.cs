@@ -19,7 +19,7 @@ internal sealed partial class OverviewManager
     {
         string folder = Path.GetDirectoryName(Path.GetFullPath(annotationPath))!;
         _kanbanBoardSizes = new(Path.Combine(folder, "kanban-board-sizes.json"));
-        _kanbanBoardDragTool = new(ProbeInlineKanbanTask, ProbeInlineKanbanResize,
+        _kanbanBoardDragTool = new(ProbeInlineKanbanHit, ProbeInlineKanbanResize, QueueKanbanClick,
             DropInlineKanbanTask, ResizeInlineKanban, SaveKanbanBoardSizes);
     }
 
@@ -40,7 +40,7 @@ internal sealed partial class OverviewManager
         && CurrentMode == OverviewMode.Zooming && !IsStartupIntroActive
         && _annotationTool?.Mode is AnnotationMode.Select or AnnotationMode.Navigate;
 
-    private KanbanInlineCardHit? ProbeInlineKanbanTask(CanvasPointer pointer)
+    private KanbanInlineHit? ProbeInlineKanbanHit(CanvasPointer pointer)
     {
         if (!CanInteractWithInlineKanban || pointer.Button != CanvasPointerButton.Left
             || pointer.Modifiers != CanvasModifiers.None) return null;
@@ -50,9 +50,35 @@ internal sealed partial class OverviewManager
         if (InlineKanbanBoardAt(world) is not { } boardAt) return null;
         double localX = world.X - boardAt.Zone.Bounds.X;
         double localY = world.Y - boardAt.Zone.Bounds.Y;
-        if (boardAt.Layout.HitResizeHandle(localX, localY)) return null;
-        return boardAt.Layout.FindTask(localX, localY) is { } card
-            ? new KanbanInlineCardHit(boardAt.Zone.Id, card.TaskId, card.Title) : null;
+        return KanbanInlineHit.At(boardAt.Zone.Id, boardAt.Layout, localX, localY);
+    }
+
+    internal event Action<KanbanInlineHit>? KanbanClickRequested;
+    private System.Windows.Window? _kanbanDialog;
+
+    private void QueueKanbanClick(KanbanInlineHit hit)
+    {
+        // The pointer host releases native capture after PointerUp returns.
+        if (_passes.Count == 0 || _passes[0].IsDisposed) return;
+        _passes[0].BeginInvoke((Action)(() =>
+        {
+            if (_disposed || !CanInteractWithInlineKanban || _tools.Active || HasBlockingModalOrDropdownUi) return;
+            KanbanClickRequested?.Invoke(hit);
+        }));
+    }
+
+    internal void ShowKanbanDialog(System.Windows.Window dialog)
+    {
+        var helper = new System.Windows.Interop.WindowInteropHelper(dialog);
+        if (CanvasPanelOwner != IntPtr.Zero) helper.Owner = CanvasPanelOwner;
+        _kanbanDialog = dialog;
+        const string layer = "InlineKanbanDialog";
+        _layerCoordinator.Register(CanvasLayerTier.ModalDialogs, layer,
+            () => CanvasZOrder.PlaceAtCeiling(helper.Handle, ShouldClampCanvasPanelsBelowTaskbar),
+            () => dialog.IsVisible);
+        dialog.Loaded += (_, _) => _layerCoordinator.RaiseAbove(CanvasLayerTier.ContextPopups);
+        try { dialog.ShowDialog(); }
+        finally { _layerCoordinator.Unregister(layer); _kanbanDialog = null; }
     }
 
     private KanbanInlineResizeHit? ProbeInlineKanbanResize(CanvasPointer pointer)
@@ -89,15 +115,39 @@ internal sealed partial class OverviewManager
         RefreshToolPreview();
     }
 
-    private void DropInlineKanbanTask(KanbanInlineCardHit source, CanvasPoint world)
+    private KanbanDropTarget? KanbanDropAt(CanvasPoint world, Guid? sourceProject = null, KanbanTaskView? task = null)
+    {
+        if (InlineKanbanBoardAt(world) is not { } target) return null;
+        return KanbanDropTarget.Resolve(target.Zone.Id, target.Layout,
+            world.X - target.Zone.Bounds.X, world.Y - target.Zone.Bounds.Y, sourceProject, task);
+    }
+
+    private KanbanDropTarget? PreviewKanbanDrop()
+    {
+        if (_kanbanBoardDragTool?.Preview is { } drag)
+        {
+            var task = _placeholderWorkspace?.Kanban.GetBoard(drag.ProjectId)?.Tasks
+                .FirstOrDefault(candidate => candidate.Id == drag.TaskId);
+            return KanbanDropAt(drag.World, drag.ProjectId, task);
+        }
+        return _selectionTool?.MovePreview is { DropPoint: { } world } move && KanbanTextSource(move) != null
+            ? KanbanDropAt(world) : null;
+    }
+
+    private void DropInlineKanbanTask(KanbanInlineHit source, CanvasPoint world)
     {
         if (CurrentMode != OverviewMode.Zooming || _annotationDocument == null || _placeholderWorkspace == null) return;
-        if (InlineKanbanBoardAt(world) is { } boardAt && boardAt.Zone.Id == source.ProjectId) return;
         var board = _placeholderWorkspace.Kanban.GetBoard(source.ProjectId);
         var task = board?.Tasks.FirstOrDefault(candidate => candidate.Id == source.TaskId);
         if (task == null)
         {
             _annotationError = "The selected task no longer exists.";
+            RefreshToolPreview();
+            return;
+        }
+        if (KanbanDropAt(world, source.ProjectId, task) is { } target)
+        {
+            _annotationError = target.Move(_placeholderWorkspace.Kanban, task);
             RefreshToolPreview();
             return;
         }
@@ -148,25 +198,36 @@ internal sealed partial class OverviewManager
         _annotationTool?.Select(item.Id);
     }
 
-    /// <summary>Turns a dragged text card into a Backlog task when dropped on an inline board.</summary>
-    private bool TryConvertTextCardToKanbanTask(CanvasSelectionMove move)
+    private CanvasAnnotation? KanbanTextSource(CanvasSelectionMove move)
     {
-        if (_annotationDocument == null || _placeholderWorkspace == null || move.Before.Count != 1) return false;
+        if (_annotationDocument == null || move.Before.Count != 1) return null;
         var before = move.Before[0];
-        if (before.Key.Kind != CanvasItemKind.Annotation) return false;
+        if (before.Key.Kind != CanvasItemKind.Annotation) return null;
         var desktop = _annotationDesktop();
         var textCard = _annotationDocument.Items.FirstOrDefault(item => item.Id == before.Key.Id
             && item.DesktopId == desktop && item.Kind == AnnotationKind.Text
             && item.AgentTaskId.Length == 0 && item.AgentRole.Length == 0
             && !item.InInventory && !HiddenByPlugDocking(item));
-        if (textCard == null || string.IsNullOrWhiteSpace(textCard.Text)) return false;
+        return string.IsNullOrWhiteSpace(textCard?.Text) ? null : textCard;
+    }
+
+    private bool TryConvertTextCardToKanbanTask(CanvasSelectionMove move)
+    {
+        if (_placeholderWorkspace == null || KanbanTextSource(move) is not { } textCard) return false;
+        var desktop = _annotationDesktop();
         var bounds = new CanvasRect(textCard.Bounds.X + move.Dx, textCard.Bounds.Y + move.Dy,
             textCard.Bounds.Width, textCard.Bounds.Height);
         var dropPoint = move.DropPoint ?? CanvasSelection.Center(bounds);
-        if (InlineKanbanBoardAt(dropPoint) is not { } target) return false;
+        if (KanbanDropAt(dropPoint) is not { } target) return false;
+        if (target.Error != null || target.Column == null)
+        {
+            _annotationError = target.Error;
+            RefreshToolPreview();
+            return true;
+        }
 
         var draft = KanbanCardTransfer.FromTextCard(textCard.Text);
-        var result = _placeholderWorkspace.Kanban.CreateTask(target.Zone.Id, draft, out _);
+        var result = _placeholderWorkspace.Kanban.CreateTaskAtStatus(target.ProjectId, draft, target.Column.Status, out _);
         if (!result.Success && result.Error != KanbanError.PersistenceFailed)
         {
             _annotationError = result.Message;

@@ -274,14 +274,16 @@ public class ProjectBoardWindowTests
             finally { if (!closed) editor.Close(); }
         });
 
-    [Fact]
-    public void FailedCreateSaveRetriesTheSameTaskWithoutDuplicatingOrExtraNotifications()
+    [Theory]
+    [InlineData(KanbanTaskStatus.Backlog)]
+    [InlineData(KanbanTaskStatus.Review)]
+    public void FailedCreateSaveRetriesTheSameTaskWithoutDuplicatingOrExtraNotifications(KanbanTaskStatus status)
         => WorkspaceViewTests.OnSta(() =>
         {
             using var harness = new UiHarness();
             var project = harness.AddProject();
             harness.SaveResult = false;
-            var editor = new ProjectTaskEditorWindow(harness.Service, project.Id, null);
+            var editor = new ProjectTaskEditorWindow(harness.Service, project.Id, null, initialStatus: status);
             bool closed = false;
             editor.Closed += (_, _) => closed = true;
             try
@@ -306,7 +308,7 @@ public class ProjectBoardWindowTests
                 var task = Assert.Single(harness.Document.KanbanBoards[0].Tasks);
                 Assert.Equal(createdId, task.Id);
                 Assert.Equal("Retained and edited", task.Title);
-                Assert.Equal(KanbanTaskStatus.Backlog, task.Status);
+                Assert.Equal(status, task.Status);
                 Assert.Equal(2, harness.Saves);
                 Assert.Equal(2, harness.Changes);
             }

@@ -16,7 +16,14 @@ public sealed record KanbanInlineColumn(
     KanbanRect Rect,
     KanbanRect HeaderRect,
     IReadOnlyList<KanbanInlineCard> Cards,
-    int HiddenTaskCount);
+    int HiddenTaskCount)
+{
+    public KanbanRect? AddButton => Status == KanbanTaskStatus.Running ? null
+        : new(HeaderRect.X + HeaderRect.Width - 18, HeaderRect.Y, 18, HeaderRect.Height);
+
+    public KanbanRect? OverflowButton => HiddenTaskCount == 0 ? null
+        : new(HeaderRect.X, KanbanInlineLayout.OverflowY(this), HeaderRect.Width, KanbanInlineLayout.OverflowHeight);
+}
 
 /// <summary>Detached layout for the board drawn inside a project area, shared by paint and hit testing.</summary>
 public sealed record KanbanInlineBoard(
@@ -24,6 +31,10 @@ public sealed record KanbanInlineBoard(
     IReadOnlyList<KanbanInlineColumn> Columns,
     KanbanRect ResizeHandle)
 {
+    public KanbanInlineColumn? FindColumn(double localX, double localY)
+        => !Area.Contains(localX, localY) || HitResizeHandle(localX, localY) ? null
+            : Columns.FirstOrDefault(column => column.Rect.Contains(localX, localY));
+
     public KanbanInlineCard? FindTask(double localX, double localY)
     {
         foreach (var column in Columns)

@@ -15,9 +15,21 @@ public sealed class KanbanBoardService
         Guid newTaskId,
         DateTimeOffset utcNow,
         out Guid createdTaskId)
+        => CreateTaskAtStatus(draft, KanbanTaskStatus.Backlog, newTaskId, utcNow, out createdTaskId);
+
+    public KanbanResult CreateTaskAtStatus(
+        KanbanTaskDraft draft,
+        KanbanTaskStatus status,
+        Guid newTaskId,
+        DateTimeOffset utcNow,
+        out Guid createdTaskId)
     {
         createdTaskId = Guid.Empty;
         if (!ValidAggregate(out var failure)) return failure;
+        if (status == KanbanTaskStatus.Running)
+            return KanbanResult.Failed(KanbanError.ExecutionControlled, "Running is reserved for execution.");
+        if (!Enum.IsDefined(status))
+            return KanbanResult.Failed(KanbanError.InvalidTransition, "Select a valid task status.");
         if (newTaskId == Guid.Empty)
             return KanbanResult.Failed(KanbanError.InvalidInput, "A new task requires a non-empty ID.");
         if (_board.Tasks.Count >= KanbanRules.MaximumTasksPerBoard)
@@ -34,7 +46,7 @@ public sealed class KanbanBoardService
             Id = newTaskId,
             Title = title,
             Description = description,
-            Status = KanbanTaskStatus.Backlog,
+            Status = status,
             DependencyIds = dependencies,
             CreatedAtUtc = timestamp,
             UpdatedAtUtc = timestamp
@@ -43,6 +55,10 @@ public sealed class KanbanBoardService
         candidate.Tasks.Add(task);
         if (!KanbanRules.TryValidate(candidate, out var error))
             return KanbanResult.Failed(KanbanError.InvalidInput, error);
+
+        if (status == KanbanTaskStatus.Ready && KanbanRules.UnmetDependencies(candidate, task).Count > 0)
+            return KanbanResult.Failed(KanbanError.DependenciesNotReady,
+                "Every prerequisite must be Done before the task can enter Ready.");
 
         createdTaskId = newTaskId;
         _board.Tasks.Add(task);
