@@ -1,8 +1,26 @@
 
+using CanvasDesktop.CanvasView;
+
 namespace CanvasDesktop.Tests;
 
 public class KanbanServiceTests
 {
+    [Fact]
+    public void FullCanvasCannotConsumeDraggedTask()
+    {
+        using var harness = new Harness();
+        var project = harness.AddProject().Id;
+        harness.Service.CreateTask(project, Draft("Keep"), out var id);
+        var hit = new KanbanInlineHit(project, KanbanInlineAction.EditTask, KanbanTaskStatus.Backlog, id, "Keep");
+        CanvasAnnotation Card() => new(Guid.NewGuid(), harness.Desktop, AnnotationKind.Text, new(0, 0), new(300, 160), Text: "Keep");
+        var document = new AnnotationDocument(Enumerable.Range(0, AnnotationDocument.MaximumItems).Select(_ => Card()).ToArray());
+        var result = OverviewManager.TransferTaskToCanvas(harness.Service, hit, document, Card());
+        Assert.Equal(KanbanError.LimitReached, result.Error);
+        Assert.Equal(id, Assert.Single(harness.Service.GetBoard(project)!.Tasks).Id);
+        Assert.Equal(1, harness.Saves);
+        Assert.Equal(0, document.Revision);
+    }
+
     [Theory]
     [InlineData(KanbanTaskStatus.Ready)]
     [InlineData(KanbanTaskStatus.Review)]

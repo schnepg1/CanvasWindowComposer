@@ -58,7 +58,10 @@ internal sealed record KanbanDropTarget(Guid ProjectId, KanbanInlineColumn? Colu
 }
 
 /// <summary>Floating card shown while an inline task is dragged out of its board.</summary>
-internal sealed record KanbanInlineDragPreview(Guid ProjectId, Guid TaskId, string Title, CanvasPoint World);
+internal sealed record KanbanInlineDragPreview(Guid ProjectId, Guid TaskId, string Title, CanvasPointer Pointer)
+{
+    public CanvasPoint World => Pointer.World;
+}
 
 /// <summary>
 /// Routes task clicks, column actions, task drags and board resizes. The host resolves drop targets.
@@ -67,7 +70,7 @@ internal sealed class KanbanBoardDragTool(
     Func<CanvasPointer, KanbanInlineHit?> probeHit,
     Func<CanvasPointer, KanbanInlineResizeHit?> probeResize,
     Action<KanbanInlineHit> click,
-    Action<KanbanInlineHit, CanvasPoint> drop,
+    Action<KanbanInlineHit, CanvasPointer> drop,
     Action<Guid, double, double> resize,
     Action resizeFinished) : ICanvasTool
 {
@@ -127,7 +130,7 @@ internal sealed class KanbanBoardDragTool(
         if (Preview != null || Math.Sqrt(dx * dx + dy * dy) >= DragThreshold)
         {
             if (hit.Action != KanbanInlineAction.EditTask) { Cancel(); return; }
-            Preview = new(hit.ProjectId, hit.TaskId, hit.Title, pointer.World);
+            Preview = new(hit.ProjectId, hit.TaskId, hit.Title, pointer);
         }
     }
 
@@ -144,7 +147,7 @@ internal sealed class KanbanBoardDragTool(
         var preview = Preview;
         Cancel();
         if (source == null) return;
-        if (preview != null) drop(source, pointer.World);
+        if (preview != null) drop(source, pointer);
         else if (probeHit(pointer) == source) click(source);
     }
 
