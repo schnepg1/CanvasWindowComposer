@@ -26,7 +26,8 @@ internal sealed record KanbanInlineHit(Guid ProjectId, KanbanInlineAction Action
 internal sealed record KanbanInlineResizeHit(Guid ProjectId, double Width, double Height);
 
 /// <summary>One resolution for hover and release, including board chrome that cannot accept drops.</summary>
-internal sealed record KanbanDropTarget(Guid ProjectId, KanbanInlineColumn? Column, string? Error)
+internal sealed record KanbanDropTarget(Guid ProjectId, KanbanInlineColumn? Column, string? Error,
+    int InsertionIndex = 0, double? LineY = null)
 {
     internal static KanbanDropTarget Resolve(Guid projectId, KanbanInlineBoard layout, double x, double y,
         Guid? sourceProject = null, KanbanTaskView? task = null)
@@ -46,14 +47,15 @@ internal sealed record KanbanDropTarget(Guid ProjectId, KanbanInlineColumn? Colu
                 => "Every prerequisite must be Done before the task can enter Ready.",
             _ => null
         };
-        return new(projectId, column, error);
+        if (error != null || column == null) return new(projectId, column, error);
+        var insertion = column.InsertionAt(y, task?.Id);
+        return new(projectId, column, null, insertion.Index, insertion.LineY);
     }
 
     internal string? Move(IKanbanCommands commands, KanbanTaskView task)
     {
-        if (Error != null || Column == null || task.Status == Column.Status) return Error;
-        var draft = new KanbanTaskDraft(task.Title, task.Description, task.DependencyIds);
-        return commands.UpdateTask(ProjectId, task.Id, draft, Column.Status).Message;
+        if (Error != null || Column == null) return Error;
+        return commands.MoveTask(ProjectId, task.Id, Column.Status, InsertionIndex).Message;
     }
 }
 

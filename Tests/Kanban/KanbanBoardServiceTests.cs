@@ -4,6 +4,49 @@ namespace CanvasDesktop.Tests;
 
 public class KanbanBoardServiceTests
 {
+    [Fact]
+    public void InvalidOrRedundantMovesDoNotChangeLegacyBoard()
+    {
+        var pending = KanbanTestData.Task("Pending");
+        var blocked = KanbanTestData.Task("Blocked", KanbanTaskStatus.Blocked, dependencies: [pending.Id]);
+        var running = KanbanTestData.Task("Locked", KanbanTaskStatus.Running);
+        var board = KanbanTestData.Board(blocked, running, pending);
+        var service = new KanbanBoardService(board);
+        string before = Snapshot(board);
+        KanbanError Move(KanbanTask task, KanbanTaskStatus status, int index = 0)
+        {
+            var result = service.MoveTask(task.Id, status, index, KanbanTestData.Utc, out var changed);
+            Assert.False(changed);
+            Assert.Equal(before, Snapshot(board));
+            return result.Error;
+        }
+        Assert.Equal(KanbanError.None, Move(pending, pending.Status));
+        Assert.Equal(KanbanError.InvalidInput, Move(blocked, pending.Status, -1));
+        Assert.Equal(KanbanError.InvalidInput, Move(pending, pending.Status, 1));
+        Assert.Equal(KanbanError.ExecutionControlled, Move(running, running.Status));
+        Assert.Equal(KanbanError.ExecutionControlled, Move(blocked, running.Status));
+        Assert.Equal(KanbanError.DependenciesNotReady, Move(blocked, KanbanTaskStatus.Ready));
+        Assert.Equal(KanbanError.InvalidTransition, Move(pending, KanbanTaskStatus.Done));
+    }
+
+    [Fact]
+    public void MovingToAnotherColumnInsertsAtRequestedIndexAndEditsAppend()
+    {
+        var source = KanbanTestData.Task("Incoming");
+        var first = KanbanTestData.Task("First", KanbanTaskStatus.Ready);
+        var last = KanbanTestData.Task("Last", KanbanTaskStatus.Ready);
+        var board = KanbanTestData.Board(source, first, last);
+        board.SchemaVersion = KanbanRules.OrderedBoardSchemaVersion;
+        var service = new KanbanBoardService(board);
+        Assert.True(service.MoveTask(source.Id, first.Status, 1, KanbanTestData.Utc, out var changed).Success);
+        Assert.True(changed);
+        Assert.Equal(new[] { first.Id, source.Id, last.Id }, KanbanRules.ToView(board)!.Tasks.Select(item => item.Id));
+        var draft = new KanbanTaskDraft("Edited", "", []);
+        Assert.True(service.UpdateTask(first.Id, draft, KanbanTaskStatus.Backlog, KanbanTestData.Utc).Success);
+        Assert.True(service.UpdateTask(first.Id, draft, KanbanTaskStatus.Ready, KanbanTestData.Utc).Success);
+        Assert.Equal(first.Id, KanbanRules.ToView(board)!.Tasks.Last().Id);
+    }
+
     [Theory]
     [InlineData(KanbanTaskStatus.Ready, KanbanError.DependenciesNotReady)]
     [InlineData(KanbanTaskStatus.Running, KanbanError.ExecutionControlled)]

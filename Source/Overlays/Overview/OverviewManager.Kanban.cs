@@ -236,7 +236,7 @@ internal sealed partial class OverviewManager
         }
 
         var draft = KanbanCardTransfer.FromTextCard(textCard.Text);
-        var result = _placeholderWorkspace.Kanban.CreateTaskAtStatus(target.ProjectId, draft, target.Column.Status, out _);
+        var result = _placeholderWorkspace.Kanban.CreateTaskAtStatus(target.ProjectId, draft, target.Column.Status, out _, target.InsertionIndex);
         if (!result.Success && result.Error != KanbanError.PersistenceFailed)
         {
             _annotationError = result.Message;

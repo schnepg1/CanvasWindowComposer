@@ -6,6 +6,33 @@ namespace CanvasDesktop.Tests;
 public class ProjectBoardWindowTests
 {
     [Fact]
+    public void KeyboardOrderingRefreshesCardsAndHonorsEdgesAndRunningLock()
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            using var harness = new UiHarness();
+            var project = harness.AddProject();
+            var running = KanbanTestData.Task("Running", KanbanTaskStatus.Running);
+            harness.AddBoard(project, KanbanTestData.Task("One"), KanbanTestData.Task("Two"), running);
+            var window = new ProjectBoardWindow(harness.Zones, harness.Service, project.Id);
+            Guid[] Order() => Descendants(Column(window, KanbanTaskStatus.Backlog)).OfType<Button>()
+                .Select(button => (Guid)button.Tag).ToArray();
+            try
+            {
+                var before = Order();
+                window.MoveWithinColumn(before[0], -1);
+                window.MoveWithinColumn(before[1], 1);
+                window.MoveWithinColumn(running.Id, -1);
+                Assert.Equal(0, harness.Saves);
+                window.MoveWithinColumn(before[0], 1);
+                Assert.Equal(before.Reverse(), Order());
+                window.MoveWithinColumn(before[0], -1);
+                Assert.Equal(before, Order());
+                Assert.Equal(2, harness.Saves);
+            }
+            finally { window.Close(); }
+        });
+
+    [Fact]
     public void ColumnsGroupAndSortCardsAndArchivedVisibilityIsExplicit()
         => WorkspaceViewTests.OnSta(() =>
         {

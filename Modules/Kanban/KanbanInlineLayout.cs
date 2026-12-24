@@ -18,6 +18,20 @@ public sealed record KanbanInlineColumn(
     IReadOnlyList<KanbanInlineCard> Cards,
     int HiddenTaskCount)
 {
+    // The line tracks the painted gap, but the destination list will no longer contain the dragged card.
+    public (int Index, double LineY) InsertionAt(double localY, Guid? sourceId)
+    {
+        int index = 0;
+        foreach (var card in Cards)
+        {
+            if (localY < card.Rect.Y + card.Rect.Height / 2)
+                return (index, card.Rect.Y - KanbanInlineLayout.CardGap / 2);
+            if (card.TaskId != sourceId) index++;
+        }
+        // Insert before any hidden cards so the last visible gap is meaningful on compact boards.
+        return (index, KanbanInlineLayout.OverflowY(this) - KanbanInlineLayout.CardGap / 2);
+    }
+
     public KanbanRect? AddButton => Status == KanbanTaskStatus.Running ? null
         : new(HeaderRect.X + HeaderRect.Width - 18, HeaderRect.Y, 18, HeaderRect.Height);
 
@@ -145,10 +159,7 @@ public static class KanbanInlineLayout
             double bodyTop = headerRect.Y + HeaderHeight + HeaderGap;
             double bodyBottom = areaY + areaHeight - ColumnPadding;
 
-            var columnTasks = tasks.Where(task => task.Status == status)
-                .OrderBy(task => task.CreatedAtUtc)
-                .ThenBy(task => task.Id)
-                .ToArray();
+            var columnTasks = tasks.Where(task => task.Status == status).ToArray();
             int capacity = Math.Max(0, (int)Math.Floor((bodyBottom - bodyTop + CardGap) / (CardHeight + CardGap)));
             bool overflow = columnTasks.Length > capacity;
             int visibleCount = overflow ? Math.Max(0, capacity - 1) : Math.Min(capacity, columnTasks.Length);

@@ -8,6 +8,33 @@ public sealed class KanbanPersistenceTests : IDisposable
     private string PathToWorkspace => Path.Combine(_directory, "workspace.json");
 
     [Fact]
+    public void FirstReorderMaterializesLegacyOrderInOtherColumnsAndSurvivesReload()
+    {
+        var document = Document(out var board);
+        var early = KanbanTestData.Task("Earlier");
+        var doneEarly = KanbanTestData.Task("Done first", KanbanTaskStatus.Done);
+        var doneLate = KanbanTestData.Task("Done last", KanbanTaskStatus.Done);
+        early.CreatedAtUtc = doneEarly.CreatedAtUtc = KanbanTestData.Utc.AddHours(-1);
+        early.DependencyIds.Add(doneEarly.Id);
+        var original = board.Tasks[0];
+        board.Tasks.AddRange([doneLate, early, doneEarly]);
+        var service = new KanbanBoardService(board);
+        Assert.True(service.MoveTask(early.Id, early.Status, 1, KanbanTestData.Utc.AddHours(1), out var changed).Success);
+        Assert.True(changed);
+        var store = new WorkspaceStore(PathToWorkspace);
+        store.Save(document);
+        var saved = Assert.Single(store.Load(out var warning).KanbanBoards);
+        Assert.Null(warning);
+        Assert.Equal(KanbanRules.OrderedBoardSchemaVersion, saved.SchemaVersion);
+        var view = KanbanRules.ToView(saved)!;
+        Assert.Equal(new[] { original.Id, early.Id, doneEarly.Id, doneLate.Id }, view.Tasks.Select(item => item.Id));
+        Assert.Equal(early.UpdatedAtUtc, view.Tasks[1].UpdatedAtUtc);
+        Assert.Equal(doneEarly.Id, Assert.Single(view.Tasks[1].DependencyIds));
+        Assert.True(KanbanInlineLayout.TryLayout(1000, 500, null, view, out var layout));
+        Assert.Equal(original.Id, layout.Columns[0].Cards[0].TaskId);
+    }
+
+    [Fact]
     public void LegacyV1LoadsMigratesInMemoryAndSavesV2()
     {
         Directory.CreateDirectory(_directory);

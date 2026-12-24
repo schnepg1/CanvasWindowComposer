@@ -5,6 +5,23 @@ namespace CanvasDesktop.Tests;
 public class KanbanBoardDragToolTests
 {
     [Fact]
+    public void DropLineMatchesPositionAndDisappearsOnInvalidTargets()
+    {
+        var board = KanbanRules.ToView(KanbanTestData.Board(KanbanTestData.Task("One"), KanbanTestData.Task("Two")))!;
+        Assert.True(KanbanInlineLayout.TryLayout(1000, 600, null, board, out var layout));
+        var column = layout.Columns[0];
+        var card = column.Cards.Last().Rect;
+        var source = board.Tasks[0];
+        KanbanDropTarget Resolve(double x) => KanbanDropTarget.Resolve(board.ProjectId, layout, x,
+            card.Y + card.Height, board.ProjectId, source);
+        var target = Resolve(card.X);
+        Assert.Equal(1, target.InsertionIndex);
+        Assert.Equal(card.Y + card.Height + KanbanInlineLayout.CardGap / 2, target.LineY);
+        Assert.Null(Resolve(column.Rect.X + column.Rect.Width + 1).LineY);
+        Assert.Null(Resolve(layout.Columns.Single(item => item.Status == KanbanTaskStatus.Running).Rect.X).LineY);
+    }
+
+    [Fact]
     public void ClickDragAndCancelAreDistinctAtHighDpi()
     {
         var hit = new KanbanInlineHit(Guid.NewGuid(), KanbanInlineAction.EditTask,

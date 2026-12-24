@@ -6,6 +6,27 @@ namespace CanvasDesktop.Tests;
 public class KanbanServiceTests
 {
     [Fact]
+    public void PositionalTextDropsAndMovesPersistOnceAndRespectDesktopAndBoundaries()
+    {
+        using var harness = new Harness();
+        var project = harness.AddProject().Id;
+        var service = harness.Service;
+        const KanbanTaskStatus status = KanbanTaskStatus.Backlog;
+        Assert.True(service.CreateTask(project, Draft("First"), out var first).Success);
+        Assert.True(service.CreateTaskAtStatus(project, Draft("Second"), status, out var second, 0).Success);
+        Assert.Equal(second, service.GetBoard(project)!.Tasks.First().Id);
+        Assert.True(service.MoveTask(project, second, status, 0).Success);
+        Assert.Equal(KanbanError.InvalidInput, service.CreateTaskAtStatus(project, Draft("Invalid"), status, out _, 3).Error);
+        Assert.Equal(2, harness.Saves);
+        Assert.True(service.MoveTask(project, first, status, 0).Success);
+        Assert.Equal(first, service.GetBoard(project)!.Tasks.First().Id);
+        harness.Desktop = Guid.NewGuid();
+        Assert.Equal(KanbanError.ProjectNotFound, service.MoveTask(project, second, status, 0).Error);
+        Assert.Equal(3, harness.Saves);
+        Assert.Equal(3, harness.Changes);
+    }
+
+    [Fact]
     public void FullCanvasCannotConsumeDraggedTask()
     {
         using var harness = new Harness();
@@ -56,7 +77,9 @@ public class KanbanServiceTests
         Assert.True(KanbanInlineLayout.TryLayout(1000, 500, null, board, out var layout));
         KanbanDropTarget Resolve(KanbanTaskStatus status, Guid? target = null)
         {
-            var rect = layout.Columns.Single(column => column.Status == status).Rect;
+            var rect = status == task.Status
+                ? layout.Columns.Single(column => column.Status == status).Cards.Single(card => card.TaskId == id).Rect
+                : layout.Columns.Single(column => column.Status == status).Rect;
             return KanbanDropTarget.Resolve(target ?? project, layout, rect.X + 1, rect.Y + 1, project, task);
         }
         Assert.NotNull(Resolve(KanbanTaskStatus.Ready).Move(commands, task));

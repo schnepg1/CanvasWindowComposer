@@ -79,6 +79,11 @@ internal sealed class ProjectKanbanLayer(
                 var bounds = target.Column?.Rect ?? layout.Area;
                 var pen = target.Error == null ? DropAllowed : DropBlocked;
                 dc.DrawRoundedRectangle(null, pen, new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height), 5, 5);
+                if (target.LineY is { } y && target.Column is { } column)
+                {
+                    var header = column.HeaderRect;
+                    dc.DrawLine(DropAllowed, new Point(header.X, y), new Point(header.X + header.Width, y));
+                }
             }
             dc.Pop();
             dc.Pop();

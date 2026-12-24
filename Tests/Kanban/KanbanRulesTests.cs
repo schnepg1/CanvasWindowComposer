@@ -31,6 +31,19 @@ public class KanbanRulesTests
     }
 
     [Fact]
+    public void SchemaControlsTieBreakingWithoutMutatingSavedOrder()
+    {
+        var first = KanbanTestData.Task("First", id: Guid.Parse("10000000-0000-0000-0000-000000000001"));
+        var second = KanbanTestData.Task("Second", id: Guid.Parse("10000000-0000-0000-0000-000000000002"));
+        var board = KanbanTestData.Board(second, first);
+        Assert.Equal(first.Id, KanbanRules.ToView(board)!.Tasks[0].Id);
+        board.SchemaVersion = KanbanRules.OrderedBoardSchemaVersion;
+        Assert.Equal(second.Id, KanbanRules.ToView(KanbanRules.Clone(board))!.Tasks[0].Id);
+        board.SchemaVersion++;
+        AssertInvalid(board);
+    }
+
+    [Fact]
     public void ValidBoardUsesStableStringStatusSerialization()
     {
         var board = KanbanTestData.Board(KanbanTestData.Task("One", KanbanTaskStatus.Review));

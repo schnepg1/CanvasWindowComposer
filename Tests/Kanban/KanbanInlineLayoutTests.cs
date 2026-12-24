@@ -5,6 +5,26 @@ namespace CanvasDesktop.Tests;
 public class KanbanInlineLayoutTests
 {
     [Fact]
+    public void InsertionPointsExcludeDraggedCardAndStopBeforeHiddenTasks()
+    {
+        var board = KanbanRules.ToView(KanbanTestData.Board(
+            Enumerable.Range(0, 25).Select(n => KanbanTestData.Task($"Item {n}")).ToArray()))!;
+        Assert.True(KanbanInlineLayout.TryLayout(1000, 600, new(520, 220), board, out var layout));
+        var column = layout.Columns[0];
+        Assert.True(column.HiddenTaskCount > 0);
+        var first = column.Cards.First();
+        var last = column.Cards.Last();
+        var middle = column.Cards[1].Rect;
+        Assert.Equal(0, column.InsertionAt(first.Rect.Y, last.TaskId).Index);
+        Assert.Equal(1, column.InsertionAt(middle.Y, last.TaskId).Index);
+        Assert.Equal(1, column.InsertionAt(middle.Y + middle.Height / 2, first.TaskId).Index);
+        var end = column.InsertionAt(column.Rect.Y + column.Rect.Height - 1, first.TaskId);
+        Assert.Equal(column.Cards.Count - 1, end.Index);
+        Assert.True(end.LineY < column.OverflowButton!.Value.Y);
+        Assert.Equal(column.Cards.Count, column.InsertionAt(end.LineY, null).Index);
+    }
+
+    [Fact]
     public void ColumnHitsRespectGapsGripAndInlineActions()
     {
         var tasks = Enumerable.Range(0, 20).Select(i => KanbanTestData.Task($"Item {i}", KanbanTaskStatus.Archived)).ToArray();
