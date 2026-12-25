@@ -20,6 +20,7 @@ internal sealed class ShellSelectionInputHook : IDisposable
     private readonly AltTabSelectionIntent _altTab;
     private readonly Action _beginSwitch;
     private readonly Action<long> _endSwitch;
+    private readonly Action<long> _taskbarReleased;
     private readonly HOOKPROC _callback;
     private readonly HOOKPROC _keyboardCallback;
     private readonly Thread _thread;
@@ -52,9 +53,10 @@ internal sealed class ShellSelectionInputHook : IDisposable
     }
 
     public ShellSelectionInputHook(TaskbarSelectionIntent intent, AltTabSelectionIntent altTab,
-        Action beginSwitch, Action<long> endSwitch, IPlatformLog? log = null)
+        Action beginSwitch, Action<long> endSwitch, Action<long> taskbarReleased, IPlatformLog? log = null)
     {
         _intent = intent; _callback = OnMouse;
+        _taskbarReleased = taskbarReleased;
         _altTab = altTab; _beginSwitch = beginSwitch; _endSwitch = endSwitch; _keyboardCallback = OnKeyboard;
         _log = PlatformLog.Guard(log ?? PlatformLog.Default);
         Exception? failure = null;
@@ -101,7 +103,14 @@ internal sealed class ShellSelectionInputHook : IDisposable
         {
             Interlocked.Increment(ref _mouseCallbacks);
             Interlocked.Exchange(ref _lastMouseTick, Environment.TickCount64);
-            if ((uint)wParam.Value == 0x0201)
+            uint message = (uint)wParam.Value;
+            if (message == 0x0202 && _intent.PendingGeneration is { } generation)
+            {
+                try { _taskbarReleased(generation); }
+                catch (InvalidOperationException) { _intent.Cancel(); } // UI context shutting down.
+            }
+            else if (message is 0x0204 or 0x0207 or 0x020B) _intent.Cancel();
+            else if (message == 0x0201)
             {
                 var data = Marshal.PtrToStructure<MSLLHOOKSTRUCT>((IntPtr)lParam.Value);
                 var surfaces = Volatile.Read(ref _surfaces);
@@ -155,6 +164,7 @@ internal sealed class ShellSelectionInputHook : IDisposable
             var data = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>((IntPtr)lParam.Value);
             bool down = message is 0x0100 or 0x0104;
             bool up = message is 0x0101 or 0x0105;
+            if (down) _intent.Cancel();
             if (down && data.vkCode == 0x09 && ((uint)data.flags & 0x20) != 0)
             {
                 if (_altTab.Begin()) _beginSwitch();

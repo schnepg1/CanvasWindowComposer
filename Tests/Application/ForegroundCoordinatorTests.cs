@@ -61,6 +61,7 @@ public class ForegroundCoordinatorTests
     {
         var h = new Harness();
         using var foreground = h.Foreground;
+        Assert.True(h.Input.TaskbarNavigationEnabled);
         h.Canvas.SetWindow((IntPtr)2, 5000, 5000, 400, 300);
         h.Clock.Now = 10000;
         h.Overview.TransitionTo(OverviewMode.Zooming);
@@ -72,7 +73,7 @@ public class ForegroundCoordinatorTests
         h.Overview.TransitionTo(OverviewMode.Panning);
         Assert.False(h.Input.TaskbarNavigationEnabled);
         h.Overview.TransitionTo(OverviewMode.Hidden);
-        Assert.False(h.Input.TaskbarNavigationEnabled);
+        Assert.True(h.Input.TaskbarNavigationEnabled);
     }
 
     [Fact]

@@ -36,6 +36,7 @@ internal sealed class ForegroundCoordinator : IDisposable
         _screens = screens;
         _input = input;
         _input.SetWindowSelectionTarget(_canvas.HasWindow);
+        _input.SetTaskbarNavigationEnabled(overview.CurrentMode is OverviewMode.Hidden or OverviewMode.Zooming);
 
         overview.BeforeModeChanged += OnOverviewModeChanged;
 
@@ -48,7 +49,7 @@ internal sealed class ForegroundCoordinator : IDisposable
     private void OnOverviewModeChanged(OverviewMode from, OverviewMode to)
     {
         if (_disposed) return;
-        _input.SetTaskbarNavigationEnabled(to == OverviewMode.Zooming);
+        _input.SetTaskbarNavigationEnabled(to is OverviewMode.Hidden or OverviewMode.Zooming);
         if (to == OverviewMode.Hidden)
             _lastOverlayClosedTick = _clock.TickCount64;
     }

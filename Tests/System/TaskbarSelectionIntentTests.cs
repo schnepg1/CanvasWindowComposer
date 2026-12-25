@@ -26,14 +26,53 @@ public class TaskbarSelectionIntentTests
     }
 
     [Fact]
-    public void DesktopTaskbarSelectionNavigatesWhileItsMinimizeToggleRemainsNative()
+    public void NativeMinimizeConsumesTheClickBeforeFallbackFocus()
     {
         var intent = new TaskbarSelectionIntent { Enabled = true };
         intent.Click(1000, (IntPtr)42);
+        var generation = intent.PendingGeneration!.Value;
         Assert.False(intent.TrySelect((IntPtr)42, 1010, minimizing: true));
+        Assert.False(intent.TrySelect((IntPtr)43, 1020, settledGeneration: generation));
         Assert.False(intent.TrySelect((IntPtr)43, 1020));
         intent.Click(2000, (IntPtr)42);
         Assert.True(intent.TrySelect((IntPtr)43, 2010));
+    }
+
+    [Fact]
+    public void SettledForegroundMustChangeAndCanOnlyClaimItsOwnClickOnce()
+    {
+        var intent = new TaskbarSelectionIntent { Enabled = true };
+        intent.Click(1000, (IntPtr)42);
+        var first = intent.PendingGeneration!.Value;
+        Assert.False(intent.TrySelect((IntPtr)42, 1020, settledGeneration: first));
+        Assert.False(intent.TrySelect(IntPtr.Zero, 1030, settledGeneration: first));
+        intent.Click(1040, (IntPtr)42);
+        var second = intent.PendingGeneration!.Value;
+        Assert.False(intent.IsPending(first, 1050));
+        Assert.False(intent.TrySelect((IntPtr)43, 1050, settledGeneration: first));
+        Assert.True(intent.TrySelect((IntPtr)43, 1060, settledGeneration: second));
+        Assert.False(intent.TrySelect((IntPtr)43, 1070));
+        Assert.Null(intent.PendingGeneration);
+    }
+
+    [Fact]
+    public void SettledForegroundRespectsNativeEventsCancellationAndExpiryAcrossWraparound()
+    {
+        var intent = new TaskbarSelectionIntent { Enabled = true };
+        intent.Click(uint.MaxValue - 10, (IntPtr)42);
+        var generation = intent.PendingGeneration!.Value;
+        Assert.True(intent.IsPending(generation, 20));
+        Assert.True(intent.TrySelect((IntPtr)43, 20));
+        Assert.False(intent.TrySelect((IntPtr)43, 30, settledGeneration: generation));
+        intent.Click(100, (IntPtr)42);
+        generation = intent.PendingGeneration!.Value;
+        intent.Cancel();
+        Assert.False(intent.TrySelect((IntPtr)43, 120, settledGeneration: generation));
+        intent.Click(200, (IntPtr)42);
+        generation = intent.PendingGeneration!.Value;
+        uint expired = 201 + TaskbarSelectionIntent.LifetimeMs;
+        Assert.False(intent.IsPending(generation, expired));
+        Assert.False(intent.TrySelect((IntPtr)43, expired, settledGeneration: generation));
     }
 
     [Fact]

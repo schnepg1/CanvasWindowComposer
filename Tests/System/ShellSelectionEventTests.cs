@@ -72,6 +72,54 @@ public class ShellSelectionEventTests
             Assert.Equal(app, Assert.Single(chosen));
         });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Category", "NativeRendering")]
+    public void ForegroundMinimizeConsumesClickAndOnlyNavigatesTrackedAppAfterBookkeeping(bool tracked)
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            IntPtr app = (IntPtr)42, fallback = (IntPtr)43;
+            var intent = new TaskbarSelectionIntent { Enabled = true, NavigateMinimize = true };
+            bool minimized = false;
+            using var router = new Win32EventRouter(intent,
+                canSelectWindow: window => window == fallback || (window == app && tracked && !minimized));
+            var chosen = new List<IntPtr>();
+            router.WindowMinimized += _ => minimized = true;
+            router.WindowSelected += window => { Assert.True(minimized); chosen.Add(window); };
+            intent.Click(1000, app);
+            var dispatch = Callback(router);
+            dispatch(default, PInvoke.EVENT_SYSTEM_MINIMIZESTART, (HWND)app, 0, 0, 0, 1010);
+            dispatch(default, PInvoke.EVENT_SYSTEM_FOREGROUND, (HWND)fallback, 0, 0, 0, 1020);
+            Assert.True(minimized);
+            if (tracked) Assert.Equal(app, Assert.Single(chosen));
+            else Assert.Empty(chosen);
+        });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Category", "NativeRendering")]
+    public void TaskbarReleaseFindsANewlyEnrolledForegroundOnce(bool earlyEvent)
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            using var app = new System.Windows.Forms.Form();
+            var intent = new TaskbarSelectionIntent { Enabled = true };
+            bool enrolled = false;
+            using var router = new Win32EventRouter(intent, canSelectWindow: window => enrolled && window == app.Handle);
+            var chosen = new List<IntPtr>();
+            router.WindowSelected += chosen.Add;
+            intent.Click(1000, (IntPtr)42);
+            var generation = intent.PendingGeneration!.Value;
+            var dispatch = Callback(router);
+            if (earlyEvent) dispatch(default, PInvoke.EVENT_SYSTEM_FOREGROUND, (HWND)app.Handle, 0, 0, 0, 1010);
+            Assert.False(router.TryCompleteTaskbarSelection(generation, (HWND)app.Handle, 1050));
+            enrolled = true;
+            Assert.True(router.TryCompleteTaskbarSelection(generation, (HWND)app.Handle, 1100));
+            dispatch(default, PInvoke.EVENT_SYSTEM_FOREGROUND, (HWND)app.Handle, 0, 0, 0, 1120);
+            Assert.Equal(app.Handle, Assert.Single(chosen));
+        });
+
     [Fact]
     [Trait("Category", "NativeRendering")]
     public void InvalidNativeSwitchTargetKeepsTheKeyboardFallbackAvailable()

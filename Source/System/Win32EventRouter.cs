@@ -100,10 +100,12 @@ internal sealed class Win32EventRouter : IDisposable
                 WindowMoveEnded?.Invoke(hwnd);
                 break;
             case PInvoke.EVENT_SYSTEM_MINIMIZESTART:
+                // Match before minimization changes enrollment. Even an untracked
+                // foreground's minimize must consume the click before focus falls back.
+                bool selectedByMinimize = _taskbar?.TrySelect(hwnd, dwmsEventTime, minimizing: true) == true
+                    && _canSelectWindow?.Invoke(hwnd) != false;
                 WindowMinimized?.Invoke(hwnd);
-                if (_canSelectWindow?.Invoke(hwnd) != false
-                    && _taskbar?.TrySelect(hwnd, dwmsEventTime, minimizing: true) == true)
-                    WindowSelected?.Invoke(hwnd);
+                if (selectedByMinimize) WindowSelected?.Invoke(hwnd);
                 break;
 
             case PInvoke.EVENT_OBJECT_DESTROY:
@@ -119,6 +121,7 @@ internal sealed class Win32EventRouter : IDisposable
                 break;
 
             case PInvoke.EVENT_SYSTEM_SWITCHSTART:
+                _taskbar?.Cancel();
                 AltTabStarted?.Invoke();
                 break;
 
@@ -160,6 +163,17 @@ internal sealed class Win32EventRouter : IDisposable
                     WindowMoved?.Invoke(hwnd);
                 break;
         }
+    }
+
+    // The foreground event can precede enrollment. Retry only while the same click is pending.
+    internal bool TryCompleteTaskbarSelection(long generation, HWND window, uint timestamp)
+    {
+        if (_canSelectWindow?.Invoke(window) != true || !PInvoke.IsWindow(window)
+            || (PInvoke.GetWindowLong(window, WINDOW_LONG_PTR_INDEX.GWL_STYLE) & (int)WINDOW_STYLE.WS_MINIMIZE) != 0
+            || ShellSelectionInputHook.IsTaskbarWindow(window)
+            || _taskbar?.TrySelect(window, timestamp, settledGeneration: generation) != true) return false;
+        WindowSelected?.Invoke(window);
+        return true;
     }
 
     public void BeginKeyboardSwitch() => AltTabStarted?.Invoke();

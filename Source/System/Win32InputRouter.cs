@@ -34,6 +34,8 @@ internal sealed class Win32InputRouter : IInputRouter, IDisposable
     private readonly AltTabSelectionIntent _altTabSelection = new();
     private ShellSelectionInputHook? _shellSelection;
     private System.Windows.Forms.Timer? _switchSettleTimer;
+    private System.Windows.Forms.Timer? _taskbarSettleTimer;
+    private long _taskbarGeneration;
     private long _switchGeneration;
     private long _switchWaitStarted;
     private Func<IntPtr, bool>? _canSelectWindow;
@@ -95,7 +97,7 @@ internal sealed class Win32InputRouter : IInputRouter, IDisposable
     {
         if (_disposed) return;
         // Foreground taskbar choices navigate in both desktop and Canvas views.
-        // Only Canvas view converts the current app's minimize toggle into navigation.
+        // A click on the foreground app can arrive solely as a minimize toggle.
         _taskbarSelection.NavigateMinimize = enabled;
         _taskbarSelection.Cancel();
     }
@@ -129,7 +131,8 @@ internal sealed class Win32InputRouter : IInputRouter, IDisposable
             var context = SynchronizationContext.Current ?? new System.Windows.Forms.WindowsFormsSynchronizationContext();
             _shellSelection = new(_taskbarSelection, _altTabSelection,
                 () => context.Post(_ => { if (!_disposed) _winEvents.BeginKeyboardSwitch(); }, null),
-                generation => context.Post(_ => ScheduleSwitchCompletion(generation), null), _log);
+                generation => context.Post(_ => ScheduleSwitchCompletion(generation), null),
+                generation => context.Post(_ => ScheduleTaskbarCompletion(generation), null), _log);
 
             _mouse.Install();
         }
@@ -139,6 +142,26 @@ internal sealed class Win32InputRouter : IInputRouter, IDisposable
             catch (Exception ex) { _log.Write("Input startup rollback failed: " + ex); }
             throw;
         }
+    }
+
+    private void ScheduleTaskbarCompletion(long generation)
+    {
+        if (_disposed || !_taskbarSelection.IsPending(generation, unchecked((uint)Environment.TickCount))) return;
+        _taskbarGeneration = generation;
+        if (_taskbarSettleTimer == null)
+        {
+            _taskbarSettleTimer = new() { Interval = 50 };
+            _taskbarSettleTimer.Tick += (_, _) =>
+            {
+                if (_disposed) return;
+                uint now = unchecked((uint)Environment.TickCount);
+                if (!_taskbarSelection.IsPending(_taskbarGeneration, now)
+                    || _winEvents.TryCompleteTaskbarSelection(_taskbarGeneration, PInvoke.GetForegroundWindow(), now))
+                    _taskbarSettleTimer.Stop();
+            };
+        }
+        _taskbarSettleTimer.Stop();
+        _taskbarSettleTimer.Start();
     }
 
     private void ScheduleSwitchCompletion(long generation)
@@ -310,6 +333,7 @@ internal sealed class Win32InputRouter : IInputRouter, IDisposable
         void Attempt(Action action) { try { action(); } catch (Exception ex) { failures.Add(ex); } }
         Attempt(DisableMiddleButtonBlock);
         Attempt(() => _switchSettleTimer?.Dispose());
+        Attempt(() => _taskbarSettleTimer?.Dispose());
         Attempt(() => _shellSelection?.Dispose());
         Attempt(() => _winEvents?.Dispose());
         Attempt(() => _mouse?.Dispose());
