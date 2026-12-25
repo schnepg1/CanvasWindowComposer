@@ -82,6 +82,17 @@ internal sealed partial class HerdrSessions(
         return string.Equals(fileName, "agy", StringComparison.OrdinalIgnoreCase);
     }
 
+    // History comes from a provider database. Only accept native identifiers, never command fragments.
+    internal static AgentProfile? ForResume(AgentProfile profile, string id) => profile.Id switch
+    {
+        "codex" when Guid.TryParseExact(id, "D", out var thread) && thread != Guid.Empty =>
+            profile with { DefaultArgs = [.. profile.DefaultArgs, "resume", thread.ToString("D")] },
+        "opencode" when id.Length is > 4 and <= 128 && id.StartsWith("ses_", StringComparison.Ordinal)
+            && id.AsSpan(4).IndexOfAnyExcept("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") < 0 =>
+            profile with { DefaultArgs = [.. profile.DefaultArgs, "--session", id] },
+        _ => null
+    };
+
     internal static List<string> BuildAgentArgs(AgentProfile agent, string executablePath, string? prompt = null)
     {
         var args = new List<string>(agent.DefaultArgs);

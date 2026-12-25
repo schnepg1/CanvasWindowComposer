@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace CanvasDesktop.Agent;
 
@@ -14,11 +16,17 @@ internal sealed record IsolatedAgentEnvironment(
 /// Materializes lean per-session isolated home/config directories with directory junctions
 /// to resolved active skills and safely copied auth/credential files for each supported CLI.
 /// </summary>
-internal sealed class IsolatedAgentEnvironmentBuilder(string? sessionsBaseDir = null, string? userProfileDir = null)
+internal sealed class IsolatedAgentEnvironmentBuilder(string? sessionsBaseDir = null, string? userProfileDir = null,
+    string? legacyBaseDir = null, string? recoveryBaseDir = null)
 {
     private readonly string _sessionsBaseDir = string.IsNullOrWhiteSpace(sessionsBaseDir)
-        ? Path.Combine(Path.GetTempPath(), "CanvasDesktop", "agent-sessions")
+        ? AgentConversationStore.DefaultRoot
         : sessionsBaseDir;
+
+    private readonly AgentConversationStore _store = new(string.IsNullOrWhiteSpace(sessionsBaseDir) ? null : sessionsBaseDir, legacyBaseDir, recoveryBaseDir);
+
+    internal Task<IReadOnlyList<AgentConversation>> ListAsync(Guid cardId, string profileId, string folder,
+        CancellationToken cancellation = default) => _store.ReadAsync(cardId, profileId, folder, cancellation);
 
     private readonly string _userProfileDir = string.IsNullOrWhiteSpace(userProfileDir)
         ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
@@ -35,7 +43,8 @@ internal sealed class IsolatedAgentEnvironmentBuilder(string? sessionsBaseDir = 
         ArgumentNullException.ThrowIfNull(resolvedSkills);
 
         string rootPath = GetSessionRoot(cardId);
-        Cleanup(cardId);
+        _store.Import(cardId, profile.Id);
+        ClearTransientFiles(cardId);
         Directory.CreateDirectory(rootPath);
 
         var env = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -72,8 +81,11 @@ internal sealed class IsolatedAgentEnvironmentBuilder(string? sessionsBaseDir = 
 
     public void Cleanup(Guid cardId)
     {
-        string rootPath = GetSessionRoot(cardId);
-        TryDeleteSafely(rootPath);
+        try { ClearTransientFiles(cardId); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Trace.TraceWarning("CanvasDesktop: Could not remove transient agent files.");
+        }
     }
 
     /// <summary>
@@ -90,7 +102,7 @@ internal sealed class IsolatedAgentEnvironmentBuilder(string? sessionsBaseDir = 
             string name = Path.GetFileName(dir);
             if (Guid.TryParseExact(name, "N", out var cardId) && !liveCardIds.Contains(cardId))
             {
-                TryDeleteSafely(dir);
+                Cleanup(cardId);
             }
         }
     }
@@ -200,15 +212,34 @@ internal sealed class IsolatedAgentEnvironmentBuilder(string? sessionsBaseDir = 
         return string.IsNullOrWhiteSpace(trimmed) ? "skill" : trimmed;
     }
 
-    private static void TryDeleteSafely(string path)
+    private void ClearTransientFiles(Guid cardId)
     {
-        try
+        string root = AgentConversationStore.SafePath(_sessionsBaseDir, cardId.ToString("N"));
+        if (!Directory.Exists(root)) return;
+        Clear(".codex", "auth.json", "config.toml", "hooks.json");
+        Clear(".claude", ".credentials.json", "settings.json");
+        Clear(".gemini", "oauth_creds.json", "google_accounts.json", "settings.json");
+        Clear(@".config\opencode", "opencode.json", "opencode.jsonc", "config.json");
+        Clear(@".local\share\opencode", "auth.json");
+        RemoveEmpty(@".local\share");
+        RemoveEmpty(".local");
+        RemoveEmpty(".config");
+        RemoveEmpty("");
+
+        void Clear(string relative, params string[] files)
         {
-            JunctionHelper.DeleteDirectorySafely(path);
+            string dir = AgentConversationStore.SafePath(root, relative);
+            if (!Directory.Exists(dir)) return;
+            foreach (var name in files) File.Delete(AgentConversationStore.SafePath(dir, name));
+            JunctionHelper.DeleteDirectorySafely(Path.Combine(dir, "skills"));
+            RemoveEmpty(relative);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+
+        void RemoveEmpty(string relative)
         {
-            Trace.TraceWarning($"CanvasDesktop: Failed to clean up isolated session directory '{path}': {ex.Message}");
+            string dir = Path.Combine(root, relative);
+            if (Directory.Exists(dir) && !System.Linq.Enumerable.Any(Directory.EnumerateFileSystemEntries(dir)))
+                Directory.Delete(dir);
         }
     }
 }

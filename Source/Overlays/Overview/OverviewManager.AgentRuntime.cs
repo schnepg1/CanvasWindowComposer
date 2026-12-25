@@ -128,6 +128,22 @@ internal sealed partial class OverviewManager
             return _agentRuntime.StartAsync(request, cancellation);
         });
 
+    private async Task OpenAgentConversationAsync(CanvasAnnotation selected, string? folder, string? sessionId)
+    {
+        var result = await RunAgentCardCommand(selected.Id, default, (current, context) =>
+        {
+            var directory = ResolveCardFolder(new(current));
+            if (current.AgentRole != selected.AgentRole || current.DesktopId != selected.DesktopId
+                || !string.Equals(directory, folder, StringComparison.OrdinalIgnoreCase))
+                return Task.FromResult(new AgentRuntimeResult(new(AgentDeliveryStatus.Cancelled)));
+
+            var profile = HerdrSessions.FindAgent(current.AgentRole);
+            return _agentRuntime.StartAsync(new(current.Id, context, profile, directory, Task: null,
+                CaptureOutput: current.WantsAgentOutput, ResumeSessionId: sessionId));
+        });
+        if (result.Started) FocusAgentTerminalOverlay(selected.Id);
+    }
+
     private Task<AgentRuntimeResult> SubmitAgentTaskAsync(Guid card, string task) =>
         RunAgentCardCommand(card, default, (current, context) =>
         {
