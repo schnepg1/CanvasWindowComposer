@@ -44,6 +44,38 @@ public class OverviewThumbnailReuseTests
         public void Dispose() { Thumbnails.Hide(); Pass.Dispose(); }
     }
 
+    [Theory]
+    [InlineData(false, false, 18, 16, 67, 53)]
+    [InlineData(false, true, 15, 15, 75, 60)]
+    [InlineData(true, false, 24, 22, 89, 69)]
+    public void BackgroundUsesSubmittedPixelsAfterDragAndClearsHiddenDestinations(
+        bool pinned, bool cached, int x, int y, int width, int height)
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            using var h = new Rig();
+            h.Api.FrameInset = (4, 2, 7, 9);
+            h.Cached = cached;
+            h.Add(1);
+            h.Camera.SetTo(0, 0, .75);
+            h.Canvas.SetPinnedToScreen((IntPtr)1, pinned);
+            h.Windows.Refresh(includeScreenFixedWindows: true);
+            h.Thumbnails.Reconcile();
+            var destinations = new Dictionary<IntPtr, WindowRect>();
+            h.Thumbnails.CollectVisibleDestinations(destinations);
+            var expected = new WindowRect(x, y, width, height);
+            Assert.Equal(expected, destinations[(IntPtr)1]);
+
+            h.Windows.TranslateAt(0, 20.5, 0);
+            h.Thumbnails.UpdateWorldRect((IntPtr)1, h.Windows.Windows[0].World);
+            h.Thumbnails.Reconcile();
+            h.Thumbnails.CollectVisibleDestinations(destinations);
+            Assert.Equal(expected with { X = pinned ? x : x + 15 }, destinations[(IntPtr)1]);
+
+            h.Thumbnails.Hide();
+            h.Thumbnails.CollectVisibleDestinations(destinations);
+            Assert.Empty(destinations);
+        });
+
     [Fact]
     public void GestureCyclesHideAndReuseWithoutRegisteringOrPushingHiddenGeometry()
         => WorkspaceViewTests.OnSta(() =>

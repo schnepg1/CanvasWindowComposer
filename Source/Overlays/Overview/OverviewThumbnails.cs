@@ -724,6 +724,23 @@ internal sealed class OverviewThumbnails
         if (count > 0) list.RemoveRange(start, count);
     }
 
+    // DWM destinations are monitor-local, but one annotation snapshot serves all
+    // monitors. Use the submitted pixels so frame insets and zoom rounding match.
+    internal void CollectVisibleDestinations(Dictionary<IntPtr, WindowRect> destinations)
+    {
+        destinations.Clear();
+        foreach (var (pass, entries) in _windowsByPass)
+        {
+            int x = pass.OriginX, y = pass.OriginY;
+            foreach (var entry in entries)
+            {
+                if (!entry.Ready || !entry.Visible || entry.Suppressed) continue;
+                if (entry.LastDestination is not { } rect) continue;
+                destinations.TryAdd(entry.HWnd, rect with { X = rect.X + x, Y = rect.Y + y });
+            }
+        }
+    }
+
     public bool HasLiveSource(IntPtr handle) => HasReadySource(handle, requireLive: true);
 
     public bool HasVisibleSource(IntPtr handle) => HasReadySource(handle, requireLive: false);

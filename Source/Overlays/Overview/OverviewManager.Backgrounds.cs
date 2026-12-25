@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Forms;
 
@@ -107,13 +108,32 @@ internal sealed partial class OverviewManager
         return false;
     }
 
+    private readonly Dictionary<IntPtr, WindowRect> _backgroundDestinations = new();
+
     private WorldRect[] BackgroundOccluders(CanvasCamera camera)
-        => _windows.Windows.Select(entry=>
+    {
+        _thumbnails.CollectVisibleDestinations(_backgroundDestinations);
+        var holes = new WorldRect[_windows.Count];
+        for (int i = 0; i < holes.Length; i++)
         {
-            if(!entry.ScreenFixed)return entry.World;
-            var (x,y,w,h)=_win32.GetWindowRect(entry.HWnd);
-            return new WorldRect { X=camera.X+x/camera.Zoom,Y=camera.Y+y/camera.Zoom,W=w/camera.Zoom,H=h/camera.Zoom };
-        }).ToArray();
+            var entry = _windows.Windows[i];
+            if (_backgroundDestinations.TryGetValue(entry.HWnd, out var destination))
+                holes[i] = BackgroundHole(destination, camera);
+            else if (entry.ScreenFixed)
+            {
+                var (x, y, w, h) = _win32.GetWindowRect(entry.HWnd);
+                holes[i] = BackgroundHole(new(x, y, w, h), camera);
+            }
+            else holes[i] = entry.World; // Placeholder or unavailable thumbnail.
+        }
+        return holes;
+    }
+
+    internal static WorldRect BackgroundHole(WindowRect pixels, CanvasCamera camera) => new()
+    {
+        X = camera.X + pixels.X / camera.Zoom, Y = camera.Y + pixels.Y / camera.Zoom,
+        W = Math.Max(0, pixels.W) / camera.Zoom, H = Math.Max(0, pixels.H) / camera.Zoom
+    };
 
     internal void DetachBackgrounds(BackgroundService service)
     { if(ReferenceEquals(_backgrounds,service))DisposeBackgrounds(); }

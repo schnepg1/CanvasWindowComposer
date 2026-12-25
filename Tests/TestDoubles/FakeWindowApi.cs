@@ -100,10 +100,8 @@ internal sealed class FakeWindowApi : IWindowApi
     public (int x, int y, int w, int h) GetWindowRect(IntPtr hWnd) =>
         Windows.TryGetValue(hWnd, out var w) ? (w.X, w.Y, w.W, w.H) : (0, 0, 0, 0);
 
-    public (int left, int top, int right, int bottom) GetFrameInset(IntPtr hWnd)
-    {
-        return (0, 0, 0, 0);
-    }
+    public (int left, int top, int right, int bottom) FrameInset { get; set; }
+    public (int left, int top, int right, int bottom) GetFrameInset(IntPtr hWnd) => FrameInset;
 
     public Func<IntPtr, uint>? ReadProcessId;
     public uint GetWindowProcessId(IntPtr hWnd) =>
