@@ -19,6 +19,7 @@ internal sealed class BackpackWindow : CanvasPanelWindow, IDisposable
     {
         _work = work;
         Title = "Canvas Backpack";
+        System.Windows.Forms.Integration.ElementHost.EnableModelessKeyboardInterop(this);
         Content = Panel; Panel.Margin = new Thickness(3);
         Panel.Drag.DraggingChanged += _ => ApplyLayout();
         Closing += (_, e) =>
