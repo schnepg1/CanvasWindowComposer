@@ -9,6 +9,8 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Windows.Win32;
+using Windows.Win32.Foundation;
 using Xunit;
 using Forms = System.Windows.Forms;
 
@@ -280,6 +282,41 @@ public class InventoryBackpackViewTests
                 return closed == 1 && popup.IsDisposed;
             }, TimeSpan.FromSeconds(2)), "The reopened popup must finish closing and release its native window.");
             Assert.Equal(0, CanvasZOrder.ActivePriorityPopupCount);
+        });
+
+    [Fact]
+    [Trait("Category", "NativeRendering")]
+    public void BackpackSearchReceivesTextFromTheFormsMessageLoop()
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            var area = Forms.Screen.PrimaryScreen!.WorkingArea;
+            var work = new ScreenRect(area.X, area.Y, area.Width, area.Height);
+            using var backpack = new BackpackWindow(work);
+            var panel = backpack.Panel;
+            panel.UpdateItems([Item("Inbox", false), Item("Notes", false)]);
+            panel.OpenRequested += panel.SetOpen;
+            backpack.Present(open: true, canvasVisible: true, work, activate: true);
+            Forms.Application.DoEvents();
+
+            var search = Assert.Single(Descendants(panel).OfType<Wpf.Ui.Controls.TextBox>());
+            Assert.True(search.IsKeyboardFocused);
+            // Target only this window, even if another application takes the foreground.
+            var handle = (HWND)new WindowInteropHelper(backpack).Handle;
+            const uint WM_CHAR = 0x0102;
+            foreach (char character in "inbx")
+                Assert.True(PInvoke.PostMessage(handle, WM_CHAR, (WPARAM)(uint)character, 0));
+            Forms.Application.DoEvents();
+            Assert.Equal("inbx", search.Text);
+
+            const uint WM_KEYDOWN = 0x0100, WM_KEYUP = 0x0101;
+            Assert.True(PInvoke.PostMessage(handle, WM_KEYDOWN, (WPARAM)(uint)Forms.Keys.Back, (LPARAM)1));
+            Assert.True(PInvoke.PostMessage(handle, WM_KEYUP, (WPARAM)(uint)Forms.Keys.Back, 0));
+            Forms.Application.DoEvents();
+
+            Assert.True(panel.IsOpen);
+            Assert.Equal("inb", search.Text);
+            var tile = Assert.Single(Descendants(panel).OfType<Border>(), b => b.ContextMenu != null);
+            Assert.Equal("Inbox", System.Windows.Automation.AutomationProperties.GetName(tile));
         });
 
     [Fact]
