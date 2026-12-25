@@ -136,7 +136,12 @@ internal sealed partial class OverviewManager
     }
     private void OnTeamTelemetryModeChanged(OverviewMode from, OverviewMode to)
     {
-        if (to == OverviewMode.Zooming) { RefreshTeamTelemetry(); _missionStatus.Update(); }
+        if (to == OverviewMode.Zooming)
+        {
+            RefreshTeamTelemetry();
+            _missionStatus.Update();
+            UpdateTerminalOverlaysPlacement();
+        }
         else { CloseMissionControl(); _missionStatus.StopTimer(); }
     }
     private void RefreshTeamTelemetry()
@@ -186,6 +191,7 @@ internal sealed partial class OverviewManager
         _guidianNavigation.Clear();
         _guidianNavigation.EndFlight(_windowFlight, completed: false);
         RefreshGuidianPlaces();
+        CloseTerminalOverlays();
         ResetAgentRuntime();
         ResetAgentPlugs();
         PauseGuidedTutorial();

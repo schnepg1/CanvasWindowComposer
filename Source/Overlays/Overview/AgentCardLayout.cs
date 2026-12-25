@@ -24,7 +24,21 @@ internal readonly record struct AgentCardLayout(Rect Card)
     /// Layout scale of this card box. Rows, paddings and text sizes multiply by it, so a larger
     /// card shows larger text instead of more empty space.
     /// </summary>
-    public double Scale => AgentCardScale.ForSize(Card.Width, Card.Height);
+    public double Scale
+    {
+        get
+        {
+            double scale = AgentCardScale.ForSize(Card.Width, Card.Height);
+            // Once the drawer opens, give extra zoom to the conversation and terminal.
+            return Card.Height >= 180 * scale ? Math.Min(1.5, scale) : scale;
+        }
+    }
+
+    private bool SharedDetailsRow => Card.Height >= 180 * Scale && Card.Width >= 260 * Scale;
+    private double DetailsWidth => Card.Width - 20 * Scale;
+    private double StatusWidth => Math.Min(MaximumTelemetryWidth * Scale,
+        SharedDetailsRow ? DetailsWidth * 0.42 : DetailsWidth);
+    private double DrawerTop => (SharedDetailsRow ? 72 : 102) * Scale;
 
     public static IReadOnlyList<AgentPlugSocket> PlugSockets { get; } = Array.AsReadOnly<AgentPlugSocket>(
     [
@@ -97,7 +111,7 @@ internal readonly record struct AgentCardLayout(Rect Card)
         : null;
     public Rect? TelemetryRect => HasCardControls && Card.Height >= 75 * Scale
         ? new Rect(Card.X + 10 * Scale, Card.Y + 42 * Scale,
-            Math.Min(MaximumTelemetryWidth * Scale, Card.Width - 20 * Scale), 24 * Scale)
+            StatusWidth, 24 * Scale)
         : null;
     public Rect? ContextResendRect(bool compact, IReadOnlyList<Rect> terminalOccluders)
     {
@@ -107,15 +121,17 @@ internal readonly record struct AgentCardLayout(Rect Card)
         return rect;
     }
     public Rect? EnvironmentRect => HasCardControls && Card.Height >= 105 * Scale
-        ? new Rect(Card.X + 10 * Scale, Card.Y + 72 * Scale,
-            Math.Min(Card.Width - 20 * Scale, 256 * Scale), 22 * Scale)
+        ? SharedDetailsRow
+            ? new Rect(Card.X + 18 * Scale + StatusWidth, Card.Y + 43 * Scale,
+                DetailsWidth - StatusWidth - 8 * Scale, 22 * Scale)
+            : new Rect(Card.X + 10 * Scale, Card.Y + 72 * Scale,
+                Math.Min(DetailsWidth, 256 * Scale), 22 * Scale)
         : null;
     public Rect? ConsoleToggleRect => HasCardControls && Card.Height >= 135 * Scale
         ? new Rect(Card.X + 10 * Scale, Card.Bottom - 34 * Scale, Math.Max(20, Card.Width - 20 * Scale), 26 * Scale)
         : null;
     public Rect? TerminalDrawerRect => HasCardControls && Card.Height >= 180 * Scale
-        ? new Rect(Card.X + 10 * Scale, Card.Y + 102 * Scale,
-            Math.Max(20, Card.Width - 20 * Scale), Math.Max(10, Card.Height - 146 * Scale))
+        ? new Rect(Card.X + 10 * Scale, Card.Y + DrawerTop, DetailsWidth, Card.Height - DrawerTop - 44 * Scale)
         : null;
 }
 
@@ -125,16 +141,4 @@ internal readonly record struct AgentPlugSocket(AgentPlugKind Kind, string Label
 internal readonly record struct AgentPlugChromeHit(Guid CardId, AgentPlugKind? Socket)
 {
     public bool IsGear => Socket == null;
-}
-
-internal static class MissionCardLayout
-{
-    // Native terminal placement retains its established world-space geometry and follows the
-    // card's own layout scale, so the overlay always covers the drawer the card draws.
-    public static CanvasRect TerminalDrawerRect(CanvasRect card)
-    {
-        double scale = AgentCardScale.ForBounds(card);
-        return new(card.X + 10 * scale, card.Y + 108 * scale,
-            Math.Max(20, card.Width - 20 * scale), Math.Max(10, card.Height - 150 * scale));
-    }
 }

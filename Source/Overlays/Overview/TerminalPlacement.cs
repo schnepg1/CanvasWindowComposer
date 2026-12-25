@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using CanvasDesktop.CanvasView;
 
 namespace CanvasDesktop.Overlays;
 
@@ -17,6 +18,40 @@ internal readonly record struct PlacementMonitor(ScreenRect Bounds, ScreenRect W
 /// </summary>
 internal static class TerminalPlacement
 {
+    // At this size the labelled console switch and every drawer action fit side by side.
+    // Below it the drawn card summary takes over, without resizing the terminal grid.
+    internal const double MinimumDrawerWidth = 248;
+    internal const double MinimumDrawerHeight = 180;
+
+    internal static CanvasRect ProjectDrawer(CanvasViewTransform transform, CanvasRect card)
+    {
+        var layout = AgentCardLayout.FromDip(transform.WorldToDip(card));
+        if (layout.TerminalDrawerRect is not { } drawer) return default;
+        return new CanvasRect(transform.Monitor.X + drawer.X * transform.DpiX,
+            transform.Monitor.Y + drawer.Y * transform.DpiY,
+            drawer.Width * transform.DpiX, drawer.Height * transform.DpiY);
+    }
+
+    /// <summary>Intersect in device pixels. Inward rounding keeps the HWND inside both rectangles.</summary>
+    internal static ScreenRect? VisibleDrawer(CanvasViewTransform transform, CanvasRect drawer,
+        System.Drawing.Rectangle workingArea, ScreenRect? dock = null)
+    {
+        if (transform.Zoom < 0.35 || drawer.Width <= 0 || drawer.Height <= 0) return null;
+        var area = workingArea.IsEmpty ? transform.Monitor :
+            new CanvasRect(workingArea.X, workingArea.Y, workingArea.Width, workingArea.Height);
+        double x = Math.Ceiling(Math.Max(drawer.X, area.X));
+        double y = Math.Ceiling(Math.Max(drawer.Y, area.Y));
+        double width = Math.Floor(Math.Min(drawer.Right, area.Right)) - x;
+        double bottom = Math.Min(drawer.Bottom, area.Bottom);
+        if (dock is { Width: > 0, Height: > 0 } toolbar && toolbar.Left < x + width &&
+            toolbar.Right > x && toolbar.Bottom > y)
+            bottom = Math.Min(bottom, toolbar.Top);
+        double height = Math.Floor(bottom) - y;
+        if (width < MinimumDrawerWidth * transform.DpiX || height < MinimumDrawerHeight * transform.DpiY)
+            return null;
+        return new ScreenRect((int)x, (int)y, (int)width, (int)height);
+    }
+
     /// <summary>The mission window box in DIPs, expanded and collapsed.</summary>
     internal const int ExpandedWidth = 760;
     internal const int ExpandedHeight = 560;

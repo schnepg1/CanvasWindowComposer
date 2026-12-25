@@ -11,6 +11,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using CanvasDesktop.Agent;
+using CanvasDesktop.CanvasView;
 using CanvasDesktop.Ai;
 using Xunit;
 using Xunit.Abstractions;
@@ -1116,6 +1117,47 @@ public class AgentChatPaneTests
         });
     }
 
+    [Theory]
+    [InlineData(248, 180)]
+    [InlineData(260, 194)]
+    [InlineData(260, 224)]
+    [InlineData(600, 500)]
+    public void Drawer_LeavesRoomForTranscriptAndAllComposerActions(int width, int height)
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            var source = new FakeChatSource();
+            using var pane = CreatePane(source);
+            var herdr = new MockAgentSessionManager();
+            using var overlay = new AgentTerminalOverlayWindow(herdr, Guid.NewGuid(), herdr.DefaultAgent,
+                customPane: pane, mode: AgentConsoleMode.Chat, onDock: () => { });
+            pane.Attach(false).GetAwaiter().GetResult();
+            source.Engine.NoteSentPrompt("Check the shot list against the latest script.");
+            source.Emit("I updated the shot list. The courtyard scene starts at dusk, and the lantern appears in both reverse shots.\n");
+            source.Engine.MarkSendResult(ChatDelivery.Accepted);
+            source.Engine.Tick(DateTimeOffset.UtcNow.AddSeconds(2));
+            pane.Refresh();
+            pane.Composer.Text = "Review the scene\nwith the latest\nchanges and the\nnew lighting.";
+            var root = (FrameworkElement)overlay.Content;
+            root.Measure(new Size(width, height));
+            root.Arrange(new Rect(0, 0, width, height));
+            root.UpdateLayout();
+            Pump();
+            root.UpdateLayout();
+            Assert.Equal("Attach a file as context", System.Windows.Automation.AutomationProperties.GetName(pane.AttachButton));
+            Assert.True(pane.AttachButton.IsTabStop && pane.AttachButton.Focusable);
+            Assert.True(pane.Transcript.ActualHeight >= 30, $"transcript: {pane.Transcript.ActualHeight}");
+            Assert.True(pane.Composer.ActualWidth >= width - 40);
+            Rect Box(FrameworkElement element) => element.TransformToAncestor(root)
+                .TransformBounds(new Rect(element.RenderSize));
+            var attach = Box(pane.AttachButton);
+            var send = Box(pane.SendButton);
+            Assert.True(attach.Right < send.Left);
+            Assert.True(Box(pane.Composer).Bottom <= send.Top);
+            Assert.True(attach.Left >= 0 && send.Right <= width && send.Bottom <= height);
+        });
+    }
+
     [Fact]
     public void Pane_StopIsOnlyEnabledWhileABusyTurnRuns()
     {
@@ -1126,11 +1168,15 @@ public class AgentChatPaneTests
             pane.Attach(false).GetAwaiter().GetResult();
             Assert.True(pane.IsSendEnabled);
             Assert.False(pane.IsStopEnabled);
+            Assert.Equal(Visibility.Visible, pane.SendButton.Visibility);
+            Assert.Equal(Visibility.Collapsed, pane.StopButton.Visibility);
 
             source.Engine.NoteSentPrompt("q");
             pane.Refresh();
             Assert.False(pane.IsSendEnabled);
             Assert.True(pane.IsStopEnabled);
+            Assert.Equal(Visibility.Collapsed, pane.SendButton.Visibility);
+            Assert.Equal(Visibility.Visible, pane.StopButton.Visibility);
             Assert.Equal("Thinking…", pane.StatusText);
             Assert.True(pane.IsBusyTimerRunning);
 

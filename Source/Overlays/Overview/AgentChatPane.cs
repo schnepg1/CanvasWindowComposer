@@ -137,6 +137,8 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         Resources.MergedDictionaries.Add(new ControlsDictionary());
         Resources.MergedDictionaries.Add((ResourceDictionary)XamlReader.Parse(ChatButtonStyles));
         Background = MissionControlTheme.WindowBackground;
+        ClipToBounds = true;
+        System.Windows.Documents.TextElement.SetFontFamily(this, AgentChatEntryView.ProseFont);
 
         // The default view only filters rows. It never rebuilds the transcript.
         _view = new System.Windows.Data.ListCollectionView(_items);
@@ -160,7 +162,11 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
 
         _composer = new TextBox
         {
-            PlaceholderText = "Send a prompt to start the chat.",
+            PlaceholderText = $"Message {profile.DisplayName}…",
+            FontFamily = AgentChatEntryView.ProseFont,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(6, 5, 6, 5),
             AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap,
             MaxHeight = 140,
@@ -170,6 +176,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
             FontSize = 13,
             Margin = new Thickness(0)
         };
+        System.Windows.Automation.AutomationProperties.SetName(_composer, "Message " + profile.DisplayName);
         _composer.IsTabStop = true;
         _composer.TabIndex = 0;
         _composer.PreviewKeyDown += OnComposerPreviewKeyDown;
@@ -180,12 +187,15 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
 
         _attach = new Button
         {
-            Content = "Attach",
+            Content = ActionLabel(SymbolRegular.Attach20, "Attach"),
             Appearance = ControlAppearance.Secondary,
-            FontSize = 11,
+            FontSize = 12,
+            Height = 30,
             MinWidth = 0,
-            Padding = new Thickness(6, 1, 6, 1),
-            Margin = new Thickness(6, 0, 0, 0),
+            Padding = new Thickness(8, 2, 8, 2),
+            Background = Brushes.Transparent,
+            BorderBrush = Brushes.Transparent,
+            HorizontalAlignment = HorizontalAlignment.Left,
             ToolTip = "Add a file path to the prompt as context",
             Focusable = true,
             IsTabStop = true,
@@ -197,7 +207,12 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
 
         _send = new Button
         {
-            Content = "Send",
+            Content = ActionLabel(SymbolRegular.ArrowUp20, "Send"),
+            FontSize = 12,
+            Height = 30,
+            Padding = new Thickness(10, 2, 10, 2),
+            ToolTip = "Send (Enter) · New line (Shift+Enter)",
+            HorizontalAlignment = HorizontalAlignment.Right,
             Appearance = ControlAppearance.Primary,
             MinWidth = 62,
             Margin = new Thickness(6, 0, 0, 0),
@@ -211,7 +226,13 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         _send.Click += async (_, _) => await SendAsync();
         _stop = new Button
         {
-            Content = "Stop",
+            Content = ActionLabel(SymbolRegular.Stop20, "Stop"),
+            FontSize = 12,
+            Height = 30,
+            Padding = new Thickness(10, 2, 10, 2),
+            ToolTip = "Stop this turn (Esc)",
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Visibility = Visibility.Collapsed,
             Appearance = ControlAppearance.Secondary,
             MinWidth = 56,
             Margin = new Thickness(6, 0, 0, 0),
@@ -220,24 +241,21 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
             IsTabStop = true,
             TabIndex = 3
         };
-        _stop.Style = (Style)FindResource("ChatButton");
+        _stop.Style = (Style)FindResource("ChatDangerButton");
         System.Windows.Automation.AutomationProperties.SetName(_stop, "Stop the running turn");
         _stop.Click += async (_, _) => await StopAsync();
 
-        var buttonRow = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            VerticalAlignment = VerticalAlignment.Bottom
-        };
+        // The text box gets the entire width. Send and Stop share one action slot.
+        var buttonRow = new Grid { Margin = new Thickness(0, 4, 0, 0) };
+        buttonRow.ColumnDefinitions.Add(new ColumnDefinition());
+        buttonRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(_send, 1);
+        Grid.SetColumn(_stop, 1);
         buttonRow.Children.Add(_attach);
         buttonRow.Children.Add(_send);
         buttonRow.Children.Add(_stop);
 
-        var composerRow = new Grid();
-        composerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        composerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumn(_composer, 0);
-        Grid.SetColumn(buttonRow, 1);
+        var composerRow = new StackPanel();
         composerRow.Children.Add(_composer);
         composerRow.Children.Add(buttonRow);
 
@@ -246,7 +264,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
             Background = MissionControlTheme.CardBackground,
             BorderBrush = MissionControlTheme.CardBorder,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(6),
+            CornerRadius = new CornerRadius(10),
             Margin = new Thickness(8, 0, 8, 4),
             Padding = new Thickness(6),
             Child = composerRow
@@ -443,12 +461,29 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         RestoreDraft();
     }
 
+    private static StackPanel ActionLabel(SymbolRegular icon, string label)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(new SymbolIcon(icon)
+        {
+            FontSize = 16, Foreground = MissionControlTheme.TextPrimary,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 0)
+        });
+        row.Children.Add(new TextBlock
+        {
+            Text = label, FontFamily = AgentChatEntryView.ProseFont,
+            FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center
+        });
+        return row;
+    }
+
     public FrameworkElement Visual => this;
     public event Action<string>? StatusChanged;
 
     internal IChatTranscriptSource Source => _source;
     internal ListBox Transcript => _transcript;
     internal TextBox Composer => _composer;
+    internal Button AttachButton => _attach;
     internal Button SendButton => _send;
     internal Button StopButton => _stop;
     internal bool IsSendEnabled => _send.IsEnabled;
@@ -1262,7 +1297,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
     private void UpdateComposerHeight()
     {
         if (ActualHeight <= 0) return;
-        _composer.MaxHeight = Math.Max(60, Math.Round(ActualHeight * 0.4));
+        _composer.MaxHeight = Math.Max(36, Math.Min(Math.Round(ActualHeight * 0.4), ActualHeight - 108));
     }
 
     private bool _saveDraftOnDispose = true;
@@ -1447,6 +1482,8 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
         // Send and Stop are a pair: exactly one of them is offered at a time.
         _send.IsEnabled = interactive && !busy;
         _stop.IsEnabled = interactive && busy;
+        _stop.Visibility = _stop.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
+        _send.Visibility = _stop.IsEnabled ? Visibility.Collapsed : Visibility.Visible;
         UpdateLiveActions();
     }
 

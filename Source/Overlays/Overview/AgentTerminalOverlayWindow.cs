@@ -4,9 +4,9 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
+using System.Windows.Markup;
 using System.Windows.Media;
 using Wpf.Ui.Appearance;
-using Wpf.Ui.Controls;
 using Wpf.Ui.Markup;
 using TextBlock = System.Windows.Controls.TextBlock;
 using Button = System.Windows.Controls.Button;
@@ -33,18 +33,15 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
 
     private readonly IAgentSessionManager _herdr;
     private IAgentConsolePane _pane;
-    private readonly Button _modeButton;
+    private readonly Button _chatButton;
+    private readonly Button _terminalButton;
     private readonly TextBlock _statusText;
     private readonly TextBlock _stateText;
     private readonly Border _stateDot;
     private readonly TextBlock _clockText;
     private readonly DispatcherTimer _clockTimer;
     private readonly Border _containerBorder;
-    private readonly Border _badgeBorder;
-    private readonly TextBlock _badgeText;
-    private readonly Grid _headerGrid;
     private readonly Grid _rootGrid;
-    private readonly List<Button> _headerButtons = [];
     private double _appliedFontScale;
     private double _appliedFontSize;
     private readonly string? _workingFolder;
@@ -56,6 +53,7 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
     private Action? _onCollapse;
     private bool _disposed;
     private bool _isClosing;
+    private bool? _pendingAttach;
 
     private Action<AgentCardTranscriptSummary>? _summaryRelay;
 
@@ -77,6 +75,7 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
     public bool IsBelowLodThreshold { get; private set; }
     public bool IsDisposed => _disposed;
     public bool IsClosing => _isClosing;
+    internal Func<ScreenRect?>? DockBounds { get; set; }
     internal Func<bool>? ClampBelowTaskbar { get; set; }
 
     /// <summary>Number of times window geometry was actually written (diagnostics/tests).</summary>
@@ -115,6 +114,8 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
+        ShowActivated = false;
+        FontFamily = new FontFamily("Segoe UI");
         WindowStartupLocation = WindowStartupLocation.Manual;
 
         // This window hosts a WebView2 child HWND. Layered (AllowsTransparency) windows
@@ -123,54 +124,40 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         SourceInitialized += (_, _) => ApplyTopmostExStyle();
         CanvasZOrder.AttachWpfClampHook(this, () => ClampBelowTaskbar?.Invoke() ?? true);
 
-        var accentColor = (Color)ColorConverter.ConvertFromString(profile.AccentColorHex);
-        var accentBrush = new SolidColorBrush(accentColor);
-        accentBrush.Freeze();
-        var subtleBorderBrush = new SolidColorBrush(Color.FromArgb(160, accentColor.R, accentColor.G, accentColor.B));
-        subtleBorderBrush.Freeze();
-        var darkBg = new SolidColorBrush(Color.FromRgb(10, 15, 29)); // #0A0F1D (matches TerminalBg in MissionCardLayer)
-        darkBg.Freeze();
-        Background = darkBg;
+        Background = MissionControlTheme.Brush("#0A0F1D");
+        Resources.Add("ConsoleAction", XamlReader.Parse("""
+            <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Button">
+              <Setter Property="Background" Value="Transparent"/>
+              <Setter Property="BorderBrush" Value="Transparent"/>
+              <Setter Property="Foreground" Value="#CBD5E1"/>
+              <Setter Property="Height" Value="28"/>
+              <Setter Property="FontSize" Value="12"/>
+              <Setter Property="Template">
+                <Setter.Value>
+                  <ControlTemplate TargetType="Button">
+                    <Border x:Name="Surface" Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="6">
+                      <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsMouseOver" Value="True">
+                        <Setter TargetName="Surface" Property="Background" Value="#314765"/>
+                      </Trigger>
+                      <Trigger Property="IsPressed" Value="True">
+                        <Setter TargetName="Surface" Property="Background" Value="#184879"/>
+                      </Trigger>
+                      <Trigger Property="IsKeyboardFocused" Value="True">
+                        <Setter TargetName="Surface" Property="BorderBrush" Value="#FFFFFF"/>
+                      </Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </Setter.Value>
+              </Setter>
+            </Style>
+            """));
 
-        var headerBg = new SolidColorBrush(Color.FromArgb(240, 15, 23, 42)); // #0F172A
-        headerBg.Freeze();
-        var headerBorder = new SolidColorBrush(Color.FromArgb(60, 255, 255, 255));
-        headerBorder.Freeze();
-
-        // 1. Agent initials badge
-        string initial = profile.Id switch
-        {
-            "codex" => "C",
-            "claude" => "CC",
-            "gemini" => "G",
-            "aider" => "A",
-            "opencode" => "O",
-            _ => profile.DisplayName.Length > 0 ? profile.DisplayName[..1] : "A"
-        };
-
-        _badgeText = new TextBlock
-        {
-            Text = initial,
-            FontSize = 9,
-            FontWeight = FontWeights.Bold,
-            Foreground = Brushes.White,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        _badgeBorder = new Border
-        {
-            Width = 18,
-            Height = 18,
-            CornerRadius = new CornerRadius(9),
-            Background = new SolidColorBrush(Color.FromArgb(45, accentColor.R, accentColor.G, accentColor.B)),
-            BorderBrush = subtleBorderBrush,
-            BorderThickness = new Thickness(1),
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 6, 0),
-            Child = _badgeText
-        };
-
-        // 2. Live agent state, status text and a local clock
+        // The card already identifies the agent. Give the primary header space to view selection.
         _stateDot = new Border
         {
             Width = 7,
@@ -184,72 +171,72 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         _stateText = new TextBlock
         {
             Text = "Unknown",
-            FontSize = 10,
-            Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184)), // #94A3B8
+            FontSize = 12,
+            Foreground = MissionControlTheme.TextFeedback,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 8, 0)
         };
         _statusText = new TextBlock
         {
             Text = Mode == AgentConsoleMode.Chat ? "Chat Transcript" : ">_ Live Terminal Console",
-            FontSize = 10,
-            Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184)), // #94A3B8
+            FontSize = 12,
+            Foreground = MissionControlTheme.TextFeedback,
             VerticalAlignment = VerticalAlignment.Center,
-            TextWrapping = TextWrapping.Wrap,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Visibility = Visibility.Collapsed,
             Margin = new Thickness(2, 0, 0, 4)
         };
         _clockText = new TextBlock
         {
             Text = FormatClock(DateTimeOffset.Now),
-            FontSize = 10,
-            Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184)), // #94A3B8
+            FontSize = 12,
+            Foreground = MissionControlTheme.TextFeedback,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(8, 0, 0, 0)
         };
 
-        var leftHeaderStack = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        leftHeaderStack.Children.Add(_badgeBorder);
-        leftHeaderStack.Children.Add(_stateDot);
-        leftHeaderStack.Children.Add(_stateText);
-        leftHeaderStack.Children.Add(_clockText);
+        _chatButton = ModeButton(AgentConsoleMode.Chat, 46);
+        _terminalButton = ModeButton(AgentConsoleMode.Terminal, 66);
+        UpdateModeSelection();
+        var modes = new StackPanel { Orientation = Orientation.Horizontal };
+        modes.Children.Add(_chatButton);
+        modes.Children.Add(_terminalButton);
 
-        // 3. Icon buttons. Each carries a tooltip and an accessible name.
-        _modeButton = CreateHeaderButton(
-            Mode == AgentConsoleMode.Chat ? SymbolRegular.Keyboard20 : SymbolRegular.DocumentText20,
-            Mode == AgentConsoleMode.Chat ? "Switch to terminal console" : "Switch to chat transcript",
-            "Switch console view",
-            RequestModeChange);
-        var clearBtn = CreateHeaderButton(SymbolRegular.ArrowSync20,
+        var metadata = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Margin = new Thickness(10, 0, 0, 0),
+            ClipToBounds = true, Visibility = Visibility.Collapsed
+        };
+        metadata.Children.Add(_stateDot);
+        metadata.Children.Add(_stateText);
+        metadata.Children.Add(_clockText);
+
+        var clearBtn = CreateHeaderButton("M3,5 H17 M7,5 V2 H13 V5 M5,5 L6,17 H14 L15,5 M8.5,8 V14 M11.5,8 V14",
             "Clear the console", "Clear the console", () => ClearRequested?.Invoke());
-        var detachBtn = CreateHeaderButton(SymbolRegular.ArrowExport20,
+        var detachBtn = CreateHeaderButton("M9,4 H3 V16 H15 V12 M8,11 L17,2 M11,2 H17 V8",
             "Detach the console", "Detach the console", () =>
             {
                 DetachRequested?.Invoke();
                 _onCollapse?.Invoke();
             });
-        var collapseBtn = CreateHeaderButton(SymbolRegular.Dismiss20,
+        var collapseBtn = CreateHeaderButton("M4,13 L10,7 L16,13",
             "Collapse console", "Collapse the console", () =>
             {
                 CollapseRequested?.Invoke();
                 _onCollapse?.Invoke();
             });
-        collapseBtn.Width = 20;
-        var headerButtons = new List<Button> { _modeButton, clearBtn, detachBtn, collapseBtn };
+        var headerButtons = new List<Button> { clearBtn, detachBtn };
         if (_onPopOut is not null)
         {
-            headerButtons.Add(CreateHeaderButton(SymbolRegular.ArrowExportUp20,
+            headerButtons.Add(CreateHeaderButton("M3,11 V17 H17 V11 M10,13 V2 M5,7 L10,2 L15,7",
                 "Open the console in its own window", "Pop out the console", () => _onPopOut()));
         }
         if (_onDock is not null)
         {
-            headerButtons.Add(CreateHeaderButton(SymbolRegular.Pin20,
+            headerButtons.Add(CreateHeaderButton("M9,3 L17,11 M11,5 L6,10 H3 L10,17 V14 L15,9 M6.5,13.5 L2,18",
                 "Dock the chat into Mission Control", "Dock into Mission Control", () => _onDock()));
         }
-        _headerButtons.AddRange(headerButtons);
+        headerButtons.Add(collapseBtn);
 
         var rightHeaderStack = new StackPanel
         {
@@ -267,32 +254,42 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         _clockTimer.Tick += (_, _) => _clockText.Text = FormatClock(DateTimeOffset.Now);
         IsVisibleChanged += (_, _) =>
         {
-            if (IsVisible) _clockTimer.Start();
-            else _clockTimer.Stop();
+            if (!IsVisible)
+            {
+                _clockTimer.Stop();
+                return;
+            }
+            _clockTimer.Start();
+            if (_pendingAttach is { } observe) _ = Attach(observe);
         };
 
-        _headerGrid = new Grid
-        {
-            Background = headerBg,
-            Margin = new Thickness(0)
-        };
-        _headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        _headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        _headerGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(26) });
-        _headerGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Grid.SetColumn(rightHeaderStack, 1);
+        var header = new Grid { Background = MissionControlTheme.WindowBackground };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.RowDefinitions.Add(new RowDefinition { Height = new GridLength(38) });
+        header.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid.SetColumn(metadata, 1);
+        Grid.SetColumn(rightHeaderStack, 2);
         Grid.SetRow(_statusText, 1);
-        Grid.SetColumnSpan(_statusText, 2);
-        _headerGrid.Children.Add(leftHeaderStack);
-        _headerGrid.Children.Add(rightHeaderStack);
-        _headerGrid.Children.Add(_statusText);
-
+        Grid.SetColumnSpan(_statusText, 3);
+        header.Children.Add(modes);
+        header.Children.Add(metadata);
+        header.Children.Add(rightHeaderStack);
+        header.Children.Add(_statusText);
+        header.SizeChanged += (_, e) =>
+        {
+            double room = e.NewSize.Width - modes.ActualWidth - rightHeaderStack.ActualWidth;
+            metadata.Visibility = room >= 100 ? Visibility.Visible : Visibility.Collapsed;
+            _clockText.Visibility = room >= 154 ? Visibility.Visible : Visibility.Collapsed;
+        };
         var headerContainer = new Border
         {
-            Child = _headerGrid,
-            BorderBrush = headerBorder,
+            Child = header,
+            Background = MissionControlTheme.WindowBackground,
+            BorderBrush = MissionControlTheme.CardBorder,
             BorderThickness = new Thickness(0, 0, 0, 1),
-            Padding = new Thickness(6, 0, 4, 0)
+            Padding = new Thickness(5, 0, 5, 0)
         };
 
         // 4. Embedded live session UI (terminal or chat transcript)
@@ -314,8 +311,8 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
 
         _containerBorder = new Border
         {
-            Background = darkBg,
-            BorderBrush = subtleBorderBrush,
+            Background = Background,
+            BorderBrush = MissionControlTheme.CardBorder,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(4),
             ClipToBounds = true,
@@ -347,28 +344,52 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         }
     }
 
-    private static Button CreateHeaderButton(SymbolRegular symbol, string toolTip,
+    private Button ModeButton(AgentConsoleMode mode, double width)
+    {
+        var button = new Button
+        {
+            Style = (Style)FindResource("ConsoleAction"),
+            Width = width,
+            Content = mode.ToString(),
+            ToolTip = $"Switch to {mode}"
+        };
+        System.Windows.Automation.AutomationProperties.SetName(button, mode.ToString());
+        button.Click += (_, _) => { if (Mode != mode) RequestModeChange(); };
+        return button;
+    }
+
+    private void UpdateModeSelection()
+    {
+        Select(_chatButton, Mode == AgentConsoleMode.Chat);
+        Select(_terminalButton, Mode == AgentConsoleMode.Terminal);
+
+        static void Select(Button button, bool selected)
+        {
+            button.Background = selected ? MissionControlTheme.AvatarBackground : Brushes.Transparent;
+            button.BorderBrush = selected ? MissionControlTheme.AccentBlue : Brushes.Transparent;
+            button.FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
+            button.Foreground = selected ? MissionControlTheme.TextPrimary : MissionControlTheme.TextFeedback;
+            System.Windows.Automation.AutomationProperties.SetItemStatus(button, selected ? "Selected" : "");
+        }
+    }
+
+    private Button CreateHeaderButton(string path, string toolTip,
         string accessibleName, Action onClick)
     {
         var button = new Button
         {
-            Content = new SymbolIcon(symbol)
+            Style = (Style)FindResource("ConsoleAction"),
+            Width = 28,
+            // The console is its own HWND. Draw the glyph explicitly so its contrast
+            // and shape do not depend on the theme of another window's icon font.
+            Content = new System.Windows.Shapes.Path
             {
-                FontSize = 13,
-                Foreground = new SolidColorBrush(Color.FromRgb(203, 213, 225)),
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
+                Data = Geometry.Parse(path), Stroke = MissionControlTheme.TextSecondary,
+                StrokeThickness = 1.5, StrokeLineJoin = PenLineJoin.Round,
+                StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+                Width = 20, Height = 20
             },
-            ToolTip = toolTip,
-            FontSize = 10,
-            Foreground = new SolidColorBrush(Color.FromRgb(203, 213, 225)),
-            Background = Brushes.Transparent,
-            BorderBrush = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            Padding = new Thickness(5, 1, 5, 1),
-            Margin = new Thickness(2, 0, 2, 0),
-            Focusable = false,
-            Cursor = System.Windows.Input.Cursors.Hand
+            ToolTip = toolTip
         };
         System.Windows.Automation.AutomationProperties.SetName(button, accessibleName);
         button.Click += (_, _) => onClick();
@@ -510,16 +531,8 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         else _rootGrid.Children.Add(_pane.Visual);
         Grid.SetRow(_pane.Visual, 1);
 
-        _modeButton.Content = new SymbolIcon(mode == AgentConsoleMode.Chat ? SymbolRegular.Keyboard20 : SymbolRegular.DocumentText20)
-        {
-            FontSize = 13,
-            Foreground = new SolidColorBrush(Color.FromRgb(203, 213, 225)),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        _modeButton.ToolTip = mode == AgentConsoleMode.Chat
-            ? "Switch to terminal console"
-            : "Switch to chat transcript";
+        UpdateModeSelection();
+        _statusText.Visibility = Visibility.Collapsed;
         _statusText.Text = mode == AgentConsoleMode.Chat ? "Chat Transcript" : ">_ Live Terminal Console";
         RefreshAgentState();
         Title = mode == AgentConsoleMode.Chat
@@ -561,8 +574,7 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         {
             if (!_disposed && !_isClosing)
             {
-                _statusText.Text = status;
-                RefreshAgentState();
+                DisplayStatus(status);
             }
             return;
         }
@@ -573,22 +585,34 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
             {
                 if (!_disposed && !_isClosing)
                 {
-                    _statusText.Text = status;
-                    RefreshAgentState();
+                    DisplayStatus(status);
                 }
             });
         }
         catch (InvalidOperationException) { }
     }
 
+    private void DisplayStatus(string status)
+    {
+        _statusText.Text = status;
+        _statusText.ToolTip = status;
+        // Chat already presents its status next to the composer.
+        _statusText.Visibility = Mode == AgentConsoleMode.Chat || status == "Terminal input enabled"
+            ? Visibility.Collapsed : Visibility.Visible;
+        RefreshAgentState();
+    }
+
     public Task Attach(bool observe = false)
     {
         if (_disposed) return Task.CompletedTask;
-        return _pane.Attach(observe);
+        // WebView2 needs a visible parent HWND. Defer opening a zoomed-out console
+        // until its first usable frame, without reconnecting on subsequent hide/show.
+        _pendingAttach = IsVisible ? null : observe;
+        return IsVisible ? _pane.Attach(observe) : Task.CompletedTask;
     }
 
     /// <summary>
-    /// Projects the agent card's console drawer bounds through transform.WorldToScreen and positions
+    /// Projects the agent card's console drawer from its rendered DIP bounds and positions
     /// the overlay window directly over the in-canvas drawer.
     /// </summary>
     public void UpdatePlacement(CanvasViewTransform transform, CanvasRect cardBounds,
@@ -603,44 +627,26 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
     {
         if (_disposed || _isClosing) return;
 
-        var drawerWorld = MissionCardLayout.TerminalDrawerRect(cardBounds);
-        LastDrawerWorld = drawerWorld;
+        // The card is drawn in projected DIPs, with clamped scale at either end of zoom.
+        // Deriving an inset in world units instead lets the window cover the card controls.
+        if (transform.DpiX != dpi.DpiScaleX || transform.DpiY != dpi.DpiScaleY)
+            transform = new CanvasViewTransform(transform.CameraX, transform.CameraY, transform.Zoom,
+                transform.Monitor, dpi.DpiScaleX, dpi.DpiScaleY);
+        LastScreenRect = TerminalPlacement.ProjectDrawer(transform, cardBounds);
+        LastDrawerWorld = LastScreenRect == default ? default : new CanvasRect(
+            LastScreenRect.X / transform.Zoom + transform.CameraX,
+            LastScreenRect.Y / transform.Zoom + transform.CameraY,
+            LastScreenRect.Width / transform.Zoom, LastScreenRect.Height / transform.Zoom);
 
-        var screenRect = transform.WorldToScreen(drawerWorld);
-        LastScreenRect = screenRect;
-
-        double heightDips = screenRect.Height / dpi.DpiScaleY;
-
-        // LOD Zoom threshold: hide or set opacity 0 when zoomed out below threshold
-        // (transform.Zoom < 0.35 or card drawer height in screen DIPs < 60) so Direct2D handles LOD smoothly.
-        if (transform.Zoom < 0.35 || heightDips < 60)
-        {
-            IsBelowLodThreshold = true;
-            HideOverlay();
-            return;
-        }
-
-        IsBelowLodThreshold = false;
-
-        // Working area check: if completely outside visible area, hide it
-        var area = workingArea.IsEmpty
-            ? new CanvasRect(transform.Monitor.X, transform.Monitor.Y, transform.Monitor.Width, transform.Monitor.Height)
-            : new CanvasRect(workingArea.X, workingArea.Y, workingArea.Width, workingArea.Height);
-
-        if (screenRect.Right < area.X || screenRect.X > area.Right ||
-            screenRect.Bottom < area.Y || screenRect.Y > area.Bottom)
+        var visible = TerminalPlacement.VisibleDrawer(transform, LastScreenRect, workingArea, DockBounds?.Invoke());
+        IsBelowLodThreshold = visible == null;
+        if (visible is not { } bounds)
         {
             HideOverlay();
             return;
         }
 
-        // Snap to whole device pixels. Sub-pixel geometry would turn every canvas frame
-        // into a WebView2 bounds update (synchronous IPC plus a full re-raster) and an
-        // xterm re-fit, which is what made the console flicker while the camera moved.
-        int x = (int)Math.Round(screenRect.X);
-        int y = (int)Math.Round(screenRect.Y);
-        int width = Math.Max(1, (int)Math.Round(screenRect.Width));
-        int height = Math.Max(1, (int)Math.Round(screenRect.Height));
+        int x = bounds.X, y = bounds.Y, width = bounds.Width, height = bounds.Height;
         bool dpiChanged = dpi.DpiScaleX != _appliedDpiX || dpi.DpiScaleY != _appliedDpiY;
         bool sizeChanged = !_hasApplied || dpiChanged || width != _appliedWidth || height != _appliedHeight;
 
@@ -651,15 +657,6 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
             if (Visibility != Visibility.Visible) ShowOverlay();
             return;
         }
-
-        _appliedX = x;
-        _appliedY = y;
-        _appliedWidth = width;
-        _appliedHeight = height;
-        _appliedDpiX = dpi.DpiScaleX;
-        _appliedDpiY = dpi.DpiScaleY;
-        _hasApplied = true;
-        PlacementWrites++;
 
         // WPF applies Left/Top/Width/Height in a single SetWindowPos for the HWND. Do not
         // follow up with a second native call: doubling the geometry work re-composited
@@ -675,6 +672,15 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         {
             return;
         }
+
+        _appliedX = x;
+        _appliedY = y;
+        _appliedWidth = width;
+        _appliedHeight = height;
+        _appliedDpiX = dpi.DpiScaleX;
+        _appliedDpiY = dpi.DpiScaleY;
+        _hasApplied = true;
+        PlacementWrites++;
 
         if (sizeChanged) SuspendTerminalFit();
 
@@ -693,7 +699,7 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         catch (InvalidOperationException) { }
     }
 
-    private void HideOverlay()
+    internal void HideOverlay()
     {
         if (_disposed || _isClosing) return;
         try

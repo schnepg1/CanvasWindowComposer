@@ -50,10 +50,10 @@ internal sealed class TelemetryStatusPill
         Badge = new Badge
         {
             Style = badgeStyle, Appearance = ControlAppearance.Primary,
-            Foreground = new SolidColorBrush(color), Background = new SolidColorBrush(Color.FromRgb(19, 29, 43)),
-            BorderBrush = new SolidColorBrush(color), Padding = new Thickness(9 * scale, 4 * scale, 9 * scale, 4 * scale),
+            Foreground = new SolidColorBrush(color), Background = Brushes.Transparent,
+            BorderBrush = Brushes.Transparent, Padding = new Thickness(6 * scale, 4 * scale, 6 * scale, 4 * scale),
             Width = width, Height = height, IsHitTestVisible = false,
-            Content = new TextBlock { Text = Label, FontSize = 12 * scale, FontWeight = FontWeights.SemiBold,
+            Content = new TextBlock { Text = Label, FontSize = 11 * scale, FontWeight = FontWeights.Normal,
                 FontFamily = new FontFamily("Segoe UI"), TextTrimming = TextTrimming.CharacterEllipsis,
                 TextWrapping = TextWrapping.NoWrap, MaxWidth = Math.Max(1, width - 20 * scale) }
         };

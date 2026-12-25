@@ -341,7 +341,9 @@ internal sealed partial class OverviewManager
         bool reduceMotion = ReduceOverviewMotion;
         long timestamp = _gestureClock.TickCount64;
         ValidateAgentPlugDrag();
+        bool hadCardPreview = _visualAgentCardBounds.Count != 0;
         _visualAgentCardBounds = CurrentAgentCardPreviewBounds();
+        if (hadCardPreview || _visualAgentCardBounds.Count != 0) UpdateTerminalOverlaysPlacement();
         SyncAgentPlugTargets(reduceMotion, timestamp);
         AdvanceAgentPlugTransitions(timestamp);
         UpdateAgentCablePoses(timestamp);

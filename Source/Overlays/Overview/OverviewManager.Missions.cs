@@ -67,7 +67,6 @@ internal sealed partial class OverviewManager
         if (terminal == null) return null;
         if (!_missionStatus.Connected) return "Herdr disconnected";
         if (!terminal.IsLive) return "Session ended";
-        if (!TryReportedState(terminal.AgentState, out _)) return "no status reported";
         return null;
     }
 
@@ -373,7 +372,7 @@ internal sealed partial class OverviewManager
 
         if (newHeight >= 180 * AgentCardScale.CardScale)
         {
-            OpenAgentTerminalOverlay(cardId, updated);
+            OpenAgentTerminalOverlay(cardId);
         }
         else
         {
@@ -383,8 +382,8 @@ internal sealed partial class OverviewManager
         _visualFrames.Request();
     }
 
-    internal AgentTerminalOverlayWindow? OpenAgentTerminalOverlay(Guid cardId, CanvasAnnotation? card = null) =>
-        _terminalOverlays.Show(cardId, card);
+    internal AgentTerminalOverlayWindow? OpenAgentTerminalOverlay(Guid cardId) =>
+        _terminalOverlays.Show(cardId);
 
     internal void DeleteAgentCard(Guid cardId)
     {
@@ -423,6 +422,11 @@ internal sealed partial class OverviewManager
 
     internal void FocusAgentTerminalOverlay(Guid cardId)
     {
+        if (_disposed || CurrentMode != OverviewMode.Zooming || IsStartupIntroActive ||
+            ResolveRuntimeCard(cardId, _annotationDesktop()) is not { } current) return;
+        // A Mission Control pop-out also needs a drawer when the card was folded.
+        if (!AgentCardController.KeepsTerminalDrawer(current.Bounds)) ToggleAgentConsoleDrawer(cardId);
+
         // Flush the docked draft first; retire ownership only if the overlay actually opens.
         if (_missionWindows.Window?.TerminalPane is AgentChatPane chat) chat.SaveDraft();
         _terminalOverlays.Focus(cardId);
@@ -457,7 +461,7 @@ internal sealed partial class OverviewManager
 
     internal void CloseTerminalOverlays() => _terminalOverlays.CloseAll();
 
-    internal void UpdateTerminalOverlaysPlacement() => _terminalOverlays.UpdatePlacement();
+    internal void UpdateTerminalOverlaysPlacement() => _terminalOverlays.UpdatePlacement(_visualAgentCardBounds);
 
     internal void ExpandAgentCard(Guid cardId)
     {

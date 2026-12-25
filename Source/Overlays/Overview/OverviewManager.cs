@@ -380,8 +380,8 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
             () => TransitionTo(OverviewMode.Hidden, syncCameraOnClose: false), camera => NavigateToCamera(camera),
             () => { if (CurrentMode != OverviewMode.Zooming) _missionStatus.StopTimer(); });
         _terminalOverlays = new(() => HerdrSessions, _layerCoordinator,
-            id => _annotationDocument?.Items.FirstOrDefault(item => item.Id == id),
-            () => _passes, () => new CanvasCamera(_camera.X, _camera.Y, _camera.Zoom),
+            id => ResolveRuntimeCard(id, _annotationDesktop()),
+            () => _passes, () => SceneCamera,
             () => ShouldClampCanvasPanelsBelowTaskbar,
             () => _disposed, ToggleAgentConsoleDrawer, SetAgentConsoleMode, ForkAgentChat,
             id =>
@@ -396,7 +396,8 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
             // Collapsed cards read the summary the pane publishes on transcript change.
             (id, summary) => _agentRuntime.PublishSummary(id, summary),
             id => _missionStatus.Connected ? _missionStatus.TerminalFor(id) : null,
-            DockAgentTerminalOverlay);
+            DockAgentTerminalOverlay, () => CurrentMode == OverviewMode.Zooming && !IsStartupIntroActive,
+            () => _unifiedDock is { IsAlive: true, IsDockVisible: true } dock ? dock.Bounds : null);
         _trayDrops = new(this);
         _agentPlugTool = new(ProbeAgentPlugDrag, ClassifyAgentPlugDrop, CommitAgentPlugDrop, ClickAgentPlug);
         _agentCardResizeTool = new(ProbeAgentCardResize, PreviewAgentCardResize, CommitAgentCardResize);
@@ -750,6 +751,7 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
 
         StopWindowNavigation();
         if (!_state.SetMode(target)) return;
+        if (target != OverviewMode.Zooming) _terminalOverlays.HideAll();
         _hoveredBeacon = null;
         CancelWebResourcePlacement();
 

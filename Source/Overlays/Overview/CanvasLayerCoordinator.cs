@@ -8,12 +8,13 @@ internal enum CanvasLayerTier
 {
     CanvasSurface = 0,
     Zones = 10,
+    // Embedded consoles are card content. Keep floating canvas controls above them.
+    AgentTerminal = 15,
     BackpackAndDrawers = 20,
     DockAndToolbars = 30,
     /// <summary>Explicitly opened panels that may cover the dock while they are visible.</summary>
     DrawerOverlays = 35,
     PeekPreview = 40,
-    AgentTerminal = 45,
     ExpandedAgentSessions = 46,
     ContextPopups = 50,
     ModalDialogs = 60
