@@ -146,7 +146,8 @@ internal sealed class Win32InputRouter : IInputRouter, IDisposable
 
     private void ScheduleTaskbarCompletion(long generation)
     {
-        if (_disposed || !_taskbarSelection.IsPending(generation, unchecked((uint)Environment.TickCount))) return;
+        // Match MSLLHOOKSTRUCT.time's native clock, including time spent asleep.
+        if (_disposed || !_taskbarSelection.IsPending(generation, PInvoke.GetTickCount())) return;
         _taskbarGeneration = generation;
         if (_taskbarSettleTimer == null)
         {
@@ -154,7 +155,7 @@ internal sealed class Win32InputRouter : IInputRouter, IDisposable
             _taskbarSettleTimer.Tick += (_, _) =>
             {
                 if (_disposed) return;
-                uint now = unchecked((uint)Environment.TickCount);
+                uint now = PInvoke.GetTickCount();
                 if (!_taskbarSelection.IsPending(_taskbarGeneration, now)
                     || _winEvents.TryCompleteTaskbarSelection(_taskbarGeneration, PInvoke.GetForegroundWindow(), now))
                     _taskbarSettleTimer.Stop();

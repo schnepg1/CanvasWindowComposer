@@ -67,6 +67,7 @@ ChildWindowFromPointEx
 MSLLHOOKSTRUCT
 GetWindow
 GetForegroundWindow
+GetTickCount
 IsWindowEnabled
 GET_WINDOW_CMD
 GetAncestor
