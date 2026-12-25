@@ -322,6 +322,7 @@ public class AgentCardTests
     }
 
     [Fact]
+    [Trait("Category", "Desktop")]
     public void ExpandingCollapsedAgentCardAlsoFliesToIt()
     {
         WorkspaceViewTests.OnSta(() =>
@@ -339,7 +340,7 @@ public class AgentCardTests
                 var config = new FakeAppConfig { EnableStartupIntro = false, AnimateWindowNavigation = false };
                 var desktops = new FakeVirtualDesktops { CurrentDesktopId = desktop };
                 var wm = new WindowManager(canvas, api, config, input, new FakeClock());
-                using var overview = new OverviewManager(canvas, wm, api, input, config);
+                using var overview = new OverviewManager(canvas, wm, api, input, config, new FakeScreens());
                 overview.HerdrSessions = new MockAgentSessionManager();
                 overview.AttachAnnotations(desktops, Path.Combine(folder, "annotations.json"));
                 overview.TransitionTo(OverviewMode.Zooming);
@@ -352,7 +353,7 @@ public class AgentCardTests
                 Assert.True(flightStarted);
 
                 var expanded = overview.Annotations.Items.Single(i => i.Id == card.Id);
-                Assert.Equal(AgentCardScale.TerminalOpenCardHeight, expanded.Bounds.Height);
+                Assert.True(expanded.Bounds.Height >= AgentCardScale.TerminalOpenCardHeight);
 
                 // The flight lands at desktop scale and centers the expanded card in the working area.
                 var camera = overview.ViewCamera;
@@ -364,7 +365,7 @@ public class AgentCardTests
 
                 // A second double-click on the already-expanded card leaves size and view alone.
                 Assert.False(overview.ExpandAndFlyToAgentCard(new MissionAgentCard(expanded)));
-                Assert.Equal(AgentCardScale.TerminalOpenCardHeight, overview.Annotations.Items.Single(i => i.Id == card.Id).Bounds.Height);
+                Assert.Equal(expanded.Bounds, overview.Annotations.Items.Single(i => i.Id == card.Id).Bounds);
                 Assert.Equal(camera, overview.ViewCamera);
             }
             finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
@@ -430,17 +431,17 @@ public class AgentCardTests
                 // 2. Verify console drawer expand / collapse
                 overview.ToggleAgentConsoleDrawer(card.Id);
                 var updatedAfterExpand = overview.Annotations!.Items.Single(i => i.Id == card.Id);
-                Assert.Equal(AgentCardScale.TerminalOpenCardHeight, updatedAfterExpand.Bounds.Height);
+                Assert.True(updatedAfterExpand.Bounds.Height >= AgentCardScale.TerminalOpenCardHeight);
                 Assert.Null(overview.MissionControl); // No detached window launched
 
                 overview.ToggleAgentConsoleDrawer(card.Id);
                 var updatedAfterCollapse = overview.Annotations!.Items.Single(i => i.Id == card.Id);
-                Assert.Equal(AgentCardScale.CardHeight, updatedAfterCollapse.Bounds.Height);
+                Assert.Equal(card.Bounds, updatedAfterCollapse.Bounds);
                 Assert.Null(overview.MissionControl); // No detached window launched
 
                 // 3. Verify in-place click on avatar cycles profile without detached popup
-                // Card is at world (100, 100), Bounds: 280x140. Avatar is at offset (10, 10) -> (115, 115)
-                var avatarClickPointer = new CanvasPointer(0, new(115, 115), CanvasPointerButton.Left,
+                var avatar = AgentCardLayout.FromDip(updatedAfterCollapse.Bounds).AvatarRect!.Value;
+                var avatarClickPointer = new CanvasPointer(0, new(avatar.X + avatar.Width / 2, avatar.Y + avatar.Height / 2), CanvasPointerButton.Left,
                     CanvasModifiers.None, new CanvasViewTransform(0, 0, 1.0, new CanvasRect(0, 0, 1920, 1080)));
                 bool handled = overview.TryHandleAgentCardClick(avatarClickPointer);
                 Assert.True(handled);
@@ -456,10 +457,11 @@ public class AgentCardTests
                 Assert.True(handled);
                 Assert.Null(overview.MissionControl);
                 var afterConsoleClick = overview.Annotations!.Items.Single(i => i.Id == card.Id);
-                Assert.Equal(AgentCardScale.TerminalOpenCardHeight, afterConsoleClick.Bounds.Height);
+                Assert.Equal(updatedAfterExpand.Bounds, afterConsoleClick.Bounds);
 
                 // 5. Verify the top-right close button removes the card without a popup
-                var closeClickPointer = new CanvasPointer(0, new(361, 122), CanvasPointerButton.Left,
+                var close = AgentCardLayout.FromDip(afterConsoleClick.Bounds).CloseRect!.Value;
+                var closeClickPointer = new CanvasPointer(0, new(close.X + close.Width / 2, close.Y + close.Height / 2), CanvasPointerButton.Left,
                     CanvasModifiers.None, new CanvasViewTransform(0, 0, 1.0, new CanvasRect(0, 0, 1920, 1080)));
                 handled = overview.TryHandleAgentCardClick(closeClickPointer);
                 Assert.True(handled);

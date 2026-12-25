@@ -92,13 +92,13 @@ public class AgentCardScaleTests
     public void TerminalDrawerRectFollowsTheCardScale()
     {
         var card = new CanvasRect(100, 100, BaseWidth * 2, 480);
-        var drawer = MissionCardLayout.TerminalDrawerRect(card);
+        var drawer = AgentCardLayout.FromDip(card).TerminalDrawerRect!.Value;
 
-        // At 200% the offsets and margins double with the card.
-        Assert.Equal(120, drawer.X, 6);
-        Assert.Equal(316, drawer.Y, 6);
-        Assert.Equal(card.Width - 40, drawer.Width, 6);
-        Assert.Equal(card.Height - 300, drawer.Height, 6);
+        // Large expanded cards cap chrome at 150% and share one details row.
+        Assert.Equal(115, drawer.X, 6);
+        Assert.Equal(208, drawer.Y, 6);
+        Assert.Equal(card.Width - 30, drawer.Width, 6);
+        Assert.Equal(card.Height - 174, drawer.Height, 6);
         Assert.True(drawer.X >= card.X && drawer.Y >= card.Y);
         Assert.True(drawer.X + drawer.Width <= card.X + card.Width, "Drawer stays inside the card width.");
         Assert.True(drawer.Y + drawer.Height <= card.Y + card.Height, "Drawer stays inside the card height.");

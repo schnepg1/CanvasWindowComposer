@@ -20,6 +20,8 @@ internal sealed class AgentTerminalOverlayHost
     private readonly Func<CanvasCamera> _camera;
     private readonly Func<bool> _clampBelowTaskbar;
     private readonly Func<bool> _isDisposed;
+    private readonly Func<bool> _cardsVisible;
+    private readonly Func<ScreenRect?>? _dockBounds;
     private readonly Action<Guid> _collapse;
     private readonly Action<Guid> _dock;
     private readonly Action<Guid, AgentConsoleMode> _setMode;
@@ -43,7 +45,9 @@ internal sealed class AgentTerminalOverlayHost
         Action<Guid>? inspect = null,
         Action<Guid, AgentCardTranscriptSummary>? summary = null,
         Func<Guid, HerdrSessions.Terminal?>? observedTerminal = null,
-        Action<Guid>? dock = null)
+        Action<Guid>? dock = null,
+        Func<bool>? cardsVisible = null,
+        Func<ScreenRect?>? dockBounds = null)
     {
         _sessions = sessions;
         _layers = layers;
@@ -52,6 +56,8 @@ internal sealed class AgentTerminalOverlayHost
         _camera = camera;
         _clampBelowTaskbar = clampBelowTaskbar;
         _isDisposed = isDisposed;
+        _cardsVisible = cardsVisible ?? (() => true);
+        _dockBounds = dockBounds;
         _collapse = collapse;
         _dock = dock ?? collapse;
         _setMode = setMode;
@@ -66,10 +72,10 @@ internal sealed class AgentTerminalOverlayHost
     internal bool TryGet(Guid cardId, out AgentTerminalOverlayWindow overlay) =>
         _open.TryGetValue(cardId, out overlay!);
 
-    internal AgentTerminalOverlayWindow? Show(Guid cardId, CanvasAnnotation? card = null)
+    internal AgentTerminalOverlayWindow? Show(Guid cardId)
     {
-        if (_isDisposed()) return null;
-        card ??= _card(cardId);
+        if (_isDisposed() || !_cardsVisible()) return null;
+        var card = _card(cardId);
         if (card == null) return null;
 
         if (_open.TryGetValue(cardId, out var existing))
@@ -80,9 +86,7 @@ internal sealed class AgentTerminalOverlayHost
                 _ = existing.Attach(observe: false);
             }
             Place(existing, card);
-            existing.Show();
-            existing.Activate();
-            existing.Focus();
+            FocusVisible(existing);
             return existing;
         }
 
@@ -106,9 +110,14 @@ internal sealed class AgentTerminalOverlayHost
                 }
                 : null)
         {
-            ClampBelowTaskbar = _clampBelowTaskbar
+            ClampBelowTaskbar = _clampBelowTaskbar,
+            DockBounds = _dockBounds
         };
         overlay.ObservedTerminal = _observedTerminal is { } observedTerminal ? () => observedTerminal(cardId) : null;
+        overlay.IsVisibleChanged += (_, _) =>
+        {
+            if (overlay.IsVisible) _layers.RaiseAbove(CanvasLayerTier.AgentTerminal);
+        };
         overlay.Activated += (_, _) => _layers.RaiseAbove(CanvasLayerTier.AgentTerminal);
         overlay.ModeChangeRequested += mode => _setMode(cardId, mode);
         if (_summary is { } publish)
@@ -116,14 +125,11 @@ internal sealed class AgentTerminalOverlayHost
         _open[cardId] = overlay;
         Register(cardId, overlay);
 
-        var pass = PrimaryPass();
-        if (pass != null && pass.IsHandleCreated) overlay.Show(pass);
-        else overlay.Show();
-
+        // Assign ownership before placement. Only the drawer layout may make a window visible.
+        if (PrimaryPass() is { IsHandleCreated: true } pass) overlay.SetOwner(pass.Handle);
         Place(overlay, card);
         _ = overlay.Attach(observe: false);
-        overlay.Activate();
-        overlay.Focus();
+        FocusVisible(overlay);
         return overlay;
     }
 
@@ -139,19 +145,21 @@ internal sealed class AgentTerminalOverlayHost
         }
     }
 
+    private static void FocusVisible(AgentTerminalOverlayWindow overlay)
+    {
+        if (!overlay.IsVisible) return;
+        overlay.Activate();
+        overlay.Focus();
+    }
+
     internal void Focus(Guid cardId)
     {
-        if (_isDisposed()) return;
-        if (_open.TryGetValue(cardId, out var overlay))
-        {
-            if (overlay.ConsolePane is AgentChatPane chat) chat.ReloadDraftFromStore();
-            overlay.Activate();
-            overlay.Focus();
-        }
-        else
-        {
-            Show(cardId);
-        }
+        Show(cardId);
+    }
+
+    internal void HideAll()
+    {
+        foreach (var overlay in _open.Values) overlay.HideOverlay();
     }
 
     /// <summary>Swaps an open drawer to the requested presentation and reattaches it.</summary>
@@ -190,11 +198,18 @@ internal sealed class AgentTerminalOverlayHost
     /// Re-applies the camera transform to every open overlay and drops the ones whose
     /// card collapsed or disappeared.
     /// </summary>
-    internal void UpdatePlacement()
+    internal void UpdatePlacement(IReadOnlyDictionary<Guid, CanvasRect>? previews = null)
     {
         if (_isDisposed() || _open.Count == 0) return;
 
-        var transform = ViewTransform(out double dpiX, out double dpiY, out var workingArea);
+        if (!_cardsVisible())
+        {
+            HideAll();
+            return;
+        }
+
+        var monitors = _passes().Select(TerminalPlacement.FromPass).ToArray();
+        var camera = _camera();
 
         List<Guid>? toRemove = null;
         foreach (var (cardId, overlay) in _open.ToArray())
@@ -206,7 +221,8 @@ internal sealed class AgentTerminalOverlayHost
                 continue;
             }
 
-            overlay.UpdatePlacement(transform, card.Bounds, dpiX, dpiY, workingArea);
+            var bounds = previews != null && previews.TryGetValue(cardId, out var preview) ? preview : card.Bounds;
+            Place(overlay, bounds, camera, monitors);
         }
 
         if (toRemove != null)
@@ -218,24 +234,35 @@ internal sealed class AgentTerminalOverlayHost
     private OverviewOverlay? PrimaryPass() =>
         _passes().FirstOrDefault(p => p.Screen.Primary) ?? _passes().FirstOrDefault();
 
-    private void Place(AgentTerminalOverlayWindow overlay, CanvasAnnotation card)
+    private void Place(AgentTerminalOverlayWindow overlay, CanvasAnnotation card) =>
+        Place(overlay, card.Bounds, _camera(), _passes().Select(TerminalPlacement.FromPass).ToArray());
+
+    internal double ExpansionDpi(CanvasRect bounds, bool flyToPrimary)
     {
-        var transform = ViewTransform(out double dpiX, out double dpiY, out var workingArea);
-        overlay.UpdatePlacement(transform, card.Bounds, dpiX, dpiY, workingArea);
+        var monitors = _passes().Select(TerminalPlacement.FromPass).ToArray();
+        var monitor = flyToPrimary ? TerminalPlacement.PrimaryPlacement(monitors)
+            : MonitorForCard(bounds, _camera(), monitors);
+        return monitor.DeviceDpi / 96.0;
     }
 
-    /// <summary>The camera-to-monitor transform every drawer is placed through.</summary>
-    private CanvasViewTransform ViewTransform(out double dpiX, out double dpiY, out System.Drawing.Rectangle workingArea)
+    private static PlacementMonitor MonitorForCard(CanvasRect bounds, CanvasCamera camera,
+        IReadOnlyList<PlacementMonitor> monitors)
     {
-        var camera = _camera();
-        var monitor = TerminalPlacement.PrimaryPlacement(
-            _passes().Select(TerminalPlacement.FromPass).ToList());
-        dpiX = monitor.DeviceDpi / 96.0;
-        dpiY = dpiX;
-        workingArea = new System.Drawing.Rectangle(monitor.WorkingArea.X, monitor.WorkingArea.Y,
-            monitor.WorkingArea.Width, monitor.WorkingArea.Height);
-        return new CanvasViewTransform(camera.X, camera.Y, camera.Zoom,
-            new CanvasRect(monitor.Bounds.X, monitor.Bounds.Y, monitor.Bounds.Width, monitor.Bounds.Height), dpiX, dpiY);
+        int index = TerminalPlacement.MonitorFor((bounds.X - camera.X) * camera.Zoom,
+            (bounds.Y - camera.Y) * camera.Zoom, bounds.Width * camera.Zoom, bounds.Height * camera.Zoom, monitors);
+        return index >= 0 ? monitors[index] : TerminalPlacement.NoMonitor;
+    }
+
+    private static void Place(AgentTerminalOverlayWindow overlay, CanvasRect bounds,
+        CanvasCamera camera, IReadOnlyList<PlacementMonitor> monitors)
+    {
+        var monitor = MonitorForCard(bounds, camera, monitors);
+        var area = monitor.WorkingArea;
+        double dpi = monitor.DeviceDpi / 96.0;
+        var transform = new CanvasViewTransform(camera.X, camera.Y, camera.Zoom,
+            new CanvasRect(monitor.Bounds.X, monitor.Bounds.Y, monitor.Bounds.Width, monitor.Bounds.Height), dpi, dpi);
+        overlay.UpdatePlacement(transform, bounds, dpi, dpi,
+            new System.Drawing.Rectangle(area.X, area.Y, area.Width, area.Height));
     }
 
     private static string LayerName(Guid cardId) => $"AgentTerminal:{cardId:N}";

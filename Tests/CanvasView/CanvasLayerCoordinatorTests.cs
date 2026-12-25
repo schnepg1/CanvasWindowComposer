@@ -139,17 +139,22 @@ public class CanvasLayerCoordinatorTests
     }
 
     [Fact]
-    public void ExpandedAgentSessions_RaisesAboveTerminalButBelowContextPopups()
+    public void EmbeddedConsole_StaysBelowCanvasControlsAndPopups()
     {
         var coordinator = new CanvasLayerCoordinator();
         var executionLog = new List<string>();
         coordinator.Register(CanvasLayerTier.ContextPopups, "Popup", () => executionLog.Add("Popup"));
         coordinator.Register(CanvasLayerTier.ExpandedAgentSessions, "Sessions", () => executionLog.Add("Sessions"));
         coordinator.Register(CanvasLayerTier.AgentTerminal, "Terminal", () => executionLog.Add("Terminal"));
+        coordinator.Register(CanvasLayerTier.Zones, "Zones", () => executionLog.Add("Zones"));
+        coordinator.Register(CanvasLayerTier.BackpackAndDrawers, "Backpack", () => executionLog.Add("Backpack"));
+        coordinator.Register(CanvasLayerTier.DockAndToolbars, "Dock", () => executionLog.Add("Dock"));
+        coordinator.Register(CanvasLayerTier.DrawerOverlays, "Drawer", () => executionLog.Add("Drawer"));
+        coordinator.Register(CanvasLayerTier.PeekPreview, "Peek", () => executionLog.Add("Peek"));
 
         coordinator.RaiseAll();
 
-        Assert.Equal(new[] { "Terminal", "Sessions", "Popup" }, executionLog);
+        Assert.Equal(new[] { "Zones", "Terminal", "Backpack", "Dock", "Drawer", "Peek", "Sessions", "Popup" }, executionLog);
     }
 
     [Fact]

@@ -66,6 +66,8 @@ public sealed class AgentContextRadiusOverlayTests
             const int width = 300, height = 260;
             var viewport = new Rect(0, 0, width, height);
             var surface = new OverviewAnnotationSurface();
+            // The pixel assertions below target a 96-DPI bitmap, independent of the test monitor.
+            VisualTreeHelper.SetRootDpi(surface, new DpiScale(1, 1));
             surface.SetDrawingLayers([new MissionCardLayer(() => [], _ => null, _ => null), new CoverLayer()]);
             var circle = new AgentContextCircle(new(20, 130), 110);
             var frame = OverviewAnnotationSnapshot.Create([], 0, 0, 1,

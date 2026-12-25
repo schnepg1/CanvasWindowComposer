@@ -25,9 +25,8 @@ internal sealed class AgentCardChromeRenderer(
     private static readonly Brush TextMuted = Frozen(Color.FromRgb(148, 163, 184));
     private static readonly Brush TextFeedback = Frozen(Color.FromRgb(203, 213, 225));
     private static readonly Pen BorderSubtle = FrozenPen(Color.FromRgb(51, 65, 85), 1);
-    private static readonly Brush CloseButtonBg = Frozen(Color.FromRgb(42, 18, 21));
-    private static readonly Pen CloseButtonBorder = FrozenPen(Color.FromRgb(127, 29, 29), 1);
-    private static readonly Pen CloseButtonGlyph = FrozenPen(Color.FromRgb(252, 165, 165), 1.4);
+    private static readonly Brush ControlSurface = Frozen(Color.FromRgb(22, 32, 51));
+    private static readonly Pen CloseButtonGlyph = FrozenPen(Color.FromRgb(203, 213, 225), 1.4);
 
     private readonly Dictionary<Guid, (AgentStatusReport Report, double Width, string? State, double Scale, TelemetryStatusPill Pill)> _pills = [];
 
@@ -42,7 +41,7 @@ internal sealed class AgentCardChromeRenderer(
         AgentCardLayout layout, AgentProfile agent, Color accent, AgentRuntimeView? runtime = null, Rect? resend = null)
     {
         var rect = layout.Card;
-        var border = FrozenPen(accent, 1.5);
+        var border = FrozenPen(Color.FromArgb(165, accent.R, accent.G, accent.B), 1);
         double radius = Math.Min(8, Math.Min(rect.Width / 2, rect.Height / 2));
         dc.DrawRoundedRectangle(Surface, border, rect, radius, radius);
 
@@ -80,7 +79,7 @@ internal sealed class AgentCardChromeRenderer(
             if (layout.TerminalDrawerRect is { } drawer)
                 DrawTerminal(dc, context, card, drawer, live, scale);
             if (layout.ConsoleToggleRect is { } toggle)
-                DrawConsoleToggle(dc, context, card, toggle, accent, border, scale);
+                DrawConsoleToggle(dc, context, card, toggle, layout.TerminalDrawerRect.HasValue, scale);
         }
         finally
         {
@@ -101,15 +100,15 @@ internal sealed class AgentCardChromeRenderer(
         dc.DrawText(title, titleRect.TopLeft);
 
         var playRect = layout.PlayStopRect!.Value;
-        var playBg = live ? Frozen(Color.FromRgb(127, 29, 29)) : Frozen(Color.FromRgb(6, 78, 59));
-        var playBorder = live ? FrozenPen(Color.FromRgb(239, 68, 68), 1) : FrozenPen(Color.FromRgb(16, 185, 129), 1);
+        var playBg = live ? Frozen(Color.FromRgb(58, 31, 44)) : Frozen(Color.FromRgb(6, 78, 59));
+        var playBorder = live ? FrozenPen(Color.FromRgb(144, 64, 82), 1) : FrozenPen(Color.FromRgb(16, 185, 129), 1);
         dc.DrawRoundedRectangle(playBg, playBorder, playRect, 4, 4);
-        var playText = context.Text(live ? "■ Stop" : "▶ Start", 10 * scale, Brushes.White);
+        var playText = context.Text(live ? "■ Stop" : "▶ Start", 10 * scale, live ? Frozen(Color.FromRgb(255, 190, 196)) : Brushes.White);
         playText.MaxTextWidth = playRect.Width;
         DrawCenteredText(dc, playText, playRect);
 
         var close = layout.CloseRect!.Value;
-        dc.DrawRoundedRectangle(CloseButtonBg, CloseButtonBorder, close, 4, 4);
+        dc.DrawRoundedRectangle(ControlSurface, null, close, 5, 5);
         double inset = 5 * scale;
         dc.DrawLine(CloseButtonGlyph,
             new Point(close.X + inset, close.Y + inset),
@@ -139,7 +138,7 @@ internal sealed class AgentCardChromeRenderer(
     {
         var reported = status(card);
         var report = reported ?? new(card.Role, AgentExecutionState.Idle);
-        var state = feedback ?? stateOverride(card.Id) ?? (reported == null ? "No status reported" : null);
+        var state = feedback ?? stateOverride(card.Id) ?? (reported == null ? "No activity reported" : null);
         try
         {
             // Bucket the badge's layout width so smooth zoom does not rebuild its WPF template every frame.
@@ -173,10 +172,10 @@ internal sealed class AgentCardChromeRenderer(
         bool ignoreProject = resolved?.IgnoreProjectSkills == true || skillsSlot?.IgnoreProjectSkills == true;
         bool ignoreTeam = resolved?.IgnoreTeamSkills == true || skillsSlot?.IgnoreTeamSkills == true;
 
-        dc.DrawRoundedRectangle(CardRowBg, BorderSubtle, rect, 4, 4);
+        dc.DrawRoundedRectangle(ControlSurface, null, rect, 5, 5);
         double badgesWidth = ((ignoreProject ? 54 : 0) + (ignoreTeam ? 58 : 0)) * scale;
         var label = context.Text(GitWorktreeHelper.FormatEnvironmentLabel(folder), 10 * scale, TextFeedback);
-        label.MaxTextWidth = Math.Max(20, rect.Width - 10 * scale - badgesWidth);
+        label.MaxTextWidth = Math.Max(1, rect.Width - 10 * scale - badgesWidth);
         label.MaxTextHeight = 18 * scale;
         label.Trimming = TextTrimming.CharacterEllipsis;
         dc.DrawText(label, new Point(rect.X + 6 * scale, rect.Y + 3 * scale));
@@ -231,11 +230,9 @@ internal sealed class AgentCardChromeRenderer(
     }
 
     private static void DrawConsoleToggle(DrawingContext dc, OverviewAnnotationContext context, MissionAgentCard card,
-        Rect rect, Color accent, Pen border, double scale)
+        Rect rect, bool open, double scale)
     {
-        bool open = card.Bounds.Height >= 180 * scale;
-        dc.DrawRoundedRectangle(open ? Frozen(Color.FromArgb(40, accent.R, accent.G, accent.B)) : CardRowBg,
-            open ? border : BorderSubtle, rect, 5, 5);
+        dc.DrawRoundedRectangle(open ? Surface : CardRowBg, open ? null : BorderSubtle, rect, 5, 5);
         var text = context.Text(open
                 ? card.Layout.AgentConsoleMode == AgentConsoleMode.Chat ? "▲  Fold chat" : "▲  Fold terminal"
                 : card.Layout.AgentConsoleMode == AgentConsoleMode.Chat ? "▼  Open chat" : "▼  Open terminal",

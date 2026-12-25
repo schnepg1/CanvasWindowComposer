@@ -477,6 +477,7 @@ public class DynamicLodTests
                 ImageOpacity: 0, LabelOpacity: 1);
 
             var surface = new OverviewAnnotationSurface();
+            VisualTreeHelper.SetRootDpi(surface, new DpiScale(1, 1));
 
             for (int i = 0; i < 5; i++)
             {

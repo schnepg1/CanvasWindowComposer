@@ -13,85 +13,93 @@ namespace CanvasDesktop.Tests;
 [Collection("ShellViews")]
 public class AgentTerminalOverlayTests
 {
-    [Fact]
-    public void PlacementMath_TransformsWorldCardBoundsToScreenDrawerPosition()
+    [Theory]
+    [InlineData(0.75, 1)]
+    [InlineData(1.5, 1.25)]
+    [InlineData(4, 1)]
+    public void Projection_MatchesDrawnCardAcrossScaleLimits(double zoom, double dpi)
     {
-        WorkspaceViewTests.OnSta(() =>
-        {
-            var herdr = new MockAgentSessionManager();
-            var cardId = Guid.NewGuid();
-            var profile = herdr.DefaultAgent; // Codex
+        var monitor = new CanvasRect(-1920, -180, 1920, 1080);
+        var transform = new CanvasViewTransform(50, 100, zoom, monitor, dpi, dpi);
+        var card = new CanvasRect(-350, 130, 280, 340);
+        var drawn = AgentCardLayout.FromDip(transform.WorldToDip(card)).TerminalDrawerRect!.Value;
+        var drawer = TerminalPlacement.ProjectDrawer(transform, card);
+        Assert.Equal(monitor.X + drawn.X * dpi, drawer.X, 6);
+        Assert.Equal(monitor.Y + drawn.Y * dpi, drawer.Y, 6);
+        Assert.Equal(drawn.Width * dpi, drawer.Width, 6);
+        Assert.Equal(drawn.Height * dpi, drawer.Height, 6);
+    }
 
-            var cardBounds = new CanvasRect(100, 200, 280, 340);
-            var expectedDrawerWorld = MissionCardLayout.TerminalDrawerRect(cardBounds);
+    [Theory]
+    [InlineData(1)]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    [InlineData(2)]
+    public void DefaultExpansion_LeavesUsableDrawerAtDesktopZoom(double dpi)
+    {
+        var card = new CanvasRect(80, 90, 280, 140);
+        var expanded = TerminalPlacement.ExpandedSize(card, dpi);
+        var view = new CanvasViewTransform(0, 0, 1, new CanvasRect(0, 0, 1920, 1080), dpi, dpi);
+        var drawer = TerminalPlacement.ProjectDrawer(view, card with { Width = expanded.Width, Height = expanded.Height });
+        Assert.NotNull(TerminalPlacement.VisibleDrawer(view, drawer, default));
+        Assert.Equal(280 * dpi, expanded.Width);
+        Assert.Equal(340 * dpi, expanded.Height);
+    }
 
-            // Verify world drawer rect math:
-            // X: 100 + 10 = 110, Y: 200 + 108 = 308, Width: 280 - 20 = 260
-            // Height: 340 - 150 = 190, reserving the card's bottom terminal toggle bar
-            Assert.Equal(110, expectedDrawerWorld.X);
-            Assert.Equal(308, expectedDrawerWorld.Y);
-            Assert.Equal(260, expectedDrawerWorld.Width);
-            Assert.Equal(190, expectedDrawerWorld.Height);
-
-            // Transform: camera at (50, 100), zoom 1.5, monitor 1920x1080
-            var transform = new CanvasViewTransform(50, 100, 1.5, new CanvasRect(0, 0, 1920, 1080));
-            var expectedScreenRect = transform.WorldToScreen(expectedDrawerWorld);
-
-            // Screen coords:
-            // Screen X: (110 - 50) * 1.5 = 90
-            // Screen Y: (308 - 100) * 1.5 = 312
-            // Screen Width: 260 * 1.5 = 390
-            // Screen Height: 190 * 1.5 = 285
-            Assert.Equal(90, expectedScreenRect.X);
-            Assert.Equal(312, expectedScreenRect.Y);
-            Assert.Equal(390, expectedScreenRect.Width);
-            Assert.Equal(285, expectedScreenRect.Height);
-
-            using var overlay = new AgentTerminalOverlayWindow(herdr, cardId, profile);
-            var dpi = new DpiScale(1.0, 1.0);
-            var workingArea = new System.Drawing.Rectangle(0, 0, 1920, 1080);
-
-            overlay.UpdatePlacement(transform, cardBounds, dpi, workingArea);
-
-            Assert.Equal(expectedDrawerWorld, overlay.LastDrawerWorld);
-            Assert.Equal(expectedScreenRect, overlay.LastScreenRect);
-            Assert.Equal(90, overlay.Left);
-            Assert.Equal(312, overlay.Top);
-            Assert.Equal(390, overlay.Width);
-            Assert.Equal(285, overlay.Height);
-            Assert.Equal(Visibility.Visible, overlay.Visibility);
-            Assert.Equal(1.0, overlay.Opacity);
-            Assert.False(overlay.IsBelowLodThreshold);
-        });
+    [Theory]
+    [InlineData(600, 1)]
+    [InlineData(600, 1.25)]
+    [InlineData(900, 1)]
+    [InlineData(900, 1.25)]
+    public void WideExpansion_PreservesWidthAndClearsBothLayoutThresholds(double width, double dpi)
+    {
+        var card = new CanvasRect(80, 90, width, 140);
+        var expanded = TerminalPlacement.ExpandedSize(card, dpi);
+        Assert.Equal(width, expanded.Width);
+        var bounds = card with { Width = expanded.Width, Height = expanded.Height };
+        Assert.True(AgentCardController.KeepsTerminalDrawer(bounds));
+        var view = new CanvasViewTransform(0, 0, 1, new CanvasRect(0, 0, 1920, 1080), dpi, dpi);
+        var drawer = TerminalPlacement.ProjectDrawer(view, bounds);
+        Assert.NotNull(TerminalPlacement.VisibleDrawer(view, drawer, default));
     }
 
     [Fact]
+    public void VisibleDrawer_ClipsInsideWorkAreaAndDockAndOmitsUnusableFragments()
+    {
+        var view = new CanvasViewTransform(0, 0, 1, new CanvasRect(-1600, 0, 1600, 980), 1.25, 1.25);
+        var area = new System.Drawing.Rectangle(-1600, 40, 1600, 900);
+        var drawer = new CanvasRect(-1610.2, 60.2, 420, 898);
+        Assert.Equal(new ScreenRect(-1600, 61, 409, 879), TerminalPlacement.VisibleDrawer(view, drawer, area));
+        var dock = new ScreenRect(-1300, 880, 960, 50);
+        Assert.Equal(new ScreenRect(-1600, 61, 409, 819), TerminalPlacement.VisibleDrawer(view, drawer, area, dock));
+        Assert.Equal(new ScreenRect(-1600, 61, 409, 879),
+            TerminalPlacement.VisibleDrawer(view, drawer, area, dock with { X = -1100 }));
+        Assert.Null(TerminalPlacement.VisibleDrawer(view, drawer with { X = -1900 }, area));
+        Assert.Null(TerminalPlacement.VisibleDrawer(view, drawer with { Y = 740 }, area));
+        Assert.Null(TerminalPlacement.VisibleDrawer(view, drawer with { Width = 305 }, area));
+        Assert.Null(TerminalPlacement.VisibleDrawer(view, drawer with { X = 100 }, area));
+        var far = new CanvasViewTransform(0, 0, 0.34, view.Monitor);
+        Assert.Null(TerminalPlacement.VisibleDrawer(far, drawer, area));
+    }
+
+    [Fact]
+    [Trait("Category", "Desktop")]
     public void PlacementMath_NonIdentityDpi_ScalesCoordinatesProperly()
     {
         WorkspaceViewTests.OnSta(() =>
         {
             var herdr = new MockAgentSessionManager();
-            var cardId = Guid.NewGuid();
-            var profile = herdr.DefaultAgent;
-
             var cardBounds = new CanvasRect(100, 200, 280, 340);
-            var transform = new CanvasViewTransform(50, 100, 1.5, new CanvasRect(0, 0, 1920, 1080));
-            var dpi = new DpiScale(1.5, 1.5);
-            var workingArea = new System.Drawing.Rectangle(0, 0, 1920, 1080);
-
-            using var overlay = new AgentTerminalOverlayWindow(herdr, cardId, profile);
-            overlay.UpdatePlacement(transform, cardBounds, dpi, workingArea);
-
-            // Screen pixels: 90, 312, 390, 285
-            // DIPs (divided by 1.5):
-            // Left: 90 / 1.5 = 60
-            // Top: 312 / 1.5 = 208
-            // Width: 390 / 1.5 = 260
-            // Height: 285 / 1.5 = 190
+            var view = new CanvasViewTransform(50, 100, 1.5, new CanvasRect(0, 0, 1920, 1080), 1.5, 1.5);
+            using var overlay = new AgentTerminalOverlayWindow(herdr, Guid.NewGuid(), herdr.DefaultAgent);
+            overlay.UpdatePlacement(view, cardBounds, new DpiScale(1.5, 1.5), new System.Drawing.Rectangle(0, 0, 1920, 1080));
+            Assert.Equal(new CanvasRect(110, 272, 260, 224), overlay.LastDrawerWorld);
+            Assert.Equal(new CanvasRect(90, 258, 390, 336), overlay.LastScreenRect);
             Assert.Equal(60, overlay.Left);
-            Assert.Equal(208, overlay.Top);
+            Assert.Equal(172, overlay.Top);
             Assert.Equal(260, overlay.Width);
-            Assert.Equal(190, overlay.Height);
+            Assert.Equal(224, overlay.Height);
+            Assert.True(overlay.IsVisible);
         });
     }
 
@@ -111,11 +119,20 @@ public class AgentTerminalOverlayTests
 
             AgentConsoleMode? requested = null;
             overlay.ModeChangeRequested += mode => requested = mode;
-            overlay.RequestModeChange();
+            var buttons = WorkspaceViewTests.Descendants(overlay).OfType<System.Windows.Controls.Button>();
+            var chat = buttons.Single(button => Equals(button.Content, "Chat"));
+            var terminal = buttons.Single(button => Equals(button.Content, "Terminal"));
+            Assert.True(terminal.Focusable && terminal.IsTabStop);
+            Assert.Equal("Selected", System.Windows.Automation.AutomationProperties.GetItemStatus(chat));
+            chat.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Assert.Null(requested);
+            terminal.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             Assert.Equal(AgentConsoleMode.Terminal, requested);
 
             overlay.SetMode(AgentConsoleMode.Terminal);
 
+            Assert.Equal("Selected", System.Windows.Automation.AutomationProperties.GetItemStatus(terminal));
+            Assert.Empty(System.Windows.Automation.AutomationProperties.GetItemStatus(chat));
             Assert.Equal(AgentConsoleMode.Terminal, overlay.Mode);
             Assert.IsType<AgentTerminalPane>(overlay.ConsolePane);
             Assert.Equal(">_ Live Terminal Console", overlay.StatusText);
@@ -124,6 +141,7 @@ public class AgentTerminalOverlayTests
     }
 
     [Fact]
+    [Trait("Category", "Desktop")]
     public void Placement_SnapsToDevicePixelsAndSkipsUnchangedFrames()
     {
         WorkspaceViewTests.OnSta(() =>
@@ -146,14 +164,20 @@ public class AgentTerminalOverlayTests
                 overlay.UpdatePlacement(new CanvasViewTransform(50, 100, 1.5, monitor), cardBounds, dpi, workingArea);
             Assert.Equal(1, overlay.PlacementWrites);
 
-            // Sub-pixel motion snaps to the same device pixel and is therefore skipped too.
+            // Inward rounding on the first subpixel shift shrinks the two far edges by one pixel.
             overlay.UpdatePlacement(new CanvasViewTransform(50.1, 100.1, 1.5, monitor), cardBounds, dpi, workingArea);
-            Assert.Equal(1, overlay.PlacementWrites);
+            Assert.Equal(2, overlay.PlacementWrites);
+            overlay.UpdatePlacement(new CanvasViewTransform(50.2, 100.2, 1.5, monitor), cardBounds, dpi, workingArea);
+            Assert.Equal(2, overlay.PlacementWrites);
 
             // A whole-pixel move is applied once.
             overlay.UpdatePlacement(new CanvasViewTransform(52, 101, 1.5, monitor), cardBounds, dpi, workingArea);
-            Assert.Equal(2, overlay.PlacementWrites);
-            Assert.Equal(87, overlay.Left);
+            Assert.Equal(3, overlay.PlacementWrites);
+            Assert.Equal(87, overlay.LastScreenRect.X);
+            // The test projects at 96 DPI, but the live WPF window lands on a physical
+            // device pixel on the test monitor, which may have fractional scaling.
+            double physicalScale = System.Windows.Media.VisualTreeHelper.GetDpi(overlay).DpiScaleX;
+            Assert.InRange(Math.Abs(overlay.Left - 87) * physicalScale, 0, 0.50001);
         });
     }
 
@@ -272,6 +296,7 @@ public class AgentTerminalOverlayTests
     }
 
     [Fact]
+    [Trait("Category", "NativePlacement")]
     public void WindowOwnership_Section31_SafeInteropWithoutThrowing()
     {
         WorkspaceViewTests.OnSta(() =>
@@ -350,13 +375,38 @@ public class AgentTerminalOverlayTests
                 // 1. Expand console drawer (height becomes 340 >= 180) -> opens overlay
                 overview.ToggleAgentConsoleDrawer(card.Id);
                 var expandedCard = overview.Annotations!.Items.Single(i => i.Id == card.Id);
-                Assert.Equal(AgentCardScale.TerminalOpenCardHeight, expandedCard.Bounds.Height);
+                Assert.True(expandedCard.Bounds.Height >= AgentCardScale.TerminalOpenCardHeight);
 
                 Assert.Single(overview.ActiveTerminalOverlays);
                 Assert.NotNull(overview.ActiveTerminalOverlay);
                 Assert.Equal(card.Id, overview.ActiveTerminalOverlay.CardId);
                 // The drawer participates in the shared layer stack instead of fighting for z-order.
                 Assert.True(overview.LayerCoordinator.IsRegistered($"AgentTerminal:{card.Id:N}"));
+
+                // Use a large, centered card so the drawer survives the display's DPI and any dock clipping.
+                var camera = overview.ViewCamera;
+                Assert.Equal(1, camera.Zoom, 3);
+                var center = new CanvasPoint(camera.X + 960, camera.Y + 500);
+                overview.Annotations.Put(expandedCard with
+                {
+                    A = new(center.X - 350, center.Y - 380),
+                    B = new(center.X + 350, center.Y + 380)
+                });
+                overview.UpdateTerminalOverlaysPlacement();
+                var opened = overview.ActiveTerminalOverlay;
+                Assert.True(opened.IsVisible);
+                Assert.True(opened.IsClockRunning);
+                overview.TransitionTo(OverviewMode.Hidden);
+                overview.UpdateTerminalOverlaysPlacement();
+                overview.FocusAgentTerminalOverlay(card.Id);
+                Assert.Null(overview.OpenAgentTerminalOverlay(card.Id));
+                Assert.False(opened.IsVisible);
+                Assert.False(opened.IsClockRunning);
+                Assert.False(opened.IsDisposed);
+                overview.TransitionTo(OverviewMode.Zooming);
+                Assert.Same(opened, overview.ActiveTerminalOverlay);
+                Assert.True(opened.IsVisible);
+                Assert.True(opened.IsClockRunning);
 
                 // 2. Collapse console drawer (height becomes 140 < 180) -> closes and disposes overlay
                 overview.ToggleAgentConsoleDrawer(card.Id);
@@ -487,6 +537,7 @@ public class AgentTerminalOverlayTests
     }
 
     [Fact]
+    [Trait("Category", "Desktop")]
     public void AgentTerminalOverlayWindow_IsClosing_GuardsWindowOperations()
     {
         WorkspaceViewTests.OnSta(() =>
@@ -565,8 +616,8 @@ public class AgentTerminalOverlayTests
             Assert.Contains(":", overlay.ClockText.Text);
             Assert.False(overlay.IsClockRunning);
             Assert.Equal(1, System.Windows.Controls.Grid.GetRow(overlay.StatusTextBlock));
-            Assert.Equal(2, System.Windows.Controls.Grid.GetColumnSpan(overlay.StatusTextBlock));
-            Assert.Equal(System.Windows.TextWrapping.Wrap, overlay.StatusTextBlock.TextWrapping);
+            Assert.Equal(3, System.Windows.Controls.Grid.GetColumnSpan(overlay.StatusTextBlock));
+            Assert.Equal(Visibility.Collapsed, overlay.StatusTextBlock.Visibility);
 
             var buttons = WorkspaceViewTests.Descendants(overlay)
                 .OfType<System.Windows.Controls.Button>().ToArray();

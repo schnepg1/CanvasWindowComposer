@@ -26,6 +26,7 @@ namespace CanvasDesktop.Overlays;
 /// </summary>
 internal sealed class AgentChatEntryView : Grid
 {
+    internal static readonly FontFamily ProseFont = new("Segoe UI");
     internal static readonly FontFamily MonoFont = new("Cascadia Mono, Consolas, Courier New");
     private static readonly TimeSpan CopiedLabelDuration = TimeSpan.FromSeconds(1.2);
 
@@ -69,14 +70,14 @@ internal sealed class AgentChatEntryView : Grid
     private bool _forkVisible = true;
     private DispatcherTimer? _copiedResetTimer;
 
-private const string ChatButtonStyles = """
+    private const string ChatButtonStyles = """
         <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
           <Style x:Key="ChatButton" TargetType="{x:Type ui:Button}">
-            <Setter Property="Background" Value="#30445E"/>
-            <Setter Property="Foreground" Value="#F8FAFC"/>
-            <Setter Property="BorderBrush" Value="#7187A3"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#CBDDF6"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Template">
               <Setter.Value>
@@ -106,7 +107,8 @@ private const string ChatButtonStyles = """
 
     public AgentChatEntryView()
     {
-        Margin = new Thickness(0, 0, 0, 12);
+        TextElement.SetFontFamily(this, ProseFont);
+        Margin = new Thickness(0, 0, 0, 4);
         HorizontalAlignment = HorizontalAlignment.Stretch;
         Children.Add(_root);
 
@@ -494,7 +496,7 @@ private const string ChatButtonStyles = """
                 Background = MissionControlTheme.AvatarBackground,
                 BorderThickness = new Thickness(0),
                 CornerRadius = new CornerRadius(10),
-                Padding = new Thickness(10, 7, 10, 6),
+                Padding = new Thickness(10, 7, 10, 3),
                 HorizontalAlignment = HorizontalAlignment.Right,
                 Child = body
             };
@@ -869,6 +871,9 @@ private const string ChatButtonStyles = """
         copy.Name = "CodeCopy";
 
         var host = new Grid();
+        host.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        host.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid.SetRow(code, 1);
         host.Children.Add(code);
         host.Children.Add(copy);
         return new Border
@@ -925,7 +930,7 @@ private const string ChatButtonStyles = """
         document.PagePadding = new Thickness(0);
         document.Foreground = foreground;
         document.TextAlignment = TextAlignment.Left;
-        if (mono) document.FontFamily = MonoFont;
+        document.FontFamily = mono ? MonoFont : ProseFont;
 
         var host = new RichTextBox
         {
@@ -946,6 +951,11 @@ private const string ChatButtonStyles = """
             // Keyboard focus reaches every block, so selection does not need a mouse click.
             IsTabStop = true
         };
+        // FlowDocument defaults to 16 DIPs, ignoring the independent chat text size.
+        document.SetBinding(TextElement.FontSizeProperty, new System.Windows.Data.Binding
+        {
+            Source = host, Path = new PropertyPath(TextElement.FontSizeProperty)
+        });
         SpellCheck.SetIsEnabled(host, false);
         host.PreviewMouseWheel += ForwardMouseWheel;
         return host;
@@ -1084,8 +1094,11 @@ private const string ChatButtonStyles = """
     {
         Content = text,
         Appearance = ControlAppearance.Secondary,
+        FontFamily = ProseFont,
         FontSize = fontSize,
-        Padding = new Thickness(6, 1, 6, 1),
+        Padding = new Thickness(5, 2, 5, 2),
+        Margin = new Thickness(0, 0, 3, 0),
+        MinHeight = 24,
         MinWidth = 0,
         Focusable = true
     };
