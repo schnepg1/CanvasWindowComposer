@@ -30,6 +30,22 @@ public class AgentTerminalOverlayTests
         Assert.Equal(drawn.Height * dpi, drawer.Height, 6);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    [InlineData(2)]
+    public void DefaultExpansion_LeavesUsableDrawerAtDesktopZoom(double dpi)
+    {
+        var card = new CanvasRect(80, 90, 280, 140);
+        var expanded = TerminalPlacement.ExpandedSize(card, dpi);
+        var view = new CanvasViewTransform(0, 0, 1, new CanvasRect(0, 0, 1920, 1080), dpi, dpi);
+        var drawer = TerminalPlacement.ProjectDrawer(view, card with { Width = expanded.Width, Height = expanded.Height });
+        Assert.NotNull(TerminalPlacement.VisibleDrawer(view, drawer, default));
+        Assert.Equal(280 * dpi, expanded.Width);
+        Assert.Equal(340 * dpi, expanded.Height);
+    }
+
     [Fact]
     public void VisibleDrawer_ClipsInsideWorkAreaAndDockAndOmitsUnusableFragments()
     {
@@ -338,7 +354,7 @@ public class AgentTerminalOverlayTests
                 // 1. Expand console drawer (height becomes 340 >= 180) -> opens overlay
                 overview.ToggleAgentConsoleDrawer(card.Id);
                 var expandedCard = overview.Annotations!.Items.Single(i => i.Id == card.Id);
-                Assert.Equal(AgentCardScale.TerminalOpenCardHeight, expandedCard.Bounds.Height);
+                Assert.True(expandedCard.Bounds.Height >= AgentCardScale.TerminalOpenCardHeight);
 
                 Assert.Single(overview.ActiveTerminalOverlays);
                 Assert.NotNull(overview.ActiveTerminalOverlay);
@@ -346,7 +362,19 @@ public class AgentTerminalOverlayTests
                 // The drawer participates in the shared layer stack instead of fighting for z-order.
                 Assert.True(overview.LayerCoordinator.IsRegistered($"AgentTerminal:{card.Id:N}"));
 
+                // Use a large, centered card so the drawer survives the display's DPI and any dock clipping.
+                var camera = overview.ViewCamera;
+                Assert.Equal(1, camera.Zoom, 3);
+                var center = new CanvasPoint(camera.X + 960, camera.Y + 500);
+                overview.Annotations.Put(expandedCard with
+                {
+                    A = new(center.X - 350, center.Y - 380),
+                    B = new(center.X + 350, center.Y + 380)
+                });
+                overview.UpdateTerminalOverlaysPlacement();
                 var opened = overview.ActiveTerminalOverlay;
+                Assert.True(opened.IsVisible);
+                Assert.True(opened.IsClockRunning);
                 overview.TransitionTo(OverviewMode.Hidden);
                 overview.UpdateTerminalOverlaysPlacement();
                 overview.FocusAgentTerminalOverlay(card.Id);
@@ -356,6 +384,8 @@ public class AgentTerminalOverlayTests
                 Assert.False(opened.IsDisposed);
                 overview.TransitionTo(OverviewMode.Zooming);
                 Assert.Same(opened, overview.ActiveTerminalOverlay);
+                Assert.True(opened.IsVisible);
+                Assert.True(opened.IsClockRunning);
 
                 // 2. Collapse console drawer (height becomes 140 < 180) -> closes and disposes overlay
                 overview.ToggleAgentConsoleDrawer(card.Id);

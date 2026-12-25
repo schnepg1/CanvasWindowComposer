@@ -25,6 +25,7 @@ internal sealed class AgentCardChromeRenderer(
     private static readonly Brush TextMuted = Frozen(Color.FromRgb(148, 163, 184));
     private static readonly Brush TextFeedback = Frozen(Color.FromRgb(203, 213, 225));
     private static readonly Pen BorderSubtle = FrozenPen(Color.FromRgb(51, 65, 85), 1);
+    private static readonly Brush ControlSurface = Frozen(Color.FromRgb(22, 32, 51));
     private static readonly Pen CloseButtonGlyph = FrozenPen(Color.FromRgb(203, 213, 225), 1.4);
 
     private readonly Dictionary<Guid, (AgentStatusReport Report, double Width, string? State, double Scale, TelemetryStatusPill Pill)> _pills = [];
@@ -107,6 +108,7 @@ internal sealed class AgentCardChromeRenderer(
         DrawCenteredText(dc, playText, playRect);
 
         var close = layout.CloseRect!.Value;
+        dc.DrawRoundedRectangle(ControlSurface, null, close, 5, 5);
         double inset = 5 * scale;
         dc.DrawLine(CloseButtonGlyph,
             new Point(close.X + inset, close.Y + inset),
@@ -170,6 +172,7 @@ internal sealed class AgentCardChromeRenderer(
         bool ignoreProject = resolved?.IgnoreProjectSkills == true || skillsSlot?.IgnoreProjectSkills == true;
         bool ignoreTeam = resolved?.IgnoreTeamSkills == true || skillsSlot?.IgnoreTeamSkills == true;
 
+        dc.DrawRoundedRectangle(ControlSurface, null, rect, 5, 5);
         double badgesWidth = ((ignoreProject ? 54 : 0) + (ignoreTeam ? 58 : 0)) * scale;
         var label = context.Text(GitWorktreeHelper.FormatEnvironmentLabel(folder), 10 * scale, TextFeedback);
         label.MaxTextWidth = Math.Max(1, rect.Width - 10 * scale - badgesWidth);

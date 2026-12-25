@@ -71,6 +71,7 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
     public string StatusText => _statusText.Text;
     public TextBlock StatusTextBlock => _statusText;
     public CanvasRect LastScreenRect { get; private set; }
+    internal (Size Folded, Size Expanded)? CardSizes { get; set; }
     public CanvasRect LastDrawerWorld { get; private set; }
     public bool IsBelowLodThreshold { get; private set; }
     public bool IsDisposed => _disposed;

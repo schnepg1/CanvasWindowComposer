@@ -237,12 +237,26 @@ internal sealed class AgentTerminalOverlayHost
     private void Place(AgentTerminalOverlayWindow overlay, CanvasAnnotation card) =>
         Place(overlay, card.Bounds, _camera(), _passes().Select(TerminalPlacement.FromPass).ToArray());
 
-    private static void Place(AgentTerminalOverlayWindow overlay, CanvasRect bounds,
-        CanvasCamera camera, IReadOnlyList<PlacementMonitor> monitors)
+    internal double ExpansionDpi(CanvasRect bounds, bool flyToPrimary)
+    {
+        var monitors = _passes().Select(TerminalPlacement.FromPass).ToArray();
+        var monitor = flyToPrimary ? TerminalPlacement.PrimaryPlacement(monitors)
+            : MonitorForCard(bounds, _camera(), monitors);
+        return monitor.DeviceDpi / 96.0;
+    }
+
+    private static PlacementMonitor MonitorForCard(CanvasRect bounds, CanvasCamera camera,
+        IReadOnlyList<PlacementMonitor> monitors)
     {
         int index = TerminalPlacement.MonitorFor((bounds.X - camera.X) * camera.Zoom,
             (bounds.Y - camera.Y) * camera.Zoom, bounds.Width * camera.Zoom, bounds.Height * camera.Zoom, monitors);
-        var monitor = index >= 0 ? monitors[index] : TerminalPlacement.NoMonitor;
+        return index >= 0 ? monitors[index] : TerminalPlacement.NoMonitor;
+    }
+
+    private static void Place(AgentTerminalOverlayWindow overlay, CanvasRect bounds,
+        CanvasCamera camera, IReadOnlyList<PlacementMonitor> monitors)
+    {
+        var monitor = MonitorForCard(bounds, camera, monitors);
         var area = monitor.WorkingArea;
         double dpi = monitor.DeviceDpi / 96.0;
         var transform = new CanvasViewTransform(camera.X, camera.Y, camera.Zoom,

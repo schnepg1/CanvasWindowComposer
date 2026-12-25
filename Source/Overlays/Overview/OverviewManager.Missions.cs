@@ -337,7 +337,7 @@ internal sealed partial class OverviewManager
         var current = _annotationDocument.Items.FirstOrDefault(item => item.Id == card.Id);
         if (current == null || Math.Abs(current.B.Y - current.A.Y) >= 180) return false;
 
-        ToggleAgentConsoleDrawer(card.Id);
+        ToggleAgentConsoleDrawer(card.Id, flyToPrimary: true);
         var expanded = _annotationDocument.Items.FirstOrDefault(item => item.Id == card.Id);
         if (expanded == null) return false;
 
@@ -356,29 +356,38 @@ internal sealed partial class OverviewManager
         return true;
     }
 
-    internal void ToggleAgentConsoleDrawer(Guid cardId)
+    internal void ToggleAgentConsoleDrawer(Guid cardId) => ToggleAgentConsoleDrawer(cardId, flyToPrimary: false);
+
+    private void ToggleAgentConsoleDrawer(Guid cardId, bool flyToPrimary)
     {
         if (_disposed || _annotationDocument == null) return;
-        var current = _annotationDocument.Items.FirstOrDefault(item => item.Id == cardId);
+        var current = ResolveRuntimeCard(cardId, _annotationDesktop());
         if (current == null) return;
 
-        double currentHeight = Math.Abs(current.B.Y - current.A.Y);
-        double newHeight = currentHeight > 200 * AgentCardScale.CardScale
-            ? AgentCardScale.CardHeight
-            : AgentCardScale.TerminalOpenCardHeight;
-        var updated = current with { B = new(current.B.X, current.A.Y + newHeight) };
-        _annotationDocument.Put(updated);
-        _annotationStore?.Save();
-
-        if (newHeight >= 180 * AgentCardScale.CardScale)
+        var bounds = current.Bounds;
+        bool opening = !AgentCardController.KeepsTerminalDrawer(bounds);
+        var original = new Size(bounds.Width, bounds.Height);
+        Size next;
+        if (opening)
         {
-            OpenAgentTerminalOverlay(cardId);
+            var expanded = TerminalPlacement.ExpandedSize(bounds, _terminalOverlays.ExpansionDpi(bounds, flyToPrimary));
+            next = new Size(expanded.Width, expanded.Height);
         }
         else
         {
-            CloseAgentTerminalOverlay(cardId);
+            // Moving a card keeps its folded size, while a manual resize takes priority.
+            next = _terminalOverlays.TryGet(cardId, out var overlay) && overlay.CardSizes is { } sizes
+                && original == sizes.Expanded ? sizes.Folded : new Size(bounds.Width, AgentCardScale.CardHeight);
         }
+        var updated = current with { B = new(current.A.X + next.Width, current.A.Y + next.Height) };
+        _annotationDocument.Put(updated);
+        _annotationStore?.Save();
 
+        if (opening)
+        {
+            if (OpenAgentTerminalOverlay(cardId) is { } opened) opened.CardSizes = (original, next);
+        }
+        else CloseAgentTerminalOverlay(cardId);
         _visualFrames.Request();
     }
 
@@ -410,7 +419,7 @@ internal sealed partial class OverviewManager
         var current = _annotationDocument.Items.FirstOrDefault(item => item.Id == cardId);
         if (current == null) return;
 
-        if (Math.Abs(current.B.Y - current.A.Y) > 200 * AgentCardScale.CardScale)
+        if (AgentCardController.KeepsTerminalDrawer(current.Bounds))
         {
             ToggleAgentConsoleDrawer(cardId);
             return;

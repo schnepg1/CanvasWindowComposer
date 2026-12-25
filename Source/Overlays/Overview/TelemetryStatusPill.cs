@@ -14,29 +14,26 @@ internal sealed class TelemetryStatusPill
     internal Badge Badge { get; }
     internal string Label { get; }
     internal VisualBrush Brush { get; }
-    private static Style? _badgeStyle;
-    private static bool _styleLoaded;
-    private static readonly object _styleGate = new();
+    // Templates and their resources belong to the dispatcher which loaded them.
+    [ThreadStatic] private static Style? _badgeStyle;
+    [ThreadStatic] private static bool _styleLoaded;
 
     private static Style? GetBadgeStyle()
     {
-        lock (_styleGate)
+        if (_styleLoaded) return _badgeStyle;
+        _styleLoaded = true;
+        try
         {
-            if (_styleLoaded) return _badgeStyle;
-            _styleLoaded = true;
-            try
-            {
-                var dict = (ResourceDictionary)Application.LoadComponent(
-                    new Uri("/Wpf.Ui;component/Controls/Badge/Badge.xaml", UriKind.Relative));
-                if (dict.Contains(typeof(Badge)))
-                    _badgeStyle = dict[typeof(Badge)] as Style;
-            }
-            catch
-            {
-                _badgeStyle = null;
-            }
-            return _badgeStyle;
+            var dict = (ResourceDictionary)Application.LoadComponent(
+                new Uri("/Wpf.Ui;component/Controls/Badge/Badge.xaml", UriKind.Relative));
+            if (dict.Contains(typeof(Badge)))
+                _badgeStyle = dict[typeof(Badge)] as Style;
         }
+        catch
+        {
+            _badgeStyle = null;
+        }
+        return _badgeStyle;
     }
 
     public TelemetryStatusPill(AgentStatusReport report, double width, string? stateLabel = null, double scale = 1)

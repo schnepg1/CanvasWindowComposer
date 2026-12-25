@@ -147,7 +147,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
             Foreground = MissionControlTheme.TextPrimary,
-            Padding = new Thickness(8),
+            Padding = new Thickness(8, 3, 8, 3),
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             ItemsSource = _view
         };
@@ -266,7 +266,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(10),
             Margin = new Thickness(8, 0, 8, 4),
-            Padding = new Thickness(6),
+            Padding = new Thickness(6, 4, 6, 4),
             Child = composerRow
         };
 
@@ -302,7 +302,7 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
             Margin = new Thickness(8, 0, 8, 0),
             Visibility = Visibility.Collapsed
         };
-        var statusRow = new Grid { Margin = new Thickness(10, 0, 10, 6) };
+        var statusRow = new Grid { Margin = new Thickness(10, 0, 10, 3) };
         statusRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         statusRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         statusRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });

@@ -23,6 +23,18 @@ internal static class TerminalPlacement
     internal const double MinimumDrawerWidth = 248;
     internal const double MinimumDrawerHeight = 180;
 
+    /// <summary>Size an opening drawer at desktop zoom, independent of the current overview zoom.</summary>
+    internal static (double Width, double Height) ExpandedSize(CanvasRect card, double dpi)
+    {
+        double width = Math.Max(card.Width, SubagentPlacementPlanner.FullCardWidth * dpi);
+        double height = Math.Max(AgentCardScale.TerminalOpenCardHeight, 340 * dpi);
+        // Wide custom cards have taller chrome. Let the same layout determine its insets.
+        var layout = AgentCardLayout.FromDip(new CanvasRect(0, 0, width / dpi, height / dpi));
+        if (layout.TerminalDrawerRect is { } drawer && drawer.Height < MinimumDrawerHeight + 2)
+            height += (MinimumDrawerHeight + 2 - drawer.Height) * dpi;
+        return (width, height);
+    }
+
     internal static CanvasRect ProjectDrawer(CanvasViewTransform transform, CanvasRect card)
     {
         var layout = AgentCardLayout.FromDip(transform.WorldToDip(card));
