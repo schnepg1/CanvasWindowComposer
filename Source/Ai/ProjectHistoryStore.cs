@@ -15,6 +15,11 @@ internal sealed record HistoryCard(Guid CardId, string CardTitle, string Profile
 internal sealed record HistoryEntry(HistoryCard Card, AgentConversation Conversation, bool Pinned, bool Archived,
     string? MatchPreview = null);
 
+internal sealed class HistoryResults : List<HistoryEntry>
+{
+    internal bool IsPartial { get; set; }
+}
+
 /// <summary>Local display preferences only. The provider owns the messages and thread identity.</summary>
 internal sealed class ProjectHistoryStore
 {
@@ -41,29 +46,49 @@ internal sealed class ProjectHistoryStore
             string project = Project(folder);
             string term = query.Trim();
             var results = new List<HistoryEntry>();
+            bool partial = false;
             foreach (var card in cards.DistinctBy(c => (c.CardId, c.ProfileId)))
             {
                 cancellation.ThrowIfCancellationRequested();
-                var conversations = await _store.ReadAsync(card.CardId, card.ProfileId, project, cancellation).ConfigureAwait(false);
+                IReadOnlyList<AgentConversation> conversations;
+                try { conversations = await _store.ReadAsync(card.CardId, card.ProfileId, project, cancellation).ConfigureAwait(false); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    partial = true;
+                    continue;
+                }
                 foreach (var conversation in conversations)
                 {
                     cancellation.ThrowIfCancellationRequested();
-                    var prefs = Read(FileName(project, card, conversation.SessionId));
+                    Preferences prefs;
+                    try { prefs = Read(FileName(project, card, conversation.SessionId)); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        partial = true;
+                        continue;
+                    }
                     if (prefs.Archived != archived) continue;
                     var display = conversation with { Title = prefs.Title ?? conversation.Title };
                     string? preview = null;
                     if (!display.Title.Contains(term, StringComparison.OrdinalIgnoreCase) &&
                         !card.CardTitle.Contains(term, StringComparison.OrdinalIgnoreCase))
                     {
-                        preview = MatchMessage(card, conversation.SessionId, term, cancellation);
+                        try { preview = MatchMessage(card, conversation.SessionId, term, cancellation); }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                        {
+                            partial = true;
+                            continue;
+                        }
                         if (preview == null) continue;
                     }
                     results.Add(new(card, display, prefs.Pinned, prefs.Archived, preview));
                 }
             }
-            return results.OrderByDescending(e => e.Pinned).ThenByDescending(e => e.Conversation.UpdatedAt)
+            var ordered = new HistoryResults { IsPartial = partial };
+            ordered.AddRange(results.OrderByDescending(e => e.Pinned).ThenByDescending(e => e.Conversation.UpdatedAt)
                 .ThenBy(e => e.Card.CardId).ThenBy(e => e.Card.ProfileId, StringComparer.Ordinal)
-                .ThenBy(e => e.Conversation.SessionId, StringComparer.Ordinal).ToArray();
+                .ThenBy(e => e.Conversation.SessionId, StringComparer.Ordinal));
+            return ordered;
         }, cancellation);
 
     internal Task UpdateAsync(string folder, HistoryEntry entry, string? title, bool pinned, bool archived,
@@ -138,36 +163,32 @@ internal sealed class ProjectHistoryStore
             ? "SELECT item_type,item_json FROM thread_items WHERE thread_id=?1 AND item_type IN ('userMessage','agentMessage') AND length(item_json)<=1048576"
             : "SELECT 'part',data FROM part WHERE session_id=?1 AND length(data)<=1048576";
         string? preview = null;
-        try
+        ConversationDatabase.Query(file, sql, row =>
         {
-            ConversationDatabase.Query(file, sql, row =>
+            cancellation.ThrowIfCancellationRequested();
+            if (preview != null) return;
+            try
             {
-                cancellation.ThrowIfCancellationRequested();
-                if (preview != null) return;
-                try
+                using var json = JsonDocument.Parse(ConversationDatabase.Text(row, 1));
+                var item = json.RootElement;
+                if (item.ValueKind != JsonValueKind.Object) return;
+                string kind = ConversationDatabase.Text(row, 0);
+                if (kind == "part" && Field(item, "type") != "text") return;
+                if (kind == "userMessage")
                 {
-                    using var json = JsonDocument.Parse(ConversationDatabase.Text(row, 1));
-                    var item = json.RootElement;
-                    if (item.ValueKind != JsonValueKind.Object) return;
-                    string kind = ConversationDatabase.Text(row, 0);
-                    if (kind == "part" && Field(item, "type") != "text") return;
-                    if (kind == "userMessage")
+                    if (!item.TryGetProperty("content", out var parts) || parts.ValueKind != JsonValueKind.Array) return;
+                    foreach (var part in parts.EnumerateArray())
                     {
-                        if (!item.TryGetProperty("content", out var parts) || parts.ValueKind != JsonValueKind.Array) return;
-                        foreach (var part in parts.EnumerateArray())
-                        {
-                            cancellation.ThrowIfCancellationRequested();
-                            if (part.ValueKind != JsonValueKind.Object || Field(part, "type") != "text") continue;
-                            preview = Snippet(Field(part, "text"), term);
-                            if (preview != null) break;
-                        }
+                        cancellation.ThrowIfCancellationRequested();
+                        if (part.ValueKind != JsonValueKind.Object || Field(part, "type") != "text") continue;
+                        preview = Snippet(Field(part, "text"), term);
+                        if (preview != null) break;
                     }
-                    else preview = Snippet(Field(item, "text"), term);
                 }
-                catch (JsonException) { /* Skip a malformed message without hiding the rest of the thread. */ }
-            }, id);
-        }
-        catch (IOException) { /* Older providers may have a title index only. */ }
+                else preview = Snippet(Field(item, "text"), term);
+            }
+            catch (JsonException) { /* Skip a malformed message without hiding the rest of the thread. */ }
+        }, id);
         return preview;
     }
 
