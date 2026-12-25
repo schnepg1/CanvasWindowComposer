@@ -180,6 +180,7 @@ internal sealed partial class OverviewManager
                 {
                     var card = new MissionAgentCard(note);
                     bool isLive = IsAgentSessionLive(card.Id);
+                    var conversationFolder = ResolveCardFolder(card);
                     menu = _annotationContextMenu = AgentCardContextMenuBuilder.Build(
                         note,
                         isLive,
@@ -260,6 +261,11 @@ internal sealed partial class OverviewManager
                         onSetConsoleMode: mode => pass.BeginInvoke(() =>
                         {
                             if (!_disposed) SetAgentConsoleMode(note.Id, mode);
+                        }),
+                        conversationFolder: conversationFolder,
+                        onOpenConversation: id => pass.BeginInvoke(() =>
+                        {
+                            if (!_disposed) _ = OpenAgentConversationAsync(note, conversationFolder, id);
                         }));
                 }
                 else

@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace CanvasDesktop.Agent;
 
-internal sealed record AgentRuntimeRequest(Guid CardId, AgentPromptContext Context, AgentProfile Profile, string? Folder, string? Task, bool CaptureOutput = false);
+internal sealed record AgentRuntimeRequest(Guid CardId, AgentPromptContext Context, AgentProfile Profile, string? Folder,
+    string? Task, bool CaptureOutput = false, string? ResumeSessionId = null);
 
 internal sealed record AgentRuntimeResult(AgentDeliveryResult Delivery, HerdrSessions.Terminal? Terminal = null, bool Started = false);
 
@@ -175,6 +177,24 @@ internal sealed class AgentCardRuntimeCoordinator(
         if (string.IsNullOrWhiteSpace(request.Folder) || !Path.IsPathFullyQualified(request.Folder) || !Directory.Exists(request.Folder))
             return Failure(AgentDeliveryStatus.Rejected, "Choose an existing local working folder.");
 
+        // Preparing a profile replaces its skill mounts and credentials. Check before touching it,
+        // even though terminal.run also checks the live identity immediately before launch.
+        var existing = await Task.Run(() => manager.Find(request.CardId, token), token);
+        if (existing is { IsLive: true } or { IsUncertain: true })
+            return Failure(AgentDeliveryStatus.SessionUnavailable, "Stop the current agent before opening a conversation.");
+
+        var profile = request.Profile;
+        if (request.ResumeSessionId is { } id)
+        {
+            if (environmentBuilder == null || HerdrSessions.ForResume(profile, id) is not { } resume)
+                return Failure(AgentDeliveryStatus.Rejected, "This conversation cannot be resumed.");
+
+            var history = await environmentBuilder.ListAsync(request.CardId, profile.Id, request.Folder, token);
+            if (!history.Any(entry => entry.SessionId == id))
+                return Failure(AgentDeliveryStatus.Rejected, "This conversation is no longer available for this card and folder.");
+            profile = resume;
+        }
+
         IReadOnlyDictionary<string, string>? env = null;
         if (environmentBuilder != null)
         {
@@ -190,10 +210,11 @@ internal sealed class AgentCardRuntimeCoordinator(
             env = extended;
         }
 
-        string text = AgentPromptAssembler.AssembleTask(request.Context, request.Task);
+        // Resuming restores the provider's context. Replaying a task here could repeat side effects.
+        string text = request.ResumeSessionId == null ? AgentPromptAssembler.AssembleTask(request.Context, request.Task) : "";
         try
         {
-            var terminal = await Task.Run(() => manager.StartAgent(request.Profile, request.Folder, request.CardId, token,
+            var terminal = await Task.Run(() => manager.StartAgent(profile, request.Folder, request.CardId, token,
                 text.Length == 0 ? null : text, env), token);
             var result = terminal.InitialDelivery ?? (terminal.IsLive
                 ? AgentDeliveryResult.Accepted : new(AgentDeliveryStatus.Rejected, "The agent terminal did not start."));
@@ -232,6 +253,10 @@ internal sealed class AgentCardRuntimeCoordinator(
         catch (OperationCanceledException) when (operation.Cancellation.IsCancellationRequested)
         {
             return Failure(AgentDeliveryStatus.Cancelled);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return PublishFailure(card, operation, AgentDeliveryStatus.Rejected, "Canvas could not access the agent profile or history.");
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or ArgumentException or OperationCanceledException
             or System.Text.Json.JsonException or KeyNotFoundException or FormatException or System.ComponentModel.Win32Exception)
@@ -277,7 +302,7 @@ internal sealed class AgentCardRuntimeCoordinator(
         {
             return Failure(AgentDeliveryStatus.Cancelled);
         }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or OperationCanceledException
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or OperationCanceledException
             or System.Text.Json.JsonException or KeyNotFoundException or FormatException or System.ComponentModel.Win32Exception)
         {
             return PublishFailure(card, operation, AgentDeliveryStatus.Rejected, "Herdr could not stop the linked terminal.");

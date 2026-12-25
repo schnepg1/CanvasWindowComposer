@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using CanvasDesktop.CanvasView;
 
@@ -35,7 +37,9 @@ internal static class AgentCardContextMenuBuilder
         bool? showResizeHandles = null,
         Action? onToggleResizeHandles = null,
         AgentConsoleMode consoleMode = AgentConsoleMode.Terminal,
-        Action<AgentConsoleMode>? onSetConsoleMode = null)
+        Action<AgentConsoleMode>? onSetConsoleMode = null,
+        string? conversationFolder = null,
+        Action<string?>? onOpenConversation = null)
     {
         var menu = new ContextMenuStrip();
         var activeProfile = HerdrSessions.FindAgent(note.AgentRole);
@@ -70,6 +74,53 @@ internal static class AgentCardContextMenuBuilder
         var toggleAgent = new ToolStripMenuItem(isLive ? "Stop Agent" : "Start Agent");
         toggleAgent.Click += (_, _) => onToggleAgent();
         menu.Items.Add(toggleAgent);
+        if (onOpenConversation != null && conversationFolder != null && activeProfile.Id is "codex" or "opencode")
+        {
+            var history = new ToolStripMenuItem("Chat history");
+            menu.Items.Add(history);
+            if (isLive)
+                history.DropDownItems.Add(new ToolStripMenuItem("Stop Agent to switch conversations") { Enabled = false });
+            else
+            {
+                var start = new ToolStripMenuItem("New chat");
+                start.Click += (_, _) => onOpenConversation(null);
+                history.DropDownItems.Add(start);
+                history.DropDownItems.Add(new ToolStripSeparator());
+            }
+            var status = new ToolStripMenuItem("Loading conversations…") { Enabled = false };
+            history.DropDownItems.Add(status);
+            menu.Opened += LoadHistory;
+            async void LoadHistory(object? sender, EventArgs args)
+            {
+                menu.Opened -= LoadHistory;
+                using var lifetime = new CancellationTokenSource();
+                void Cancel(object? sender, EventArgs args) => lifetime.Cancel();
+                menu.Disposed += Cancel;
+                menu.Closed += Cancel;
+                try
+                {
+                    var entries = await AgentConversationStore.ListAsync(note.Id, activeProfile.Id, conversationFolder, lifetime.Token);
+                    if (lifetime.IsCancellationRequested || history.IsDisposed) return;
+                    if (entries.Count == 0) status.Text = "No saved conversations in this folder";
+                    else
+                    {
+                        history.DropDownItems.Remove(status);
+                        status.Dispose();
+                        AddConversationItems(history, entries, isLive, onOpenConversation);
+                    }
+                }
+                catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+                {
+                    if (!lifetime.IsCancellationRequested && !status.IsDisposed) status.Text = "Could not read conversation history";
+                }
+                finally
+                {
+                    menu.Disposed -= Cancel;
+                    menu.Closed -= Cancel;
+                }
+            }
+        }
         if (onToggleOutput != null && activeProfile.Id == "codex")
         {
             var output = new ToolStripMenuItem("Show completed answers on canvas (restart agent to apply)") { Checked = note.WantsAgentOutput };
@@ -218,6 +269,38 @@ internal static class AgentCardContextMenuBuilder
         menu.Items.Add(deleteCard);
 
         return menu;
+    }
+
+    internal static void AddConversationItems(ToolStripMenuItem history, IReadOnlyList<AgentConversation> entries,
+        bool isLive, Action<string?> open, int offset = 0)
+    {
+        const int pageSize = 25;
+        int end = Math.Min(entries.Count, offset + pageSize);
+        for (int index = offset; index < end; index++)
+        {
+            var entry = entries[index];
+            var title = entry.Title.ReplaceLineEndings(" ").Replace('\t', ' ').Trim();
+            if (title.Length == 0) title = "Untitled chat";
+            if (title.Length > 60) title = title[..59] + "…";
+            var item = new ToolStripMenuItem($"{entry.UpdatedAt.ToLocalTime():g}   {title.Replace("&", "&&")}")
+            {
+                Enabled = !isLive,
+                ToolTipText = $"Resume {entry.SessionId}"
+            };
+            if (!isLive) item.Click += (_, _) => open(entry.SessionId);
+            history.DropDownItems.Add(item);
+        }
+        if (end == entries.Count) return;
+        var older = new ToolStripMenuItem("Older conversations");
+        older.DropDownItems.Add("Loading…");
+        older.DropDownOpening += LoadOlder;
+        history.DropDownItems.Add(older);
+        void LoadOlder(object? sender, EventArgs args)
+        {
+            older.DropDownOpening -= LoadOlder;
+            older.DropDownItems[0].Dispose();
+            AddConversationItems(older, entries, isLive, open, end);
+        }
     }
 
     private static void AddSizeItem(ToolStripMenuItem parent, string text, int steps, Action<int> apply)
