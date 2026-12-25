@@ -440,8 +440,8 @@ public class AgentCardTests
                 Assert.Null(overview.MissionControl); // No detached window launched
 
                 // 3. Verify in-place click on avatar cycles profile without detached popup
-                // Card is at world (100, 100), Bounds: 280x140. Avatar is at offset (10, 10) -> (115, 115)
-                var avatarClickPointer = new CanvasPointer(0, new(115, 115), CanvasPointerButton.Left,
+                var avatar = AgentCardLayout.FromDip(updatedAfterCollapse.Bounds).AvatarRect!.Value;
+                var avatarClickPointer = new CanvasPointer(0, new(avatar.X + avatar.Width / 2, avatar.Y + avatar.Height / 2), CanvasPointerButton.Left,
                     CanvasModifiers.None, new CanvasViewTransform(0, 0, 1.0, new CanvasRect(0, 0, 1920, 1080)));
                 bool handled = overview.TryHandleAgentCardClick(avatarClickPointer);
                 Assert.True(handled);

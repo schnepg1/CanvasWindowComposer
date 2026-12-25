@@ -694,7 +694,9 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         if (_disposed || _isClosing) return;
         try
         {
-            if (Visibility != Visibility.Visible) Visibility = Visibility.Visible;
+            // Placement, attachment and focus all need the actual window state in this
+            // dispatcher turn. Setting Window.Visibility alone defers the native show.
+            if (!IsVisible) base.Show();
             if (Opacity < 1) Opacity = 1;
         }
         catch (InvalidOperationException) { }
@@ -705,7 +707,7 @@ internal sealed class AgentTerminalOverlayWindow : Window, IDisposable
         if (_disposed || _isClosing) return;
         try
         {
-            if (Visibility != Visibility.Hidden) Visibility = Visibility.Hidden;
+            if (Visibility != Visibility.Hidden) Hide();
             if (Opacity != 0) Opacity = 0;
         }
         catch (InvalidOperationException) { }

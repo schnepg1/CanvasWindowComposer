@@ -46,6 +46,23 @@ public class AgentTerminalOverlayTests
         Assert.Equal(340 * dpi, expanded.Height);
     }
 
+    [Theory]
+    [InlineData(600, 1)]
+    [InlineData(600, 1.25)]
+    [InlineData(900, 1)]
+    [InlineData(900, 1.25)]
+    public void WideExpansion_PreservesWidthAndClearsBothLayoutThresholds(double width, double dpi)
+    {
+        var card = new CanvasRect(80, 90, width, 140);
+        var expanded = TerminalPlacement.ExpandedSize(card, dpi);
+        Assert.Equal(width, expanded.Width);
+        var bounds = card with { Width = expanded.Width, Height = expanded.Height };
+        Assert.True(AgentCardController.KeepsTerminalDrawer(bounds));
+        var view = new CanvasViewTransform(0, 0, 1, new CanvasRect(0, 0, 1920, 1080), dpi, dpi);
+        var drawer = TerminalPlacement.ProjectDrawer(view, bounds);
+        Assert.NotNull(TerminalPlacement.VisibleDrawer(view, drawer, default));
+    }
+
     [Fact]
     public void VisibleDrawer_ClipsInsideWorkAreaAndDockAndOmitsUnusableFragments()
     {
@@ -156,7 +173,11 @@ public class AgentTerminalOverlayTests
             // A whole-pixel move is applied once.
             overlay.UpdatePlacement(new CanvasViewTransform(52, 101, 1.5, monitor), cardBounds, dpi, workingArea);
             Assert.Equal(3, overlay.PlacementWrites);
-            Assert.Equal(87, overlay.Left);
+            Assert.Equal(87, overlay.LastScreenRect.X);
+            // The test projects at 96 DPI, but the live WPF window lands on a physical
+            // device pixel on the test monitor, which may have fractional scaling.
+            double physicalScale = System.Windows.Media.VisualTreeHelper.GetDpi(overlay).DpiScaleX;
+            Assert.InRange(Math.Abs(overlay.Left - 87) * physicalScale, 0, 0.50001);
         });
     }
 

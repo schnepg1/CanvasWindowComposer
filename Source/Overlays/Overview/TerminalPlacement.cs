@@ -27,7 +27,12 @@ internal static class TerminalPlacement
     internal static (double Width, double Height) ExpandedSize(CanvasRect card, double dpi)
     {
         double width = Math.Max(card.Width, SubagentPlacementPlanner.FullCardWidth * dpi);
-        double height = Math.Max(AgentCardScale.TerminalOpenCardHeight, 340 * dpi);
+        // Keep both the persisted world box and its DIP projection above the fold
+        // threshold. The two scales can differ on a magnified display.
+        double worldMinimum = 180 * AgentCardScale.ForSize(width, double.MaxValue);
+        double dipMinimum = 180 * AgentCardScale.ForSize(width / dpi, double.MaxValue);
+        double height = Math.Max(card.Height, Math.Ceiling(Math.Max(Math.Max(worldMinimum, dipMinimum * dpi),
+            Math.Max(AgentCardScale.TerminalOpenCardHeight, 340 * dpi))));
         // Wide custom cards have taller chrome. Let the same layout determine its insets.
         var layout = AgentCardLayout.FromDip(new CanvasRect(0, 0, width / dpi, height / dpi));
         if (layout.TerminalDrawerRect is { } drawer && drawer.Height < MinimumDrawerHeight + 2)
