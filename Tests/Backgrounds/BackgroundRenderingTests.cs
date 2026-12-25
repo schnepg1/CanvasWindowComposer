@@ -43,6 +43,17 @@ public class BackgroundRenderingTests
         Assert.True(BackgroundVisual.ImageBounds(new Rect(0,0,1,1e308),400,200,BackgroundFit.Fill,.5,.5).IsEmpty);
     }
     [Fact]
+    public void ThumbnailHoleRoundTripsNegativeScreenCoordinatesAtFractionalZoom()
+    {
+        var hole=OverviewManager.BackgroundHole(new(-1560,-60,1,6),new(3,-7,.75));
+        var view=new CanvasViewTransform(3,-7,.75,new(-1920,-120,1920,1080),1.25,1.5);
+        Assert.Equal(new CanvasRect(288,40,.8,4),view.WorldToDip(new(hole.X,hole.Y,hole.W,hole.H)));
+        var empty=OverviewManager.BackgroundHole(new(0,0,-1,0),new(0,0,.75));
+        Assert.Equal(0,empty.W);
+        Assert.Equal(0,empty.H);
+    }
+
+    [Fact]
     public void SharedPainterMovesWithCameraAndKeepsNativeContentClear()
         => WorkspaceViewTests.OnSta(()=>
         {
@@ -68,8 +79,13 @@ public class BackgroundRenderingTests
                 byte Alpha(byte[] pixels,int x,int y)=>pixels[(y*500+x)*4+3];
                 var first=Render(0);Assert.Equal(255,Alpha(first,120,80));Assert.Equal(0,Alpha(first,50,80));
                 var moved=Render(100);Assert.Equal(255,Alpha(moved,20,80));Assert.Equal(0,Alpha(moved,350,80));
-                var clipped=Render(0,[new(){X=120,Y=70,W=80,H=80}]);
-                Assert.Equal(0,Alpha(clipped,140,90));Assert.Equal(255,Alpha(clipped,220,90));
+                // Inset thumbnail inside a larger native window. Only its interior is clear.
+                var hole=OverviewManager.BackgroundHole(new(120,70,80,80),new(0,0,1));
+                var clipped=Render(0,[hole]);
+                Assert.Equal(0,Alpha(clipped,140,90));
+                Assert.Equal(255,Alpha(clipped,119,90));
+                Assert.Equal(255,Alpha(clipped,200,90));
+                Assert.Equal(255,Alpha(clipped,140,150));
 
                 var zone=new ZoneView(Guid.NewGuid(),"Room","#60A5FA",item.Bounds);
                 var service=new BackgroundService(new BackgroundPersistence(Path.Combine(directory,"backgrounds.json")),
