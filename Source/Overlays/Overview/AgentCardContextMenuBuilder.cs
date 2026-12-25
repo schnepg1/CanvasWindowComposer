@@ -39,7 +39,8 @@ internal static class AgentCardContextMenuBuilder
         AgentConsoleMode consoleMode = AgentConsoleMode.Terminal,
         Action<AgentConsoleMode>? onSetConsoleMode = null,
         string? conversationFolder = null,
-        Action<string?>? onOpenConversation = null)
+        Action<string?>? onOpenConversation = null,
+        Action? onProjectHistory = null)
     {
         var menu = new ContextMenuStrip();
         var activeProfile = HerdrSessions.FindAgent(note.AgentRole);
@@ -78,6 +79,12 @@ internal static class AgentCardContextMenuBuilder
         {
             var history = new ToolStripMenuItem("Chat history");
             menu.Items.Add(history);
+            if (onProjectHistory != null)
+            {
+                var browse = new ToolStripMenuItem("Project history…");
+                browse.Click += (_, _) => onProjectHistory();
+                history.DropDownItems.Add(browse);
+            }
             if (isLive)
                 history.DropDownItems.Add(new ToolStripMenuItem("Stop Agent to switch conversations") { Enabled = false });
             else
@@ -99,18 +106,26 @@ internal static class AgentCardContextMenuBuilder
                 menu.Closed += Cancel;
                 try
                 {
-                    var entries = await AgentConversationStore.ListAsync(note.Id, activeProfile.Id, conversationFolder, lifetime.Token);
+                    var owner = new HistoryCard(note.Id, new MissionAgentCard(note).Name, activeProfile.Id);
+                    var entries = await new ProjectHistoryStore().SearchAsync(conversationFolder, [owner], "", false, lifetime.Token);
                     if (lifetime.IsCancellationRequested || history.IsDisposed) return;
-                    if (entries.Count == 0) status.Text = "No saved conversations in this folder";
+                    if (entries is HistoryResults { IsPartial: true }) status.Text = "Some history could not be read";
+                    else if (entries.Count == 0) status.Text = "No saved conversations in this folder";
                     else
                     {
                         history.DropDownItems.Remove(status);
                         status.Dispose();
-                        AddConversationItems(history, entries, isLive, onOpenConversation);
+                    }
+                    if (entries.Count > 0)
+                    {
+                        AddConversationItems(history, entries.Select(e => e.Pinned
+                            ? e.Conversation with { Title = "★ " + e.Conversation.Title }
+                            : e.Conversation).ToArray(), isLive, onOpenConversation);
                     }
                 }
                 catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException
+                    or System.Text.Json.JsonException or NotSupportedException)
                 {
                     if (!lifetime.IsCancellationRequested && !status.IsDisposed) status.Text = "Could not read conversation history";
                 }

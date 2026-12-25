@@ -266,6 +266,10 @@ internal sealed partial class OverviewManager
                         onOpenConversation: id => pass.BeginInvoke(() =>
                         {
                             if (!_disposed) _ = OpenAgentConversationAsync(note, conversationFolder, id);
+                        }),
+                        onProjectHistory: () => pass.BeginInvoke(() =>
+                        {
+                            if (!_disposed && conversationFolder != null) ShowProjectHistory(note, conversationFolder);
                         }));
                 }
                 else
