@@ -59,6 +59,7 @@ internal sealed partial class OverviewManager
             _canvasModalDepth--;
             dialog.Loaded -= RaiseModalLayers;
             if (source is { IsDisposed: false }) source.RemoveHook(OnWindowMessage);
+            // Returning activation to an owner can reorder the remaining modal.
             if (_canvasModalDepth > 0) _layerCoordinator.RaiseAbove(CanvasLayerTier.ContextPopups);
         }
 

@@ -167,12 +167,32 @@ public class CanvasTaskbarZOrderTests
                                 Assert.True(CanvasZOrder.IsWindowAbove(handle, minimap.Handle));
                                 Assert.True(CanvasZOrder.IsWindowAbove(FindWindow("Shell_TrayWnd", null), handle));
 
-                                // Even an oversized resize that would run under the taskbar stays in the work area.
                                 var work = Screen.FromHandle(handle).WorkingArea;
+                                void AssertFitsWorkArea(string state, bool maximized = false)
+                                {
+                                    Assert.True(PInvoke.GetWindowRect((HWND)handle, out var rect));
+                                    var bounds = Rectangle.FromLTRB(rect.left, rect.top, rect.right, rect.bottom);
+                                    if (maximized)
+                                    {
+                                        // Windows extends the invisible resize frame past the maximized window's visible edges.
+                                        PInvoke.DwmFlush();
+                                        var inset = new Win32WindowApi().GetFrameInset(handle);
+                                        bounds = Rectangle.FromLTRB(bounds.Left + inset.left, bounds.Top + inset.top,
+                                            bounds.Right - inset.right, bounds.Bottom - inset.bottom);
+                                    }
+                                    Assert.True(work.Contains(bounds), $"{state} modal bounds {bounds} exceed work area {work}.");
+                                }
+
+                                AssertFitsWorkArea("Initial");
+                                editor.WindowState = System.Windows.WindowState.Maximized;
+                                AssertFitsWorkArea("Maximized", maximized: true);
+                                editor.WindowState = System.Windows.WindowState.Normal;
+                                AssertFitsWorkArea("Restored");
+
+                                // A native resize request would otherwise run under the taskbar.
                                 PInvoke.SetWindowPos((HWND)handle, HWND.Null, work.Left, work.Top + 40,
                                     work.Width, work.Height + 200, SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
-                                Assert.True(PInvoke.GetWindowRect((HWND)handle, out var rect));
-                                Assert.True(work.Contains(Rectangle.FromLTRB(rect.left, rect.top, rect.right, rect.bottom)));
+                                AssertFitsWorkArea("Resized");
                             }
                             catch (Exception ex) { failure = ex; }
                             finally { editor.DialogResult = false; }

@@ -150,13 +150,6 @@ internal static partial class WorkspaceInteractionDialogs
         return dialog;
     }
 
-    public static ZoneDeleteMode? PromptDeleteArea(IntPtr owner, string areaName)
-    {
-        var dialog = CreateDeleteAreaDialog(owner, areaName, out var getResult);
-        if (dialog.ShowDialog() == true) return getResult();
-        return null;
-    }
-
     internal static Window CreateDeleteAreaDialog(IntPtr owner, string areaName, out Func<ZoneDeleteMode> getResult)
     {
         var dialog = Create(owner, "Delete area", 500, 320);
