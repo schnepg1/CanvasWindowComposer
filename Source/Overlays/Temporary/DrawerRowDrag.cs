@@ -63,22 +63,32 @@ internal sealed class DrawerRowDrag
     internal void Release(Point point)
     {
         if (_pressed is not { } id) return;
-        bool drop = _moved && IsOutside(point);
-        bool click = !_moved && !IsOutside(point);
-        var screen = drop ? _surface.PointToScreen(point) : default;
-        Cancel();
-        if (drop) Dropped?.Invoke(id, screen);
-        else if (click) Clicked?.Invoke(id);
+        bool outside = IsOutside(point);
+        bool click = !_moved && !outside;
+        Finish(_moved && outside ? _surface.PointToScreen(point) : null);
+        if (click) Clicked?.Invoke(id);
     }
 
-    public void Cancel()
+    public void Cancel() => Finish(null);
+
+    private void Finish(Point? drop)
     {
-        if (!IsHeld) return;
-        bool wasDragging = _moved;
-        _pressed = null; _moved = false; _surface.Cursor = Cursors.Arrow;
-        if (_surface.IsMouseCaptured) _surface.ReleaseMouseCapture();
-        if (wasDragging) DraggingChanged?.Invoke(false);
-        HeldChanged?.Invoke(false);
+        if (_pressed is not { } id) return;
+        _pressed = null; // Releasing capture synchronously calls Cancel.
+        try
+        {
+            _surface.Cursor = Cursors.Arrow;
+            if (_surface.IsMouseCaptured) _surface.ReleaseMouseCapture();
+            // Placement must see the same folded drawer bounds as the preview.
+            if (drop is { } screen) Dropped?.Invoke(id, screen);
+        }
+        finally
+        {
+            bool wasDragging = _moved;
+            _moved = false;
+            if (wasDragging) DraggingChanged?.Invoke(false);
+            HeldChanged?.Invoke(false);
+        }
     }
 
     private bool IsOutside(Point point)

@@ -43,10 +43,11 @@ public class DrawerDragFeedbackNativeTests
         });
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
     [Trait("Category", "NativeRendering")]
-    public void BothDrawersKeepCaptureAndDropAtThePreviewedPositionWhenZoomedOut(bool inventory)
+    public void BothDrawersKeepCaptureAndDropAtThePreviewedPositionWhenZoomedOut(bool inventory, bool behindBackpack)
         => WorkspaceViewTests.OnSta(() =>
         {
             using var source = new Forms.Form();
@@ -71,19 +72,27 @@ public class DrawerDragFeedbackNativeTests
             }
             PreparePointer(host);
             var camera = overview.ViewCamera; Assert.True(camera.Zoom < .5);
-            var point = panel.PointFromScreen(new Point(350.25, 700.5));
+            var bag = overview.InventoryView!;
+            var expanded = bag.ScreenBounds;
+            var point = panel.PointFromScreen(behindBackpack
+                ? new Point(expanded.Left + expanded.Width / 2, expanded.Top + expanded.Height / 2)
+                : new Point(350.25, 700.5));
             var screen = panel.PointToScreen(point); // Use the physical pointer coordinates WPF reports to both move and release.
+            if (behindBackpack) Assert.True(bag.ContainsScreenPoint(screen.X, screen.Y));
             var worldX = camera.X + screen.X / camera.Zoom; var worldY = camera.Y + screen.Y / camera.Zoom;
             var obstacle = new WorldRect { X = worldX - (inventory ? 0 : 200), Y = worldY - (inventory ? 0 : 150), W = 400, H = 300 };
             rig.Workspace.AdditionalPlacementObstacles = () => [obstacle];
+            drag.Begin(item.Id, new Point(100, 100)); Assert.True(drag.IsHeld);
+            drag.Move(point, true); Assert.True(drag.IsDragging); Assert.Same(panel, Mouse.Captured);
+            host.UpdateLayout();
+            if (behindBackpack) Assert.False(bag.ContainsScreenPoint(screen.X, screen.Y));
             var preview = overview.PreviewDrawerLanding(item.Id, inventory, screen);
             Assert.NotNull(preview); Assert.InRange(preview.Value.W, 1, 199);
             Assert.Null(overview.PreviewDrawerLanding(item.Id, inventory, new Point(100, 1070))); // taskbar
-            var bagBounds = overview.InventoryView!.ScreenBounds;
+            var bagBounds = bag.ScreenBounds;
             Assert.Null(overview.PreviewDrawerLanding(item.Id, inventory, new Point(bagBounds.Left + 20, bagBounds.Top + 20)));
-            drag.Begin(item.Id, new Point(100, 100)); Assert.True(drag.IsHeld);
-            drag.Move(point, true); Assert.True(drag.IsDragging); Assert.Same(panel, Mouse.Captured);
             drag.Release(panel.PointFromScreen(screen));
+            Assert.False(panel.IsMouseCaptured); Assert.False(drag.IsDragging);
             Assert.False(drag.IsHeld); Assert.Equal(camera, overview.ViewCamera);
             Assert.False(item.Bounds.InInventory); Assert.Equal(WorkspacePlacement.Deliberate, item.Placement);
             Assert.Equal(preview.Value.X, (int)((item.Bounds.X - camera.X) * camera.Zoom));
