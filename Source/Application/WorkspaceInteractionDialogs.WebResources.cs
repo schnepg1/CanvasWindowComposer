@@ -18,8 +18,15 @@ internal static partial class WorkspaceInteractionDialogs
     {
         var item = workspace.Items.FirstOrDefault(i => i.Id == id);
         var dialog = Create(owner, id == null ? "Add web resource" : "Web resource settings", 680, 650);
-        var root = new StackPanel { Margin = new Thickness(24) };
-        dialog.Content = new ScrollViewer { Content = root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var layout = new Grid { Margin = new Thickness(24) };
+        layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var root = new StackPanel();
+        layout.Children.Add(new ScrollViewer { Content = root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        var footer = new StackPanel();
+        Grid.SetRow(footer, 1);
+        layout.Children.Add(footer);
+        dialog.Content = layout;
         root.Children.Add(new TextBlock { Text = item != null && item.WebResource == null
             ? "No website URL is saved for this browser window. Its title is a window label. Paste a URL below to reopen a specific page."
             : "Save a website in its own browser window at this place on the canvas.", TextWrapping = TextWrapping.Wrap });
@@ -82,7 +89,7 @@ internal static partial class WorkspaceInteractionDialogs
         }));
         root.Children.Add(new TextBlock { Text = "Profiles and logins belong to the selected browser. Reopening uses the saved URL; browsing does not change it. Saving leaves the current window open. Existing windows may need ‘Link open window…’ after a restart.",
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 14, 0, 0) });
-        root.Children.Add(status);
+        footer.Children.Add(status);
         var actions = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new Thickness(0, 16, 0, 0) };
         var save = ZoneTheme.Button("Save", () =>
         {
@@ -95,7 +102,7 @@ internal static partial class WorkspaceInteractionDialogs
         }); save.IsDefault = true;
         var cancel = ZoneTheme.Button("Cancel", () => dialog.DialogResult = false); cancel.IsCancel = true;
         save.Margin = new Thickness(0, 0, 6, 0); cancel.Margin = new Thickness(6, 0, 0, 0);
-        actions.Children.Add(save); actions.Children.Add(cancel); root.Children.Add(actions);
+        actions.Children.Add(save); actions.Children.Add(cancel); footer.Children.Add(actions);
         return dialog;
     }
 }

@@ -77,6 +77,13 @@ public class WebResourcePlacementNativeTests
                         Assert.NotNull(window); opened = true;
                         Assert.False(overview.PlacingWebResource); Assert.True(overview.CanvasInputSuspended);
                         Assert.Empty(rig.Workspace.Document.Items);
+                        var hwnd = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+                        CanvasZOrder.PlaceAtCeiling(pass.Handle, config.ShowTaskbarInCanvas);
+                        pass.RaiseOwnedChrome(config.ShowTaskbarInCanvas);
+                        Assert.True(CanvasZOrder.IsWindowAbove(hwnd, pass.Handle));
+                        Assert.True(Windows.Win32.PInvoke.GetWindowRect((Windows.Win32.Foundation.HWND)hwnd, out var rect));
+                        var work = Forms.Screen.FromHandle(hwnd).WorkingArea;
+                        Assert.True(work.Contains(System.Drawing.Rectangle.FromLTRB(rect.left, rect.top, rect.right, rect.bottom)));
                         var fields = WorkspaceViewTests.Descendants(window!).ToArray();
                         T Field<T>(string name) where T : DependencyObject
                             => fields.OfType<T>().Single(c => AutomationProperties.GetName(c) == name);

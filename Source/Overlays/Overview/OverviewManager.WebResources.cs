@@ -62,7 +62,7 @@ internal sealed partial class OverviewManager
         try
         {
             WebResourceDialog = WorkspaceInteractionDialogs.CreateWebResource(pass.Handle, _placeholderWorkspace!, bounds: bounds);
-            WebResourceDialog.ShowDialog();
+            ShowCanvasModal(WebResourceDialog);
         }
         finally
         {

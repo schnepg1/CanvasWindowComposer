@@ -416,9 +416,14 @@ internal sealed partial class OverviewManager
         var zone = _zones?.Items.FirstOrDefault(z => z.Id == zoneId);
         if (zone == null) return;
 
-        ZoneDeleteMode? mode = ConfirmDeleteZoneOverride != null
-            ? ConfirmDeleteZoneOverride(zone)
-            : WorkspaceInteractionDialogs.PromptDeleteArea(pass.Handle, zone.Name);
+        ZoneDeleteMode? mode;
+        if (ConfirmDeleteZoneOverride != null)
+            mode = ConfirmDeleteZoneOverride(zone);
+        else
+        {
+            var dialog = WorkspaceInteractionDialogs.CreateDeleteAreaDialog(pass.Handle, zone.Name, out var getResult);
+            mode = ShowCanvasModal(dialog) == true ? getResult() : null;
+        }
 
         if (mode == null) return;
 

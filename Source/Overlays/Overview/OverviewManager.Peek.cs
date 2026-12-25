@@ -39,9 +39,7 @@ internal sealed partial class OverviewManager
         || _interactionMenu?.Visible == true
         || _activeCardMenu?.Visible == true
         || _annotationContextMenu?.Visible == true
-        || _agentNameDialog?.IsVisible == true
-        || _fullOutputWindow?.IsVisible == true
-        || _kanbanDialog?.IsVisible == true
+        || _canvasModalDepth > 0
         || _skillsPicker?.IsVisible == true
         || _unifiedDock?.Panel.HasOpenDropDown == true
         || _terminalOverlays.Open.Values.Any(o => o.IsVisible && (o.IsActive || o.IsKeyboardFocusWithin));

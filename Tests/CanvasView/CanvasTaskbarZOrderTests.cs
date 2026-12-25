@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using CanvasDesktop;
 using Windows.Win32;
 using Windows.Win32.Foundation;
@@ -115,6 +116,84 @@ public class CanvasTaskbarZOrderTests
             finally
             {
                 try { Directory.Delete(tempDir, true); } catch { }
+            }
+        });
+
+    [Fact]
+    [Trait("Category", "NativeRendering")]
+    public void NestedCanvasModalKeepsTheEditorAboveIndependentDockAndMinimapRaises()
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "canvas-modal-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                var canvas = new Canvas();
+                var api = new FakeWindowApi();
+                var input = new FakeInputRouter();
+                var config = new FakeAppConfig { EnableStartupIntro = false, ShowTaskbarInCanvas = true };
+                var desktops = new FakeVirtualDesktops();
+                using var wm = new WindowManager(canvas, api, config, input, new FakeClock());
+                using var overview = new OverviewManager(canvas, wm, api, input, config, dwm: new FakeDwmThumbnailApi());
+                using var stateCache = new DesktopStateCache(canvas, wm, overview, desktops);
+                overview.AttachAnnotations(desktops, Path.Combine(tempDir, "annotations.json"), stateCache);
+                using var minimap = new MinimapOverlay(canvas, input, stateCache, overview: overview);
+                overview.TransitionTo(OverviewMode.Zooming);
+                minimap.NotifyCanvasChanged();
+                var dock = overview.UnifiedDock!;
+                int originalPriorityCount = CanvasZOrder.ActivePriorityPopupCount;
+
+                var board = new System.Windows.Window { Width = 900, Height = 640 };
+                var editor = new System.Windows.Window { Width = 780, Height = 1800, MinHeight = 1200 };
+                var dispatcher = Dispatcher.CurrentDispatcher;
+                Exception? failure = null;
+                dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
+                {
+                    try
+                    {
+                        var boardHandle = new WindowInteropHelper(board).Handle;
+                        editor.Owner = board;
+                        dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
+                        {
+                            try
+                            {
+                                IntPtr handle = new WindowInteropHelper(editor).Handle;
+                                overview.LayerCoordinator.RaiseAll();
+                                dock.RaiseWithoutActivation();
+                                minimap.NotifyCanvasChanged();
+                                CanvasZOrder.PlaceAtCeiling(minimap.Handle, clampBelowTaskbar: true);
+                                Assert.True(CanvasZOrder.IsWindowAbove(handle, boardHandle));
+                                Assert.True(CanvasZOrder.IsWindowAbove(handle, new WindowInteropHelper(dock).Handle));
+                                Assert.True(CanvasZOrder.IsWindowAbove(handle, minimap.Handle));
+                                Assert.True(CanvasZOrder.IsWindowAbove(FindWindow("Shell_TrayWnd", null), handle));
+
+                                // Even an oversized resize that would run under the taskbar stays in the work area.
+                                var work = Screen.FromHandle(handle).WorkingArea;
+                                PInvoke.SetWindowPos((HWND)handle, HWND.Null, work.Left, work.Top + 40,
+                                    work.Width, work.Height + 200, SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
+                                Assert.True(PInvoke.GetWindowRect((HWND)handle, out var rect));
+                                Assert.True(work.Contains(Rectangle.FromLTRB(rect.left, rect.top, rect.right, rect.bottom)));
+                            }
+                            catch (Exception ex) { failure = ex; }
+                            finally { editor.DialogResult = false; }
+                        }));
+                        overview.ShowCanvasModal(editor);
+                        if (failure != null) return;
+                        dock.RaiseWithoutActivation();
+                        Assert.True(CanvasZOrder.IsWindowAbove(boardHandle, new WindowInteropHelper(dock).Handle));
+                        Assert.Equal(originalPriorityCount + 1, CanvasZOrder.ActivePriorityPopupCount);
+                    }
+                    catch (Exception ex) { failure = ex; }
+                    finally { board.DialogResult = false; }
+                }));
+
+                overview.ShowKanbanDialog(board);
+                Assert.Null(failure);
+                Assert.Equal(originalPriorityCount, CanvasZOrder.ActivePriorityPopupCount);
+            }
+            finally
+            {
+                Directory.Delete(tempDir, recursive: true);
             }
         });
 

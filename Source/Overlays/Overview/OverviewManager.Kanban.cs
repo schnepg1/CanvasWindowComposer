@@ -70,15 +70,14 @@ internal sealed partial class OverviewManager
     internal void ShowKanbanDialog(System.Windows.Window dialog)
     {
         var helper = new System.Windows.Interop.WindowInteropHelper(dialog);
-        if (CanvasPanelOwner != IntPtr.Zero) helper.Owner = CanvasPanelOwner;
+        if (helper.Owner == IntPtr.Zero)
+        {
+            var pointer = System.Windows.Forms.Cursor.Position;
+            helper.Owner = _passes.Find(pass => pass.Visible && pass.Bounds.Contains(pointer))?.Handle ?? CanvasPanelOwner;
+        }
         _kanbanDialog = dialog;
-        const string layer = "InlineKanbanDialog";
-        _layerCoordinator.Register(CanvasLayerTier.ModalDialogs, layer,
-            () => CanvasZOrder.PlaceAtCeiling(helper.Handle, ShouldClampCanvasPanelsBelowTaskbar),
-            () => dialog.IsVisible);
-        dialog.Loaded += (_, _) => _layerCoordinator.RaiseAbove(CanvasLayerTier.ContextPopups);
-        try { dialog.ShowDialog(); }
-        finally { _layerCoordinator.Unregister(layer); _kanbanDialog = null; }
+        try { ShowCanvasModal(dialog); }
+        finally { _kanbanDialog = null; }
     }
 
     private KanbanInlineResizeHit? ProbeInlineKanbanResize(CanvasPointer pointer)

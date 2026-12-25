@@ -180,17 +180,8 @@ internal sealed partial class OverviewManager
                 if (!_disposed && name.Trim() != card.Name) RenameAgentCard(cardId, name);
             });
         _agentNameDialog = dialog;
-        const string layer = "AgentNameDialog";
-        _layerCoordinator.Register(CanvasLayerTier.ModalDialogs, layer,
-            () => CanvasZOrder.PlaceAtCeiling(new WindowInteropHelper(dialog).Handle, ShouldClampCanvasPanelsBelowTaskbar),
-            () => dialog.IsVisible);
-        dialog.Loaded += (_, _) => _layerCoordinator.RaiseAbove(CanvasLayerTier.ContextPopups);
-        try { dialog.ShowDialog(); }
-        finally
-        {
-            _layerCoordinator.Unregister(layer);
-            _agentNameDialog = null;
-        }
+        try { ShowCanvasModal(dialog); }
+        finally { _agentNameDialog = null; }
     }
 
     internal bool RenameAgentCard(Guid cardId, string name)

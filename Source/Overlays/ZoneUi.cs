@@ -64,7 +64,7 @@ internal sealed class ZoneUi : IDisposable
         if (hit.Action == KanbanInlineAction.OpenBoard)
         {
             _overview.ShowKanbanDialog(new ProjectBoardWindow(_workspace.Zones, _workspace.Kanban, hit.ProjectId,
-                showArchived: hit.Status == KanbanTaskStatus.Archived));
+                showArchived: hit.Status == KanbanTaskStatus.Archived, showCanvasModal: _overview.ShowCanvasModal));
             return;
         }
         var task = board?.Tasks.FirstOrDefault(candidate => candidate.Id == hit.TaskId);
@@ -81,14 +81,17 @@ internal sealed class ZoneUi : IDisposable
             _window.Report("The project board is unavailable because this area is no longer a regular project on the active desktop.");
             return;
         }
-        var board = new ProjectBoardWindow(_workspace.Zones, _workspace.Kanban, id);
+        bool overCanvas = _overview.CurrentMode != OverviewMode.Hidden;
+        var board = new ProjectBoardWindow(_workspace.Zones, _workspace.Kanban, id,
+            showCanvasModal: overCanvas ? _overview.ShowCanvasModal : null);
         try { board.Owner = _window; }
         catch (InvalidOperationException)
         {
             var owner = new WindowInteropHelper(_window).Handle;
             if (owner != IntPtr.Zero) new WindowInteropHelper(board).Owner = owner;
         }
-        board.ShowDialog();
+        if (overCanvas) _overview.ShowKanbanDialog(board);
+        else board.ShowDialog();
     }
 
     private void OnModeChanged(OverviewMode from, OverviewMode to) => _overview.AttachZoneWindow(_window);

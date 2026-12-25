@@ -25,6 +25,7 @@ internal sealed class ProjectBoardWindow : Window
     private readonly Guid _projectId;
     private readonly IKanbanCommands _commands;
     private readonly IZoneCommands _zones;
+    private readonly Func<Window, bool?>? _showCanvasModal;
     private readonly TextBlock _projectTitle = new() { FontSize = 22, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _counts = new() { Foreground = ZoneTheme.Brush("#A8B6C9"), Margin = new Thickness(0, 5, 0, 0) };
     private readonly TextBlock _message = new() { TextWrapping = TextWrapping.Wrap, Foreground = ZoneTheme.Brush("#FCA5A5"), Margin = new Thickness(20, 8, 20, 0) };
@@ -36,11 +37,13 @@ internal sealed class ProjectBoardWindow : Window
     private bool _readOnly;
     private Guid? _selectedTaskId;
 
-    public ProjectBoardWindow(IZoneCommands zones, IKanbanCommands commands, Guid projectId, bool showArchived = false)
+    public ProjectBoardWindow(IZoneCommands zones, IKanbanCommands commands, Guid projectId,
+        bool showArchived = false, Func<Window, bool?>? showCanvasModal = null)
     {
         _zones = zones ?? throw new ArgumentNullException(nameof(zones));
         _commands = commands ?? throw new ArgumentNullException(nameof(commands));
         _projectId = projectId;
+        _showCanvasModal = showCanvasModal;
 
         Width = 1180;
         Height = 720;
@@ -315,7 +318,8 @@ internal sealed class ProjectBoardWindow : Window
         }
         var editor = new ProjectTaskEditorWindow(_commands, _projectId, board, task);
         SetOwner(editor);
-        editor.ShowDialog();
+        if (_showCanvasModal == null) editor.ShowDialog();
+        else _showCanvasModal(editor);
         Refresh();
     }
 

@@ -36,7 +36,10 @@ internal static class CanvasZOrder
     private const int MaxTopmostWalk = 512;
     private const int MaxZOrderWalk = 4096;
 
-    private static readonly ConcurrentDictionary<IntPtr, byte> PriorityPopups = new();
+    // Ordinary priority popups use zero. A modal's opening sequence lets older dialogs
+    // and ordinary panels raise independently without covering the current modal.
+    private static readonly ConcurrentDictionary<IntPtr, long> PriorityPopups = new();
+    private static long _modalSequence;
     private static readonly ConditionalWeakTable<Window, object> HookedWpfWindows = new();
     private static readonly ConditionalWeakTable<WpfContextMenu, object> TrackedWpfMenus = new();
     private static readonly ConditionalWeakTable<ToolStripDropDown, object> TrackedDropDowns = new();
@@ -148,6 +151,7 @@ internal static class CanvasZOrder
             PruneDeadPriorityPopups();
 
         bool hasPriority = !PriorityPopups.IsEmpty;
+        PriorityPopups.TryGetValue(excludeWindow, out long modalSequence);
         if (!clampBelowTaskbar && !hasPriority)
             return HwndTopmost;
 
@@ -165,10 +169,14 @@ internal static class CanvasZOrder
             if (PInvoke.IsWindowVisible(current))
             {
                 IntPtr owner = PInvoke.GetWindow(current, GET_WINDOW_CMD.GW_OWNER);
-                bool excluded = excludeWindow != IntPtr.Zero && (handle == excludeWindow || owner == excludeWindow);
+                long sequence = 0;
+                bool isPriority = hasPriority && PriorityPopups.TryGetValue(handle, out sequence)
+                    && (modalSequence == 0 || sequence > modalSequence);
+                // An owned modal is an anchor for older windows, including its parent.
+                bool excluded = handle == excludeWindow
+                    || (excludeWindow != IntPtr.Zero && owner == excludeWindow && sequence == 0);
                 if (!excluded)
                 {
-                    bool isPriority = hasPriority && PriorityPopups.ContainsKey(handle);
                     if (isPriority)
                     {
                         if (!IsCloaked(current))
@@ -327,6 +335,12 @@ internal static class CanvasZOrder
         window.Closed += (_, _) => PriorityPopups.TryRemove(hwnd, out _);
     }
 
+    public static void RegisterModalWindow(IntPtr hwnd)
+        => PriorityPopups[hwnd] = System.Threading.Interlocked.Increment(ref _modalSequence);
+
+    public static void UnregisterModalWindow(IntPtr hwnd)
+        => PriorityPopups.TryRemove(hwnd, out _);
+
     public static void RegisterPriorityMenu(WpfContextMenu menu)
     {
         if (!TrackedWpfMenus.TryAdd(menu, new object()))
@@ -460,7 +474,7 @@ internal static class CanvasZOrder
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct WindowPos
+    internal struct WindowPos
     {
         public IntPtr hwnd;
         public IntPtr hwndInsertAfter;

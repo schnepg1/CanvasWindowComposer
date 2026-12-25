@@ -58,13 +58,8 @@ internal sealed partial class OverviewManager
             WindowStartupLocation = System.Windows.WindowStartupLocation.CenterOwner };
         if (CanvasPanelOwner != IntPtr.Zero) new System.Windows.Interop.WindowInteropHelper(window).Owner = CanvasPanelOwner;
         _fullOutputWindow = window;
-        const string layer = "FullCodexOutput";
-        _layerCoordinator.Register(CanvasLayerTier.ModalDialogs, layer,
-            () => CanvasZOrder.PlaceAtCeiling(new System.Windows.Interop.WindowInteropHelper(window).Handle, ShouldClampCanvasPanelsBelowTaskbar),
-            () => window.IsVisible);
-        window.Loaded += (_, _) => _layerCoordinator.RaiseAbove(CanvasLayerTier.ContextPopups);
-        try { window.ShowDialog(); }
-        finally { _layerCoordinator.Unregister(layer); _fullOutputWindow = null; }
+        try { ShowCanvasModal(window); }
+        finally { _fullOutputWindow = null; }
     }
 
     private async void RefreshCodexOutputs()
