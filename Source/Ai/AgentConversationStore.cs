@@ -63,7 +63,7 @@ internal sealed class AgentConversationStore(string? sessionsBaseDir = null, str
         ? Guid.TryParseExact(id, "D", out _) && id.Length == 36
         : id.StartsWith("ses_", StringComparison.Ordinal) && id.Length is > 4 and <= 128 && id[4..].All(char.IsAsciiLetterOrDigit);
 
-    private static string Normalize(string path)
+    internal static string Normalize(string path)
     {
         if (path.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)) path = @"\\" + path[8..];
         else if (path.StartsWith(@"\\?\", StringComparison.Ordinal)) path = path[4..];
@@ -75,7 +75,7 @@ internal sealed class AgentConversationStore(string? sessionsBaseDir = null, str
     private static string Home(string root, Guid id, string profile) =>
         SafePath(root, Path.Combine(id.ToString("N"), profile == "codex" ? ".codex" : @".local\share\opencode"));
 
-    private string FindHome(Guid id, string profile)
+    internal string FindHome(Guid id, string profile)
     {
         string destination = Home(_root, id, profile);
         if (Directory.Exists(destination)) return destination;
@@ -137,7 +137,7 @@ internal sealed class AgentConversationStore(string? sessionsBaseDir = null, str
         }
     }
 
-    private static void CheckDatabase(string file)
+    internal static void CheckDatabase(string file)
     {
         foreach (var suffix in new[] { "", "-wal", "-shm", "-journal" })
             SafePath(Path.GetDirectoryName(file)!, Path.GetFileName(file) + suffix);
