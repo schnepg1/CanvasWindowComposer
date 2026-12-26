@@ -308,7 +308,19 @@ To enable AI Mission Control in a new project (e.g. `MyNextJsApp` or `FastApiBac
 
 ---
 
-## 10. Phase 3 — Project Manager and General Manager orbs
+## 10. Conversation continuity roadmap
+
+| Phase | Deliverable |
+| --- | --- |
+| 1–2 | Preserve history and resume a specific provider session on its own card. |
+| 3–4 | Card and project history, search, rename, pin, archive and restore. |
+| 5 | Extend discovery and exact-session resume to Claude Code and Gemini CLI. |
+| 6 | Review and export messages, branch a conversation, and prepare a reviewed handoff for another agent. |
+| 7 | **PLANNING ONLY** — manager orbs. Stop after design review materials. |
+
+## 11. Phase 7 — Project Manager and General Manager orbs [PLANNING ONLY]
+
+> **STOP. This is the final phase.** Prepare the design for user review only. The examples, prototype ideas and checks below describe a possible future implementation. Do not build, enable, launch or delegate implementation of any orb, manager, microphone or routing feature without a separate explicit request after review.
 
 **Design proposal following persistent card conversations and project history.** Give each enabled project one persistent manager. The long-term goal is to let you talk to a single General Manager across projects while keeping every underlying discussion reachable. Timings and distances below are prototype values.
 
@@ -364,13 +376,13 @@ Track each request with a durable ID, parent request, originating thread, destin
 3. Intersect the circle with the active project and permitted sources. Indicate excluded neighboring items and allow explicit additions where authorized. A nearby agent contributes its identity and shared brief only. Reading its transcript or the contents of a linked file is a separate choice.
 4. On confirmation, freeze the selected items, source IDs, capture time and scope for that turn. Show what each delegate would receive. Offer refresh when sources change. A moving mouse never streams context to a model.
 
-### Delivery sequence and checks
+### Proposed future checks for review only
 
-- [ ] **3A · Presence prototype.** Use a simulated manager. Test dwell, overlapping zones, catching the orb, click-through, playful hover and keyboard access. Verify zero provider activity on arrival and no idle rendering loop.
-- [ ] **3B · One real project.** Connect Text and Mic to the same manager thread through existing card resume and dictation. Verify restart continuity, cancelled recording, missing provider and project changes while composing.
-- [ ] **3C · Spatial context.** Add preview, adjustment, exclusions and explicit snapshot confirmation. Test a circle crossing two project boundaries and verify the submitted sources match the preview.
-- [ ] **3D · Two-way delegation.** Pilot one project, two departments and a specialist. Route a blocker up and a decision back down. Restart mid-request and verify exactly one delivery, visible attribution and cancellation.
-- [ ] **3E · General Manager.** Opt two projects into one workspace manager. Ask one question across both, inspect dated sources, open the owning cards and verify an excluded third project remains inaccessible.
+- **7A · Presence prototype.** Use a simulated manager. Test dwell, overlapping zones, catching the orb, click-through, playful hover and keyboard access. Verify zero provider activity on arrival and no idle rendering loop.
+- **7B · One real project.** Connect Text and Mic to the same manager thread through existing card resume and dictation. Verify restart continuity, cancelled recording, missing provider and project changes while composing.
+- **7C · Spatial context.** Add preview, adjustment, exclusions and explicit snapshot confirmation. Test a circle crossing two project boundaries and verify the submitted sources match the preview.
+- **7D · Two-way delegation.** Pilot one project, two departments and a specialist. Route a blocker up and a decision back down. Restart mid-request and verify exactly one delivery, visible attribution and cancellation.
+- **7E · General Manager.** Opt two projects into one workspace manager. Ask one question across both, inspect dated sources, open the owning cards and verify an excluded third project remains inaccessible.
 
 **First usability decision.** Compare automatic following with a stationary orb that wakes on approach. Measure accidental clicks, time to reach Text or Mic and whether users can identify the recipient before sending. Keep both modes available during the pilot.
 
