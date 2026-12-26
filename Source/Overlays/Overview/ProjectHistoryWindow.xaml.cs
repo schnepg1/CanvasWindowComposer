@@ -30,6 +30,7 @@ internal sealed partial class ProjectHistoryWindow : Window
     private CancellationTokenSource? _pending;
     private HistoryEntry? Selected => (Results.SelectedItem as HistoryRow)?.Entry;
     internal HistoryEntry? ResumeEntry { get; private set; }
+    internal bool Fork { get; private set; }
 
     internal ProjectHistoryWindow(string folder, IReadOnlyList<HistoryCard> cards, Func<HistoryEntry, string?> checkOwner)
     {
@@ -52,6 +53,19 @@ internal sealed partial class ProjectHistoryWindow : Window
                 TryResume();
         };
         Resume.Click += (_, _) => TryResume();
+        Branch.Click += (_, _) => TryResume(fork: true);
+        ReadChat.Click += async (_, _) => await OpenReaderAsync();
+        Back.Click += (_, _) => CloseReader();
+        CopyBrief.Click += (_, _) => CopyHandoff();
+        Export.Click += async (_, _) => await ExportAsync();
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape && Reader.Visibility == Visibility.Visible)
+            {
+                e.Handled = true;
+                CloseReader();
+            }
+        };
         TitleInput.TextChanged += (_, _) => UpdateRename();
         TitleInput.KeyDown += async (_, e) => { if (e.Key == Key.Enter && Rename.IsEnabled) await SaveAsync(Edit.Rename); };
         Rename.Click += async (_, _) => await SaveAsync(Edit.Rename);
@@ -60,10 +74,11 @@ internal sealed partial class ProjectHistoryWindow : Window
         UpdateSelection();
     }
 
-    private void TryResume()
+    private void TryResume(bool fork = false)
     {
-        if (!Resume.IsEnabled || Selected is not { } entry) return;
+        if (!Resume.IsEnabled || Selected is not { } entry || fork && !Branch.IsEnabled || Reader.IsVisible) return;
         if (_checkOwner(entry) is { } problem) { Status.Text = problem; return; }
+        Fork = fork;
         ResumeEntry = entry;
         DialogResult = true;
     }
@@ -80,6 +95,8 @@ internal sealed partial class ProjectHistoryWindow : Window
         Pin.Content = entry?.Pinned == true ? "Un_pin" : "_Pin";
         Archive.Content = entry?.Archived == true ? "Rest_ore" : "Archi_ve";
         Resume.IsEnabled = entry is { Archived: false } && Results.IsEnabled;
+        ReadChat.IsEnabled = entry != null && Results.IsEnabled;
+        Branch.IsEnabled = Resume.IsEnabled && entry?.Card.ProfileId is "codex" or "opencode" or "claude";
         if (entry != null) Status.Text = entry.Archived ? "Restore this conversation to resume it." :
             _checkOwner(entry) ?? "Resume opens the original agent card.";
     }

@@ -84,6 +84,11 @@ public sealed class IsolatedAgentEnvironmentBuilderTests : IDisposable
 
         string expectedHome = Path.Combine(env.RootPath, relativeConfigDir);
         Assert.Equal(expectedHome, env.EnvironmentVariables[expectedEnvKey]);
+        if (profileId == "gemini")
+        {
+            Assert.False(File.Exists(Path.Combine(expectedHome, authFileName)));
+            expectedHome = Path.Combine(expectedHome, ".gemini");
+        }
         Assert.True(File.Exists(Path.Combine(expectedHome, authFileName)));
         Assert.False(Directory.Exists(Path.Combine(expectedHome, "skills", "global-only")));
     }

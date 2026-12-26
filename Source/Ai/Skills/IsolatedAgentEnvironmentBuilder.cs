@@ -139,11 +139,12 @@ internal sealed class IsolatedAgentEnvironmentBuilder(string? sessionsBaseDir = 
                 string geminiHome = Path.Combine(rootPath, ".gemini");
                 Directory.CreateDirectory(geminiHome);
                 env["GEMINI_CLI_HOME"] = geminiHome;
-                CopyOptionalFiles(
-                    Path.Combine(_userProfileDir, ".gemini"),
-                    geminiHome,
+                // Gemini CLI resolves ~/.gemini relative to GEMINI_CLI_HOME.
+                string config = AgentConversationStore.SafePath(geminiHome, ".gemini");
+                Directory.CreateDirectory(config);
+                CopyOptionalFiles(Path.Combine(_userProfileDir, ".gemini"), config,
                     "oauth_creds.json", "google_accounts.json", "settings.json");
-                return Path.Combine(geminiHome, "skills");
+                return Path.Combine(config, "skills");
             }
             case "opencode":
             {
@@ -218,6 +219,7 @@ internal sealed class IsolatedAgentEnvironmentBuilder(string? sessionsBaseDir = 
         if (!Directory.Exists(root)) return;
         Clear(".codex", "auth.json", "config.toml", "hooks.json");
         Clear(".claude", ".credentials.json", "settings.json");
+        Clear(@".gemini\.gemini", "oauth_creds.json", "google_accounts.json", "settings.json");
         Clear(".gemini", "oauth_creds.json", "google_accounts.json", "settings.json");
         Clear(@".config\opencode", "opencode.json", "opencode.jsonc", "config.json");
         Clear(@".local\share\opencode", "auth.json");

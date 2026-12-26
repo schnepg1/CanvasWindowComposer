@@ -29,8 +29,10 @@ internal sealed class AgentConversationStore(string? sessionsBaseDir = null, str
         CancellationToken cancellation = default) =>
         Task.Run<IReadOnlyList<AgentConversation>>(() =>
         {
-            if (profileId is not ("codex" or "opencode") || !Path.IsPathFullyQualified(folder)) return [];
+            if (!Supports(profileId) || !Path.IsPathFullyQualified(folder)) return [];
             string home = FindHome(cardId, profileId);
+            if (profileId is "claude" or "gemini")
+                return FileConversations.List(home, profileId, folder, cancellation);
             string file = Path.Combine(home, Index(profileId));
             if (!File.Exists(file)) return [];
             CheckDatabase(file);
@@ -70,10 +72,18 @@ internal sealed class AgentConversationStore(string? sessionsBaseDir = null, str
         return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
     }
 
-    private static string Index(string profile) => profile == "codex" ? "state_5.sqlite" : "opencode.db";
+    internal static bool Supports(string profile) => profile is "codex" or "opencode" or "claude" or "gemini";
+    private static string Index(string profile) => profile switch
+    {
+        "codex" => "state_5.sqlite", "claude" => "projects", "gemini" => @".gemini\tmp", _ => "opencode.db"
+    };
 
     private static string Home(string root, Guid id, string profile) =>
-        SafePath(root, Path.Combine(id.ToString("N"), profile == "codex" ? ".codex" : @".local\share\opencode"));
+        SafePath(root, Path.Combine(id.ToString("N"), profile switch
+        {
+            "codex" => ".codex", "claude" => ".claude", "gemini" => ".gemini",
+            "opencode" => @".local\share\opencode", _ => throw new ArgumentException("Unsupported provider.")
+        }));
 
     internal string FindHome(Guid id, string profile)
     {
@@ -83,7 +93,7 @@ internal sealed class AgentConversationStore(string? sessionsBaseDir = null, str
         {
             if (root == null) continue;
             string source = Home(root, id, profile);
-            if (File.Exists(Path.Combine(source, Index(profile)))) return source;
+            if (Path.Exists(SafePath(source, Index(profile)))) return source;
         }
         return destination;
     }
@@ -93,7 +103,7 @@ internal sealed class AgentConversationStore(string? sessionsBaseDir = null, str
     // directory. Never patch an original database or publish a half-imported profile.
     internal void Import(Guid card, string profile)
     {
-        if (profile is not ("codex" or "opencode")) return;
+        if (!Supports(profile)) return;
         string source = FindHome(card, profile);
         string destination = Home(_root, card, profile);
         if (source == destination) return;
@@ -101,6 +111,12 @@ internal sealed class AgentConversationStore(string? sessionsBaseDir = null, str
         try
         {
             Directory.CreateDirectory(staging);
+            if (profile is "claude" or "gemini")
+            {
+                FileConversations.Import(source, staging, profile);
+                Directory.Move(staging, destination);
+                return;
+            }
             foreach (string file in Directory.EnumerateFiles(source))
             {
                 string name = Path.GetFileName(file);

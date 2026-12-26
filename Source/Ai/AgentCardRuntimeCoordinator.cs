@@ -8,7 +8,7 @@ using System.Threading.Tasks;
 namespace CanvasDesktop.Agent;
 
 internal sealed record AgentRuntimeRequest(Guid CardId, AgentPromptContext Context, AgentProfile Profile, string? Folder,
-    string? Task, bool CaptureOutput = false, string? ResumeSessionId = null);
+    string? Task, bool CaptureOutput = false, string? ResumeSessionId = null, bool Fork = false);
 
 internal sealed record AgentRuntimeResult(AgentDeliveryResult Delivery, HerdrSessions.Terminal? Terminal = null, bool Started = false);
 
@@ -184,9 +184,11 @@ internal sealed class AgentCardRuntimeCoordinator(
             return Failure(AgentDeliveryStatus.SessionUnavailable, "Stop the current agent before opening a conversation.");
 
         var profile = request.Profile;
+        if (request.Fork && request.ResumeSessionId == null)
+            return Failure(AgentDeliveryStatus.Rejected, "Choose a conversation to branch.");
         if (request.ResumeSessionId is { } id)
         {
-            if (environmentBuilder == null || HerdrSessions.ForResume(profile, id) is not { } resume)
+            if (environmentBuilder == null || HerdrSessions.ForResume(profile, id, request.Fork) is not { } resume)
                 return Failure(AgentDeliveryStatus.Rejected, "This conversation cannot be resumed.");
 
             var history = await environmentBuilder.ListAsync(request.CardId, profile.Id, request.Folder, token);

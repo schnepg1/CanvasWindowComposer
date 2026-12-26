@@ -308,7 +308,32 @@ To enable AI Mission Control in a new project (e.g. `MyNextJsApp` or `FastApiBac
 
 ---
 
-## 10. Phase 3 — Project Manager and General Manager orbs
+## 10. Conversation continuity roadmap
+
+| Phase | Deliverable |
+| --- | --- |
+| 1–2 | Preserve history and resume a specific provider session on its own card. |
+| 3–4 | Card and project history, search, rename, pin, archive and restore. |
+| 5 | Extend discovery and exact-session resume to Claude Code and Gemini CLI. |
+| 6 | Review and export messages, branch a conversation, and prepare a reviewed handoff for another agent. |
+| 7 | **PLANNING ONLY** — manager orbs. Stop after design review materials. |
+
+### Phase 5 and 6 usage
+
+Open **Chat history → Project history** on a supported agent card. The list includes eligible cards in the same project folder on the current desktop. Search by title, card name, message text or exact session ID. Use **Read** to inspect saved text, export Markdown or edit a handoff. **Copy handoff** includes the source card and session ID. Paste it into the receiving card and review before sending. The draft uses local excerpts from the opening request and recent exchange. No model runs to summarize it.
+
+| Provider | Session source | Resume | Branch |
+| --- | --- | --- | --- |
+| Codex | Card-local SQLite index and paginated thread history | Exact ID | Native fork |
+| OpenCode | Card-local SQLite sessions and text parts | Exact ID | Native fork |
+| Claude Code | Project JSONL with matching working directory | Exact ID | Native fork |
+| Gemini CLI | Project-matched JSON or JSONL in the isolated Gemini home | Exact ID | Use an edited handoff in a new chat |
+
+Use **Branch** to continue independently on the original card without replaying its task. Stop a running agent on that card before switching. Restore archived discussions before resuming. Antigravity and Gemini CLI use separate histories. Provider cleanup or format changes can limit what remains readable. Export important discussions before removing the source. Provider formats are described in [Claude Code session management](https://code.claude.com/docs/en/how-claude-code-works), [Gemini CLI session management](https://geminicli.com/docs/cli/session-management/) and [Gemini's recording service](https://github.com/google-gemini/gemini-cli/blob/main/packages/core/src/services/chatRecordingService.ts).
+
+## 11. Phase 7 — Project Manager and General Manager orbs [PLANNING ONLY]
+
+> **STOP. This is the final phase.** Prepare the design for user review only. The examples, prototype ideas and checks below describe a possible future implementation. Do not build, enable, launch or delegate implementation of any orb, manager, microphone or routing feature without a separate explicit request after review.
 
 **Design proposal following persistent card conversations and project history.** Give each enabled project one persistent manager. The long-term goal is to let you talk to a single General Manager across projects while keeping every underlying discussion reachable. Timings and distances below are prototype values.
 
@@ -364,13 +389,47 @@ Track each request with a durable ID, parent request, originating thread, destin
 3. Intersect the circle with the active project and permitted sources. Indicate excluded neighboring items and allow explicit additions where authorized. A nearby agent contributes its identity and shared brief only. Reading its transcript or the contents of a linked file is a separate choice.
 4. On confirmation, freeze the selected items, source IDs, capture time and scope for that turn. Show what each delegate would receive. Offer refresh when sources change. A moving mouse never streams context to a model.
 
-### Delivery sequence and checks
+### Review packet for the owner — no implementation authorized
 
-- [ ] **3A · Presence prototype.** Use a simulated manager. Test dwell, overlapping zones, catching the orb, click-through, playful hover and keyboard access. Verify zero provider activity on arrival and no idle rendering loop.
-- [ ] **3B · One real project.** Connect Text and Mic to the same manager thread through existing card resume and dictation. Verify restart continuity, cancelled recording, missing provider and project changes while composing.
-- [ ] **3C · Spatial context.** Add preview, adjustment, exclusions and explicit snapshot confirmation. Test a circle crossing two project boundaries and verify the submitted sources match the preview.
-- [ ] **3D · Two-way delegation.** Pilot one project, two departments and a specialist. Route a blocker up and a decision back down. Restart mid-request and verify exactly one delivery, visible attribution and cancellation.
-- [ ] **3E · General Manager.** Opt two projects into one workspace manager. Ask one question across both, inspect dated sources, open the owning cards and verify an excluded third project remains inaccessible.
+**Recommended first experience.** Start with one explicitly enabled project and one visible orb. Offer the General Manager by keyboard or deliberate selection. Zooming out can reveal an invitation to switch. Keep the current recipient until the user accepts. No voice wake word or passive listening. The initial pilot would stop at a draft whenever an agent proposes a handoff.
+
+| Review question | Proposed default | Alternative to compare |
+| --- | --- | --- |
+| When should the orb appear? | After 800 ms in a settled project, with 350 ms grace on exit | Stationary at the project label until summoned |
+| How should it feel? | Soft smoke with a crisp 32 DIP core, 44 DIP acquisition area and a 48 DIP clear zone around the cursor during pursuit | Quiet static dot with a focus outline |
+| Who receives a draft? | Lock the visible manager and show its name, project and thread above the draft | Let the user retarget after previewing scope changes |
+| What does the General Manager remember? | Decisions, owners, deadlines and dated summaries for opted-in projects | Directory only, with on-demand summaries |
+| How much autonomy? | Preview every outgoing request and its evidence | Later allow reversible, budgeted requests inside one project |
+| What interrupts the user? | Explicit decision requests and deadlines chosen by the user | A digest only |
+
+**Interaction states for a future prototype**
+
+1. **Hidden → arriving.** Resolve the viewport center on the current desktop. Cancel the dwell timer if navigation resumes. A visible sliver of a second zone cannot take over. Falling back to an unassigned area reveals no private project summary.
+2. **Following → targetable.** Choose the least obstructed position around the cursor. Keep the core stationary as the pointer approaches. Expand the hit area only once the user deliberately enters the core. Maintain reachability of both icons at monitor edges. The glow remains click-through.
+3. **Targetable → choosing.** Pointer down freezes position. Hold completion opens a two-item fan. A drag away before completion cancels without sending. On touch or keyboard, offer equivalent labeled actions. Playful hover is suppressed during capture and for reduced motion.
+4. **Choosing → composing.** Freeze project, thread and world anchor. Recording requires Mic activation. Stop produces editable text. Cancel discards the recording. Lost focus or a desktop switch stops recording and keeps any already reviewed text local. A changed project or missing owner blocks Send until reviewed.
+5. **Composing → awaiting reply.** Show recipient, input, estimated context size and source chips. Remove individual sources before sending. A network timeout changes the state to delivery unknown. Check the original request before retrying. Never infer success from a disappearing terminal.
+6. **Reply → idle.** Keep output in the original conversation. Show a discreet indicator elsewhere. Opening the reply can navigate to the original project only on request. Parking or hiding the orb leaves the agent and its history intact.
+
+**Proposed information boundaries**
+
+- A manager binding refers to a workspace, stable project ID, card ID, provider and thread. An orb is a view of that binding. Reassigning a manager would preserve the old history and offer a reviewed brief. Changing a card provider would require explicit relinking.
+- The directory stores identity, responsibility, parent, availability and capability. The brief records objective, decision, owner, due date, evidence link and last update. A handoff carries an immutable request ID, recipient, reply path, permitted scope, expiry and remaining budget. No credentials, full transcripts or raw audio belong in the directory.
+- For a cross-project question, the General Manager first identifies eligible projects, then requests scoped answers from their managers. Each response names the source and age. Conflicting claims remain visible. Missing or restricted projects are marked unavailable without revealing their contents.
+- For a blocker, the specialist asks the department lead. The lead can resolve within authority or escalate to the Project Manager. Only cross-project issues or decisions reserved for the user travel higher. Return the decision to the originating task with one linked record. Denied or cancelled requests stop downstream work where possible and report any completed effects.
+- Pilot limits for review are one accountable parent, at most three downward hops, two simultaneous child requests and no automatic retries of uncertain actions. Reject a route containing its own request ID. Distinguish overdue, waiting on a person, offline and failed. On restart, reconcile pending requests before issuing new ones.
+
+**Design review exercise.** Walk through two adjacent projects and a nested department. Point at a boundary note, ask by voice, switch desktops during dictation, return and remove one source. Route the remaining question down to a specialist. Escalate an unresolved choice, disconnect the worker, then restore it. Review which manager is visible, which context was shared, whether the task was delivered twice and where the decision appears. Repeat with motion disabled and keyboard only.
+
+**Approval gate.** Review the defaults above, especially automatic appearance, the scope of shared memory and delegated authority. Approval of this plan alone initiates no development. A separate implementation request would specify which of the future stages below may begin.
+
+### Proposed future checks for review only
+
+- **7A · Presence prototype.** Use a simulated manager. Test dwell, overlapping zones, catching the orb, click-through, playful hover and keyboard access. Verify zero provider activity on arrival and no idle rendering loop.
+- **7B · One real project.** Connect Text and Mic to the same manager thread through existing card resume and dictation. Verify restart continuity, cancelled recording, missing provider and project changes while composing.
+- **7C · Spatial context.** Add preview, adjustment, exclusions and explicit snapshot confirmation. Test a circle crossing two project boundaries and verify the submitted sources match the preview.
+- **7D · Two-way delegation.** Pilot one project, two departments and a specialist. Route a blocker up and a decision back down. Restart mid-request and verify exactly one delivery, visible attribution and cancellation.
+- **7E · General Manager.** Opt two projects into one workspace manager. Ask one question across both, inspect dated sources, open the owning cards and verify an excluded third project remains inaccessible.
 
 **First usability decision.** Compare automatic following with a stationary orb that wakes on approach. Measure accidental clicks, time to reach Text or Mic and whether users can identify the recipient before sending. Keep both modes available during the pilot.
 

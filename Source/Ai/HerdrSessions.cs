@@ -83,13 +83,18 @@ internal sealed partial class HerdrSessions(
     }
 
     // History comes from a provider database. Only accept native identifiers, never command fragments.
-    internal static AgentProfile? ForResume(AgentProfile profile, string id) => profile.Id switch
+    internal static AgentProfile? ForResume(AgentProfile profile, string id, bool fork = false) => profile.Id switch
     {
         "codex" when Guid.TryParseExact(id, "D", out var thread) && thread != Guid.Empty =>
-            profile with { DefaultArgs = [.. profile.DefaultArgs, "resume", thread.ToString("D")] },
+            profile with { DefaultArgs = [.. profile.DefaultArgs, fork ? "fork" : "resume", thread.ToString("D")] },
+        "claude" or "gemini" when (!fork || profile.Id == "claude") &&
+            Guid.TryParseExact(id, "D", out var session) && session != Guid.Empty =>
+            profile with { DefaultArgs = [.. profile.DefaultArgs, "--resume", session.ToString("D"),
+                .. fork ? new[] { "--fork-session" } : Array.Empty<string>()] },
         "opencode" when id.Length is > 4 and <= 128 && id.StartsWith("ses_", StringComparison.Ordinal)
             && id.AsSpan(4).IndexOfAnyExcept("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") < 0 =>
-            profile with { DefaultArgs = [.. profile.DefaultArgs, "--session", id] },
+            profile with { DefaultArgs = [.. profile.DefaultArgs, "--session", id,
+                .. fork ? new[] { "--fork" } : Array.Empty<string>()] },
         _ => null
     };
 
@@ -99,6 +104,8 @@ internal sealed partial class HerdrSessions(
         var isAntigravity = IsAntigravityExecutable(executablePath);
         if (isAntigravity)
         {
+            if (args.Contains("--resume"))
+                throw new HerdrException("Install Gemini CLI to resume a Gemini conversation. Antigravity uses a different history.");
             // Gemini CLI uses --yolo, which agy.exe rejects; Antigravity CLI uses --dangerously-skip-permissions (Turbo).
             args.RemoveAll(arg => string.Equals(arg, "--yolo", StringComparison.OrdinalIgnoreCase));
             if (!args.Any(arg => string.Equals(arg, "--dangerously-skip-permissions", StringComparison.Ordinal)))
