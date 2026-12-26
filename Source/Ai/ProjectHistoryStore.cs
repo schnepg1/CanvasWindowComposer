@@ -70,10 +70,11 @@ internal sealed class ProjectHistoryStore
                     if (prefs.Archived != archived) continue;
                     var display = conversation with { Title = prefs.Title ?? conversation.Title };
                     string? preview = null;
-                    if (!display.Title.Contains(term, StringComparison.OrdinalIgnoreCase) &&
+                    if (!conversation.SessionId.Equals(term, StringComparison.Ordinal) &&
+                        !display.Title.Contains(term, StringComparison.OrdinalIgnoreCase) &&
                         !card.CardTitle.Contains(term, StringComparison.OrdinalIgnoreCase))
                     {
-                        try { preview = MatchMessage(card, conversation.SessionId, term, cancellation); }
+                        try { preview = MatchMessage(project, card, conversation.SessionId, term, cancellation); }
                         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                         {
                             partial = true;
@@ -152,10 +153,13 @@ internal sealed class ProjectHistoryStore
         char.IsControl(c) || c is '\u2028' or '\u2029' ? ' ' : c).ToArray()).Trim();
 
     // Only fetch messages for an already project-filtered parent thread. Never follow stored rollout paths.
-    private string? MatchMessage(HistoryCard card, string id, string term, CancellationToken cancellation)
+    private string? MatchMessage(string project, HistoryCard card, string id, string term, CancellationToken cancellation)
     {
         bool codex = card.ProfileId == "codex";
         string home = _store.FindHome(card.CardId, card.ProfileId);
+        if (card.ProfileId is "claude" or "gemini")
+            return FileConversations.Read(home, card.ProfileId, project, id, cancellation)
+                .Select(line => Snippet(line.Text, term)).FirstOrDefault(hit => hit != null);
         string file = Path.Combine(home, codex ? "thread_history_1.sqlite" : "opencode.db");
         if (!File.Exists(file)) return null;
         AgentConversationStore.CheckDatabase(file);
@@ -191,6 +195,59 @@ internal sealed class ProjectHistoryStore
         }, id);
         return preview;
     }
+
+    internal Task<IReadOnlyList<ConversationLine>> TranscriptAsync(string folder, HistoryEntry entry, CancellationToken token) =>
+        Task.Run<IReadOnlyList<ConversationLine>>(async () =>
+        {
+            var card = entry.Card;
+            string id = entry.Conversation.SessionId;
+            var project = Project(folder);
+            var index = await _store.ReadAsync(card.CardId, card.ProfileId, project, token).ConfigureAwait(false);
+            if (!index.Any(item => item.SessionId == id))
+                throw new IOException("The conversation is no longer available for this project.");
+            string home = _store.FindHome(card.CardId, card.ProfileId);
+            if (card.ProfileId is "claude" or "gemini")
+                return FileConversations.Read(home, card.ProfileId, project, id, token);
+
+            bool codex = card.ProfileId == "codex";
+            string file = Path.Combine(home, codex ? "thread_history_1.sqlite" : "opencode.db");
+            AgentConversationStore.CheckDatabase(file);
+            var lines = new List<ConversationLine>();
+            int total = 0;
+            // Read only ordinary text. Tool calls, reasoning and system records must never be handed off.
+            string sql = codex
+                ? "SELECT item_type,item_json FROM thread_items WHERE thread_id=?1 AND item_type IN ('userMessage','agentMessage') ORDER BY rollout_ordinal"
+                : "SELECT m.data,p.data FROM part p JOIN message m ON m.id=p.message_id AND m.session_id=p.session_id WHERE p.session_id=?1 ORDER BY p.time_created,p.id";
+            ConversationDatabase.Query(file, sql, row =>
+            {
+                token.ThrowIfCancellationRequested();
+                string kind = ConversationDatabase.Text(row, 0);
+                using var doc = JsonDocument.Parse(ConversationDatabase.Text(row, 1));
+                var item = doc.RootElement;
+                if (item.ValueKind != JsonValueKind.Object) return;
+                bool user;
+                if (codex)
+                {
+                    user = kind == "userMessage";
+                    if (user && !item.TryGetProperty("content", out item)) return;
+                }
+                else
+                {
+                    if (Field(item, "type") != "text" || item.TryGetProperty("synthetic", out var flag) &&
+                        flag.ValueKind == JsonValueKind.True) return;
+                    using var message = JsonDocument.Parse(kind);
+                    var role = ProviderText.Field(message.RootElement, "role");
+                    if (role is not ("user" or "assistant")) return;
+                    user = role == "user";
+                }
+                var text = codex && !user ? Field(item, "text") : string.Join("\n", ProviderText.Parts(item));
+                if (string.IsNullOrWhiteSpace(text)) return;
+                total += text.Length;
+                if (total > 16 * 1024 * 1024) throw new IOException("Conversation exceeds the viewer limit.");
+                lines.Add(new(user ? "User" : "Assistant", text));
+            }, id);
+            return lines;
+        }, token);
 
     private static string Field(JsonElement item, string key) =>
         item.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString()! : "";

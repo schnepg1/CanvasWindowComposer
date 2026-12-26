@@ -26,7 +26,7 @@ internal sealed partial class OverviewManager
         var document = _annotationDocument;
         var desktop = _annotationDesktop();
         if (document == null) return;
-        var owners = RuntimeCards().Where(card => HerdrSessions.FindAgent(card.AgentRole).Id is "codex" or "opencode" &&
+        var owners = RuntimeCards().Where(card => AgentConversationStore.Supports(HerdrSessions.FindAgent(card.AgentRole).Id) &&
             MatchesHistoryOwner(card, card, folder, ResolveCardFolder(new(card)))).ToDictionary(card => card.Id);
         if (!owners.TryGetValue(source.Id, out var owner) || owner.AgentRole != source.AgentRole ||
             source.DesktopId != desktop) return;
@@ -48,6 +48,6 @@ internal sealed partial class OverviewManager
         var dialog = new ProjectHistoryWindow(folder, cards, CheckOwner);
         if (ShowCanvasModal(dialog) != true || dialog.ResumeEntry is not { } entry || CheckOwner(entry) != null) return;
         var selected = owners[entry.Card.CardId];
-        _ = OpenAgentConversationAsync(selected, ResolveCardFolder(new(selected)), entry.Conversation.SessionId);
+        _ = OpenAgentConversationAsync(selected, ResolveCardFolder(new(selected)), entry.Conversation.SessionId, dialog.Fork);
     }
 }

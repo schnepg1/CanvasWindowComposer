@@ -128,7 +128,7 @@ internal sealed partial class OverviewManager
             return _agentRuntime.StartAsync(request, cancellation);
         });
 
-    private async Task OpenAgentConversationAsync(CanvasAnnotation selected, string? folder, string? sessionId)
+    private async Task OpenAgentConversationAsync(CanvasAnnotation selected, string? folder, string? sessionId, bool fork = false)
     {
         var result = await RunAgentCardCommand(selected.Id, default, (current, context) =>
         {
@@ -139,7 +139,7 @@ internal sealed partial class OverviewManager
 
             var profile = HerdrSessions.FindAgent(current.AgentRole);
             return _agentRuntime.StartAsync(new(current.Id, context, profile, directory, Task: null,
-                CaptureOutput: current.WantsAgentOutput, ResumeSessionId: sessionId));
+                CaptureOutput: current.WantsAgentOutput, ResumeSessionId: sessionId, Fork: fork));
         });
         if (result.Started) FocusAgentTerminalOverlay(selected.Id);
     }

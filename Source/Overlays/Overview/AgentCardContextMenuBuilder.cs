@@ -75,7 +75,7 @@ internal static class AgentCardContextMenuBuilder
         var toggleAgent = new ToolStripMenuItem(isLive ? "Stop Agent" : "Start Agent");
         toggleAgent.Click += (_, _) => onToggleAgent();
         menu.Items.Add(toggleAgent);
-        if (onOpenConversation != null && conversationFolder != null && activeProfile.Id is "codex" or "opencode")
+        if (onOpenConversation != null && conversationFolder != null && AgentConversationStore.Supports(activeProfile.Id))
         {
             var history = new ToolStripMenuItem("Chat history");
             menu.Items.Add(history);

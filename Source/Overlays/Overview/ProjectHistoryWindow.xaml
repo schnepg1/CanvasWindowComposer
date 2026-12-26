@@ -1,7 +1,7 @@
 <Window x:Class="CanvasDesktop.Overlays.ProjectHistoryWindow" x:ClassModifier="internal"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Title="Project history" Width="760" Height="600" MinWidth="580" MinHeight="410"
+    Title="Project history" Width="820" Height="630" MinWidth="640" MinHeight="430"
     Background="{DynamicResource {x:Static SystemColors.WindowBrushKey}}" FontSize="14"
     WindowStartupLocation="CenterOwner" UseLayoutRounding="True">
     <Window.Resources>
@@ -15,6 +15,7 @@
         </Style>
     </Window.Resources>
     <Grid Margin="24,18">
+      <Grid x:Name="ListPane">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -67,6 +68,8 @@
         <DockPanel Grid.Row="5" Margin="0,16,0,0" LastChildFill="False">
             <Button x:Name="Pin" Content="_Pin" Margin="0"/>
             <Button x:Name="Archive" Content="Archi_ve"/>
+            <Button x:Name="ReadChat" Content="_Read…" ToolTip="Read, export or prepare a handoff without starting an agent"/>
+            <Button x:Name="Branch" Content="_Branch" ToolTip="Start a new thread with this conversation’s history"/>
             <Button DockPanel.Dock="Right" x:Name="Resume" Content="_Resume" FontWeight="SemiBold">
                 <Button.Style>
                     <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
@@ -81,5 +84,35 @@
             </Button>
             <Button DockPanel.Dock="Right" Content="_Close" IsCancel="True"/>
         </DockPanel>
+      </Grid>
+        <Grid x:Name="Reader" Visibility="Collapsed"
+              Background="{DynamicResource {x:Static SystemColors.WindowBrushKey}}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <DockPanel Margin="0,0,0,8">
+                <Button x:Name="Back" DockPanel.Dock="Right" Content="← _Back"/>
+                <TextBlock x:Name="ReadTitle" TextTrimming="CharacterEllipsis" FontSize="20" FontWeight="SemiBold"/>
+            </DockPanel>
+            <TextBlock Grid.Row="1" x:Name="Origin" TextTrimming="CharacterEllipsis" Margin="0,0,0,12"/>
+            <TextBox x:Name="Transcript" Grid.Row="2" IsReadOnly="True" TextWrapping="Wrap" VerticalContentAlignment="Top"
+                     VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Saved user and assistant messages"/>
+            <StackPanel Grid.Row="3" Margin="0,12,0,8">
+                <TextBlock Text="Handoff draft" FontWeight="SemiBold"/>
+                <TextBlock Text="Review the excerpts before sharing. Copy includes the source card and conversation ID."
+                           FontSize="12" Margin="0,3,0,5" TextWrapping="Wrap"/>
+                <TextBox x:Name="Draft" TextWrapping="Wrap" AcceptsReturn="True" Height="86"
+                         VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" AutomationProperties.Name="Editable handoff"/>
+            </StackPanel>
+            <DockPanel Grid.Row="4">
+                <Button x:Name="CopyBrief" DockPanel.Dock="Right" Content="_Copy handoff"/>
+                <Button x:Name="Export" DockPanel.Dock="Right" Content="_Export .md…"/>
+                <TextBlock x:Name="ReadStatus" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="12" AutomationProperties.LiveSetting="Polite"/>
+            </DockPanel>
+        </Grid>
     </Grid>
 </Window>
