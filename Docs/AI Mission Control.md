@@ -308,6 +308,74 @@ To enable AI Mission Control in a new project (e.g. `MyNextJsApp` or `FastApiBac
 
 ---
 
+## 10. Phase 3 — Project Manager and General Manager orbs
+
+**Design proposal following persistent card conversations and project history.** Give each enabled project one persistent manager. The long-term goal is to let you talk to a single General Manager across projects while keeping every underlying discussion reachable. Timings and distances below are prototype values.
+
+### The experience
+
+Pan into a product launch project. Once the view settles, a small plume of smoke gathers beside the pointer. Point at a cluster of notes, move onto the orb and hold. Two symbols unfold around it. Choose the microphone and ask “What’s blocking these items?” The draft shows the recipient, the question and the selected notes. Adjust the circle before sending.
+
+The Project Manager finds that Design is waiting on Engineering. It shows the two source cards and offers to ask Engineering. A reply arrives in the same discussion even if you have switched projects. Later, ask the General Manager “Which launches need a decision from me?” Each answer links to the responsible project and the original question.
+
+### One visible orb, distinct identities
+
+- **Enable per project.** Offer “Enable Project Manager” on a project zone. Choose an existing agent card or create one. Save the stable project ID, manager card ID and selected conversation ID. A second view of that project reuses the same manager. Offer explicit relinking for a missing card, changed provider or moved folder. Never silently substitute the latest thread.
+- **General Manager.** Give the workspace an optional manager with its own conversation. Show it when summoned or zoomed out beyond a single project. Let the user lock it in place while visiting projects, then return to automatic scope. Show one orb at a time. Label its identity and destination on hover and in every draft.
+- **Arrival.** After the viewport center settles inside an enabled project for about 800 ms, bring its manager into view. Ignore fast flyovers, camera animation and temporary areas. Prefer the deepest eligible project in nested zones. Keep the current selection on ambiguous overlap or offer a choice. Delay departure briefly to prevent flicker at boundaries.
+- **Continuity.** Freeze the recipient during a hold, draft, recording or context selection. Preserve drafts by identity, keep active work running offscreen and route replies to their originating thread. Entering a zone alone starts no model, microphone, capture or paid work.
+
+### Motion and interaction
+
+| Moment | Proposed behavior |
+| --- | --- |
+| Following | A translucent, slowly curling smoky halo trails a compact luminous core. Ease toward a point about 72 screen pixels from the pointer at normal DPI. Prefer open space away from text, handles and menus. Flip sides near edges and fade or park when no safe position exists. |
+| Approaching | When the cursor moves deliberately toward the orb, stop following so the user can catch it. Only the visible core accepts input. Smoke is click-through. Suspend pursuit during drags, selection, drawing, panning and text entry. |
+| Hovering | Occasionally curl a wisp toward the pointer, form a tiny orbit or briefly split and reunite. Randomize the visual response with a cooldown. Keep the hit target still. Play never selects an action or moves the pointer. |
+| Holding | Hold the core for roughly 350 ms. Show a progress ring, then fan out exactly two labeled icons, **Text** and **Mic**. Release over a target to select it or release on the core to leave the choices open. Escape or an outside click cancels. A short click or keyboard shortcut opens the same choices. |
+| Speaking or typing | Text opens a focused composer. Mic explicitly starts dictation with a visible listening state, Stop and Cancel. Show an editable transcript and require Send. If dictation is unavailable, keep the text draft usable. |
+| Awaiting a decision | A quiet pulse indicates outstanding requests. Open the conversation to inspect them. Never chase the pointer more aggressively or interrupt another interaction. |
+
+Offer a stationary dock, reduced motion, accessible labels and a per-project hide switch. Reuse Canvas layer ordering and frame scheduling. Stop animation when hidden or settled. Test screen edges, mixed DPI, fast pointer reversals and normal clicks near the orb.
+
+### What each manager knows
+
+Use the zone tree to suggest a reporting structure. Store confirmed relationships separately so moving a rectangle cannot silently change authority. Departments are optional. Small projects can route directly to specialists.
+
+| Level | Default knowledge | What travels upward |
+| --- | --- | --- |
+| General Manager | Enabled project directory, managers, objectives, last update and allowed capabilities | Cross-project conflicts, priorities and decisions requiring the user |
+| Project Manager | Project brief, approved decisions, department briefs, owners, dependencies and linked work | Milestones, risks, requests and links to supporting evidence |
+| Department lead | Team responsibilities, constraints, outstanding work and relevant shared decisions | Trade-offs, blockers and recommendations |
+| Specialist card | Assigned task, explicit context, relevant sources and its own thread | Result, evidence, uncertainty or a focused question |
+
+Give each entity a stable ID, one accountable parent where applicable, a short description of what it can do and a list of permitted actions. A directory answers “who can help?” without copying every conversation. Keep summaries dated, attributed and linked to sources. Mark stale information. Retrieve deeper detail only when needed and permitted. Knowing a child exists grants no automatic access to its files or chats.
+
+**Downward requests.** Propose an owner, outcome, scope and deadline. Show the proposed handoff before sending in the pilot. Pass only selected evidence and granted capabilities. Check the relevant authorization before changing another project, contacting someone externally or taking an irreversible action.
+
+**Upward requests.** A specialist can ask its parent for a decision with the blocker, options, recommended choice and source links. Resolve it at the lowest authorized level. Escalate unresolved issues one level at a time. Return the decision down the same path and notify affected siblings through their common manager. Batch routine updates into a digest.
+
+Track each request with a durable ID, parent request, originating thread, destination, status and expiry. Reject cycles and duplicate deliveries. Limit hops, time and spend. Show pending, acknowledged, blocked, completed and cancelled states. Reopening Canvas restores the trail without resending work. Let the user inspect, redirect or cancel a handoff.
+
+### Context radius — point here, then ask
+
+1. Remember the last canvas location before the pointer moves onto the orb. Anchor the circle there in world coordinates, or use an explicit selection. Show a scope preview in the composer. The orb can move without moving the circle.
+2. Reuse `AgentContextRadiusSession`, `AgentContextRadiusOverlay` and `AgentContextExtractor.Capture`. Keep the existing adjustable radius and preview the included free notes, placeholder metadata, zones and connecting arrows. Continue excluding generated answers, hidden notes and inventory items from implicit capture.
+3. Intersect the circle with the active project and permitted sources. Indicate excluded neighboring items and allow explicit additions where authorized. A nearby agent contributes its identity and shared brief only. Reading its transcript or the contents of a linked file is a separate choice.
+4. On confirmation, freeze the selected items, source IDs, capture time and scope for that turn. Show what each delegate would receive. Offer refresh when sources change. A moving mouse never streams context to a model.
+
+### Delivery sequence and checks
+
+- [ ] **3A · Presence prototype.** Use a simulated manager. Test dwell, overlapping zones, catching the orb, click-through, playful hover and keyboard access. Verify zero provider activity on arrival and no idle rendering loop.
+- [ ] **3B · One real project.** Connect Text and Mic to the same manager thread through existing card resume and dictation. Verify restart continuity, cancelled recording, missing provider and project changes while composing.
+- [ ] **3C · Spatial context.** Add preview, adjustment, exclusions and explicit snapshot confirmation. Test a circle crossing two project boundaries and verify the submitted sources match the preview.
+- [ ] **3D · Two-way delegation.** Pilot one project, two departments and a specialist. Route a blocker up and a decision back down. Restart mid-request and verify exactly one delivery, visible attribution and cancellation.
+- [ ] **3E · General Manager.** Opt two projects into one workspace manager. Ask one question across both, inspect dated sources, open the owning cards and verify an excluded third project remains inaccessible.
+
+**First usability decision.** Compare automatic following with a stationary orb that wakes on approach. Measure accidental clicks, time to reach Text or Mic and whether users can identify the recipient before sending. Keep both modes available during the pilot.
+
+---
+
 *Document Author: Antigravity Mission Orchestration Rig*  
 *Target Branch: `main`*  
 *Repository: `schnepg1/CanvasWindowComposer`*
