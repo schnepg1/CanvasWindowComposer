@@ -72,6 +72,7 @@ internal static class FileConversations
     {
         bool claude = profile == "claude";
         string project = Normalize(folder);
+        GeminiReplay? replay = claude ? null : new();
         string hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(project)));
         string id = claude ? Path.GetFileNameWithoutExtension(file) : "";
         bool matched = false;
@@ -86,7 +87,8 @@ internal static class FileConversations
             token.ThrowIfCancellationRequested();
             string? row = legacy ? reader.ReadToEnd() : reader.ReadLine();
             if (row == null || legacy && row.Length == 0) break;
-            if (row.Length > 8 * 1024 * 1024 && !legacy) continue;
+            if (string.IsNullOrWhiteSpace(row)) continue;
+            if (row.Length > 8 * 1024 * 1024 && !legacy) return null;
             try
             {
                 using var doc = JsonDocument.Parse(row);
@@ -113,13 +115,22 @@ internal static class FileConversations
                         id = Field(item, "sessionId");
                         matched = true;
                     }
-                    if (item.TryGetProperty("messages", out var messages) && messages.ValueKind == JsonValueKind.Array)
-                        foreach (var message in messages.EnumerateArray()) Add(message, Field(message, "type"));
-                    else Add(item, Field(item, "type"));
+                    if (item.TryGetProperty("$set", out var set))
+                    {
+                        if (Field(set, "sessionId") is { Length: > 0 } newId) id = newId;
+                        if (Field(set, "projectHash") is { Length: > 0 } newHash &&
+                            !newHash.Equals(hash, StringComparison.OrdinalIgnoreCase)) return null;
+                    }
+                    replay!.Apply(item);
                 }
             }
-            catch (JsonException) { /* A live writer may still be appending its last record. */ }
+            catch (JsonException) { return null; } // Never skip an unreadable edit and expose stale text.
             if (legacy) break;
+        }
+        if (replay != null)
+        {
+            title = replay.Lines.FirstOrDefault(l => l.Role == "User")?.Text;
+            lines?.AddRange(replay.Lines);
         }
         if (!matched || title == null || !Guid.TryParseExact(id, "D", out var guid) || guid == Guid.Empty) return null;
         title = title.ReplaceLineEndings(" ").Trim();

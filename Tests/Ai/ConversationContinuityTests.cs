@@ -69,6 +69,37 @@ public sealed class ConversationContinuityTests : IDisposable
         await Assert.ThrowsAsync<IOException>(() => history.TranscriptAsync(_root + "-other", entry, default));
     }
 
+    [Fact]
+    public async Task GeminiOnlyExposesCurrentMessagesAfterEditsAndRewinds()
+    {
+        var card = new HistoryCard(_card, "Writer", "gemini");
+        var history = new ProjectHistoryStore(new AgentConversationStore(_root), Path.Combine(_root, "prefs"));
+        var path = Path.Combine(_root, _card.ToString("N"), ".gemini", ".gemini", "tmp", "demo", "chats", "session-a.jsonl");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(_root)));
+        File.WriteAllText(path, JsonSerializer.Serialize(new { sessionId = _id, projectHash = hash }) + "\n" + """
+            {"id":"1","type":"user","content":"discarded first question"}
+            {"$set":{"messages":[{"id":"a","type":"user","content":"discarded title"}]}}
+            {"id":"b","type":"gemini","content":"discarded version"}
+            {"id":"b","type":"gemini","content":"B"}
+            {"id":"c","type":"gemini","content":"discarded old"}
+            {"id":"d","type":"user","content":"discarded removal"}
+            {"$patch":{"id":"a","content":"New title","updates":[{"id":"c","content":"C"}],"removeIds":["d"],"orderIds":["c","b","b","unknown"]}}
+            {"id":"e","type":"user","content":"discarded rewind"}
+            {"id":"f","type":"gemini","content":"discarded reply"}
+            {"$rewindTo":"e"}
+            """);
+        var entry = Assert.Single(await history.SearchAsync(_root, [card], "", false));
+        Assert.Equal("New title", entry.Conversation.Title);
+        Assert.Empty(await history.SearchAsync(_root, [card], "discarded", false));
+        var lines = await history.TranscriptAsync(_root, entry, default);
+        Assert.Equal(["New title", "C", "B"], lines.Select(x => x.Text).ToArray());
+        Assert.DoesNotContain("discarded", ConversationText.Markdown(entry.Conversation.Title, "source", lines));
+        Assert.DoesNotContain("discarded", ConversationText.Brief(lines, 500));
+        File.AppendAllText(path, "\n{\"$rewindTo\":\"missing\"}\n");
+        Assert.Empty(await history.SearchAsync(_root, [card], "", false));
+    }
+
     [Theory]
     [InlineData("codex", "fork")]
     [InlineData("opencode", "--fork")]
