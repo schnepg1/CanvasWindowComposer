@@ -35,6 +35,9 @@ internal sealed class TrayApp : ApplicationContext
     private bool _enabled = true;
     private bool _autosaveWarningShown;
     private bool _exitRequested;
+    private bool _deferredExitPending;
+    private long _deferredExitAt;
+    private DesktopSessionGuard? _sessionGuard;
     private AppUpdateController? _updates;
     private UpdateWindow? _updateWindow;
     private Action? _pendingUpdate;
@@ -254,6 +257,7 @@ internal sealed class TrayApp : ApplicationContext
                 }
             };
 
+            _sessionGuard = _lifecycle.Own(new DesktopSessionGuard(_wm), ShutdownPhase.ReleaseUi, "Crash recovery watchdog");
             _workspace.Start();
             _wm.Reproject();
             // Wait for committed logoff/shutdown. The query can still be cancelled.
@@ -292,7 +296,18 @@ internal sealed class TrayApp : ApplicationContext
 
     private void OnBgTick(object? sender, EventArgs e)
     {
-        if (_exitRequested || _lifecycle.IsStopping) return;
+        if (_exitRequested || _lifecycle.IsStopping)
+        {
+            // Desktop-handoff placement can block normal exit indefinitely. Continue with
+            // shutdown after a short grace period instead of leaving Canvas on top.
+            if (_deferredExitPending && Environment.TickCount64 >= _deferredExitAt)
+            {
+                _deferredExitPending = false;
+                CompleteExit();
+            }
+            return;
+        }
+        _sessionGuard?.Heartbeat();
         if (Program.ShutdownSignal?.WaitOne(0) == true) { OnExit(sender, e); return; }
         _updates?.CheckAutomatically(_clock.TickCount64);
         _desktops.ApplyPendingSwitch();
@@ -360,12 +375,18 @@ internal sealed class TrayApp : ApplicationContext
         _exitRequested = true;
         // The reservation may still own native placement. Let its UI completion
         // unwind before closing the overview and restoring the real windows.
-        if (_wm.TryDeferShutdownForDesktopPlacement(() => _dispatcher.BeginInvoke((Action)CompleteExit))) return;
+        if (_wm.TryDeferShutdownForDesktopPlacement(() => _dispatcher.BeginInvoke((Action)CompleteExit)))
+        {
+            _deferredExitPending = true;
+            _deferredExitAt = Environment.TickCount64 + 3000;
+            return;
+        }
         CompleteExit();
     }
 
     private void CompleteExit()
     {
+        _deferredExitPending = false;
         Shutdown();
         ExitThread();
     }

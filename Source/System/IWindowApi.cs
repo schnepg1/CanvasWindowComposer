@@ -20,6 +20,7 @@ internal interface IWindowApi
     long ScreenTopologyVersion => -1;
     // Query
     bool IsWindowVisible(IntPtr hWnd);
+    bool IsWindowAlive(IntPtr hWnd) => GetWindowProcessId(hWnd) != 0;
     bool HasVisibleClientArea(IntPtr hWnd)
     {
         var rect = GetWindowRect(hWnd);

@@ -2,6 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.Reflection;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace CanvasDesktop.Hosting;
@@ -36,6 +37,20 @@ internal static class Program
             CodexOutputNotify.Handle(args[1]);
             return;
         }
+        if (args.Length >= 2 && args[0] == DesktopRecovery.WatchdogArgument)
+        {
+            // Separate process: restore Canvas-managed windows if the main process hangs or dies.
+            SetProcessDpiAwarenessContext((IntPtr)(-4));
+            Environment.ExitCode = DesktopRecovery.RunWatchdog(args);
+            return;
+        }
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            TrayApp.TryLog("[Crash] Unhandled exception: " + e.ExceptionObject);
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+        {
+            TrayApp.TryLog("[Crash] Unobserved task exception: " + e.Exception);
+            e.SetObserved();
+        };
         // Installer hooks must run before the single-instance mutex or desktop services.
         // Downloading an update never authorizes an unattended restart.
         Velopack.VelopackApp.Build().SetAutoApplyOnStartup(false)
@@ -55,12 +70,28 @@ internal static class Program
                 signal.Set();
                 // Installers/build scripts wait for cleanup rather than kill us.
                 using var instance = Mutex.OpenExisting(InstanceMutexName);
+                bool stopped = false;
                 try
                 {
-                    if (instance.WaitOne(TimeSpan.FromSeconds(15))) instance.ReleaseMutex();
+                    if (instance.WaitOne(TimeSpan.FromSeconds(15)))
+                    {
+                        instance.ReleaseMutex();
+                        stopped = true;
+                    }
                     else Environment.ExitCode = 1;
                 }
-                catch (AbandonedMutexException) { instance.ReleaseMutex(); }
+                catch (AbandonedMutexException)
+                {
+                    instance.ReleaseMutex();
+                    stopped = true;
+                }
+                if (!stopped)
+                {
+                    // The UI thread did not reach its exit handler. Recover from the journal
+                    // and terminate the unresponsive instance instead of leaving it stuck.
+                    SetProcessDpiAwarenessContext((IntPtr)(-4));
+                    DesktopRecovery.RecoverStalledInstance();
+                }
             }
             catch (WaitHandleCannotBeOpenedException) { }
             catch (UnauthorizedAccessException) { Environment.ExitCode = 1; }

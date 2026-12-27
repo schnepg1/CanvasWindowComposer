@@ -112,11 +112,11 @@ public class DesktopViewportTests
     }
 
     [Fact]
-    public void Exit_RestoresPreviouslyVisitedDesktopButSkipsRecycledAndClosedHandles()
+    public void Exit_RestoresPreviouslyVisitedDesktopAndHiddenLiveWindowsButSkipsRecycledOrClosedHandles()
     {
         var canvas = new Canvas(); var api = new FakeWindowApi();
         using var wm = new WindowManager(canvas, api, new FakeAppConfig(), new FakeInputRouter());
-        for (int n = 1; n <= 3; n++)
+        for (int n = 1; n <= 4; n++)
         {
             api.AddWindow((IntPtr)n, 0, 0, 800, 600, pid: (uint)(100 + n));
             wm.RegisterWindow((IntPtr)n);
@@ -124,11 +124,28 @@ public class DesktopViewportTests
         }
         wm.Reset(); // switch away: keep old desktop identities for final recovery
         api.Windows[(IntPtr)2].ProcessId = 202;
-        api.Windows[(IntPtr)3].Visible = false;
+        api.Windows[(IntPtr)3].Visible = false; // hidden but still alive, for example while Chrome hides a frame
+        api.Windows[(IntPtr)4].ProcessId = 0; // destroyed handle
         wm.RestoreDesktopViewport();
         Assert.Equal(1120, api.GetWindowRect((IntPtr)1).x);
         Assert.Equal(5000, api.GetWindowRect((IntPtr)2).x);
-        Assert.Equal(5000, api.GetWindowRect((IntPtr)3).x);
+        Assert.Equal(1120, api.GetWindowRect((IntPtr)3).x);
+        Assert.Equal(5000, api.GetWindowRect((IntPtr)4).x);
+    }
+
+    [Fact]
+    public void Exit_KeepsHiddenWindowTrackedAfterStaleRemoval()
+    {
+        var canvas = new Canvas(); var api = new FakeWindowApi();
+        using var wm = new WindowManager(canvas, api, new FakeAppConfig(), new FakeInputRouter());
+        api.AddWindow((IntPtr)1, 5000, 6000, 800, 600, pid: 101);
+        wm.RegisterWindow((IntPtr)1);
+        canvas.SetWindow((IntPtr)1, 5000, 6000, 800, 600);
+        api.Windows[(IntPtr)1].Visible = false;
+        wm.RemoveStale();
+        api.Windows[(IntPtr)1].Visible = true;
+        wm.RestoreDesktopViewport();
+        Assert.Equal(1120, api.GetWindowRect((IntPtr)1).x);
     }
 
     [Fact]

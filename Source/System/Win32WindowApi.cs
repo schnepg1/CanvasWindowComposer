@@ -42,6 +42,8 @@ internal sealed class Win32WindowApi : IWindowApi
         return PInvoke.IsWindowVisible((HWND)hWnd);
     }
 
+    public bool IsWindowAlive(IntPtr hWnd) => PInvoke.IsWindow((HWND)hWnd);
+
     public unsafe bool HasVisibleClientArea(IntPtr hWnd)
     {
         var window = (HWND)hWnd;

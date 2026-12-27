@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace CanvasDesktop.Core;
 
@@ -155,6 +156,8 @@ internal sealed partial class WindowManager : IDisposable
     // Retain identities across virtual-desktop resets; never move a recycled HWND
     // belonging to a different process during shutdown.
     private readonly Dictionary<IntPtr, uint> _sessionWindows = new();
+    public event Action? DesktopRestoreSetChanged;
+    public IReadOnlyDictionary<IntPtr, uint> DesktopRestoreWindows => new Dictionary<IntPtr, uint>(_sessionWindows);
 
     // Last observed or acknowledged placement, retained when a later request fails.
     private readonly Dictionary<IntPtr, (int x, int y, int w, int h)> _lastScreen = new();
@@ -358,8 +361,10 @@ internal sealed partial class WindowManager : IDisposable
     public void TrackForDesktopRestore(IntPtr hWnd)
     {
         uint pid = _win32.GetWindowProcessId(hWnd);
-        if (pid != 0 && pid != (uint)Environment.ProcessId)
-            _sessionWindows[hWnd] = pid;
+        if (pid == 0 || pid == (uint)Environment.ProcessId) return;
+        if (_sessionWindows.TryGetValue(hWnd, out var existing) && existing == pid) return;
+        _sessionWindows[hWnd] = pid;
+        DesktopRestoreSetChanged?.Invoke();
     }
 
     /// <summary>
@@ -375,11 +380,13 @@ internal sealed partial class WindowManager : IDisposable
         var failures = RecoverAutomaticParking();
         DisposeCore(); // No queued camera/input events may schedule a later move.
         var screens = _win32.GetScreenWorkingAreas();
-        foreach (var (hWnd, pid) in _sessionWindows)
+        foreach (var (hWnd, pid) in _sessionWindows.ToArray())
         {
             try
             {
-                if (!_win32.IsWindowVisible(hWnd) || _win32.GetWindowProcessId(hWnd) != pid) continue;
+                // A hidden window can still be alive; restore its normal placement so it is
+                // reachable when shown later. Only skip destroyed/recycled handles.
+                if (!_win32.IsWindowAlive(hWnd) || _win32.GetWindowProcessId(hWnd) != pid) continue;
                 if (_clippedWindows.Contains(hWnd)) RequireAccepted(_win32.UnclipWindow(hWnd));
                 var (x, y, w, h) = _win32.GetNormalRect(hWnd);
                 if (w <= 0 || h <= 0) continue;
@@ -394,10 +401,22 @@ internal sealed partial class WindowManager : IDisposable
                         (uint)(SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE)));
                 else
                     RequireAccepted(_win32.RestoreNativeState(hWnd, rect, state));
+                // Verify the native move; some apps ignore the first placement request.
+                var (ax, ay, aw, ah) = _win32.GetNormalRect(hWnd);
+                var actual = new WindowRect(ax, ay, aw, ah);
+                if (aw > 0 && ah > 0 && WindowPlacementPlanner.FitDesktop(actual, screens) != actual)
+                {
+                    if (state == WindowState.Normal)
+                        RequireAccepted(_win32.RestoreNativeState(hWnd, rect, state));
+                    else
+                        RequireAccepted(_win32.SetWindowPosition(hWnd, rect.X, rect.Y, rect.W, rect.H,
+                            (uint)(SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE)));
+                }
             }
             catch (Exception ex) { failures.Add(new InvalidOperationException($"Could not recover window {hWnd}.", ex)); }
         }
         _sessionWindows.Clear();
+        DesktopRestoreSetChanged?.Invoke();
         _clippedWindows.Clear();
         _canvas.ClearWindows();
         _lastScreen.Clear();
@@ -833,7 +852,9 @@ internal sealed partial class WindowManager : IDisposable
         _clippedWindows.Remove(hWnd);
         _livePreviewWindows.Remove(hWnd);
         _previewUnclipped.Remove(hWnd);
-        _sessionWindows.Remove(hWnd);
+        // Keep hidden-but-alive windows tracked for shutdown/crash recovery.
+        if (_sessionWindows.TryGetValue(hWnd, out var trackedPid) && _win32.GetWindowProcessId(hWnd) != trackedPid
+            && _sessionWindows.Remove(hWnd)) DesktopRestoreSetChanged?.Invoke();
         _visibility.Remove(hWnd);
         Previews.Remove(hWnd);
     }
