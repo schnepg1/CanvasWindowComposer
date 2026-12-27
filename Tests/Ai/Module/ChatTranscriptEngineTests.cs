@@ -543,6 +543,91 @@ public class ChatTranscriptEngineTests
     }
 
     [Fact]
+    public void CursorAddressedTuiOutputMirrorsScreenAndUpdatesStatusInPlace()
+    {
+        var clock = new FakeClock();
+        var engine = new ChatTranscriptEngine(clock);
+        engine.SetGrid(40, 6);
+        engine.BeginHistory();
+        // Attach history: alternate screen, clear, then the visible history rows.
+        engine.Feed("\u001b[?1049h\u001b[H\u001b[2J\u001b[2mold history\u001b[0m"
+            + "\u001b[2;1H\u203A Ask Codex to do anything\r\n");
+
+        engine.NoteSentPrompt("fix it");
+        // The TUI draws the prompt and the live status line with cursor positions only.
+        engine.Feed("\u001b[2;1H\u001b[2K\u203A fix it"
+            + "\u001b[3;1HWorking (1m 01s)"
+            + "\u001b[4;1H\u203A Ask Codex to do anything");
+
+        var entries = engine.Snapshot();
+        var history = Assert.Single(entries, entry => entry.Role == ChatRole.History);
+        Assert.Contains("old history", history.Text);
+        var user = Assert.Single(entries, entry => entry.Role == ChatRole.User);
+        Assert.Equal("fix it", user.Text);
+        var assistant = Assert.Single(entries, entry => entry.Role == ChatRole.Assistant);
+        Assert.Contains("Working (1m 01s)", assistant.Text);
+        Assert.DoesNotContain("Ask Codex", assistant.Text);
+        Assert.True(assistant.Streaming);
+
+        // A later in-place redraw of two digits replaces the line; it never appends.
+        engine.Feed("\u001b[3;1HWorking (1m 21s)");
+        assistant = Assert.Single(engine.Snapshot(), entry => entry.Role == ChatRole.Assistant);
+        Assert.Equal("Working (1m 21s)", assistant.Text);
+
+        // The answer replaces the status line in the same row.
+        engine.Feed("\u001b[3;1H\u001b[2KAnswer line");
+        assistant = Assert.Single(engine.Snapshot(), entry => entry.Role == ChatRole.Assistant);
+        Assert.Equal("Answer line", assistant.Text);
+
+        clock.Now += TimeSpan.FromSeconds(1);
+        engine.Tick(clock.Now);
+        Assert.False(Assert.Single(engine.Snapshot(), entry => entry.Role == ChatRole.Assistant).Streaming);
+    }
+
+    [Fact]
+    public void RedrawnHistoryReplacesInsteadOfDuplicating()
+    {
+        var engine = new ChatTranscriptEngine();
+        engine.BeginHistory();
+        engine.Feed("\u001b[?1049h\u001b[H\u001b[2Jfirst row\r\nsecond row\r\n");
+        var first = Assert.Single(engine.Snapshot(), entry => entry.Role == ChatRole.History).Text;
+        Assert.Contains("first row", first);
+        Assert.Contains("second row", first);
+
+        engine.Feed("\u001b[H\u001b[2Jfirst row\r\nsecond row\r\nthird row\r\n");
+        var history = Assert.Single(engine.Snapshot(), entry => entry.Role == ChatRole.History);
+        Assert.Equal(1, CountOf(history.Text, "first row"));
+        Assert.Equal(1, CountOf(history.Text, "second row"));
+        Assert.Contains("third row", history.Text);
+    }
+
+    [Fact]
+    public void PendingPartialLineFlushesWhenItIsNotThePromptEcho()
+    {
+        var clock = new FakeClock();
+        var engine = new ChatTranscriptEngine(clock);
+        engine.NoteSentPrompt("do it");
+        engine.Feed("thinking");
+        clock.Now += TimeSpan.FromMilliseconds(200);
+        engine.Tick(clock.Now);
+
+        var assistant = Assert.Single(engine.Snapshot(), entry => entry.Role == ChatRole.Assistant);
+        Assert.Contains("thinking", assistant.Text);
+    }
+
+    private static int CountOf(string text, string value)
+    {
+        int count = 0;
+        int index = 0;
+        while ((index = text.IndexOf(value, index, System.StringComparison.Ordinal)) >= 0)
+        {
+            count++;
+            index += value.Length;
+        }
+        return count;
+    }
+
+    [Fact]
     public void MarkdownParsesFencedAndInlineCode()
     {
         var blocks = ChatMarkdown.Parse("Use `code` here.\n```cs\nvar x = 1;\n```");

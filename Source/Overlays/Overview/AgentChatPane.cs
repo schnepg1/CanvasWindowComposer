@@ -1717,8 +1717,11 @@ internal sealed class AgentChatPane : Grid, IAgentConsolePane
 
     private void UpdateTimer()
     {
-        // One pane timer covers streaming text and the live duration of a running tool step.
-        bool streaming = _items.Any(item => item.Streaming || item.ToolState == ChatToolStepState.Running);
+        // One pane timer covers streaming text, partial lines and the live duration of a
+        // running tool step. It also runs while a sent prompt is pending, because the
+        // answer can arrive without a newline (a redrawing TUI) and still must show live.
+        bool streaming = IsBusy
+            || _items.Any(item => item.Streaming || item.ToolState == ChatToolStepState.Running);
         if (streaming)
         {
             if (_coalesceTimer is { IsEnabled: false }) _coalesceTimer.Start();

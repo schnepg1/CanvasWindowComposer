@@ -83,7 +83,12 @@ internal sealed class HerdrChatTranscriptSource : IChatTranscriptSource
                     Changed?.Invoke();
                     return Task.CompletedTask;
                 },
-                (_, _) => Task.CompletedTask,
+                (cols, rows) =>
+                {
+                    // The live terminal grid tells the screen model where cursor rows land.
+                    _engine.SetGrid(cols, rows);
+                    return Task.CompletedTask;
+                },
                 token).ConfigureAwait(false);
             if (!token.IsCancellationRequested)
             {

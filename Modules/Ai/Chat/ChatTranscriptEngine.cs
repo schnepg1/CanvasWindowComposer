@@ -22,9 +22,23 @@ public sealed class ChatTranscriptEngine
     private static readonly string[] ToolPrefixes =
         ["\u23FA", "\u25CF", "\u23BF", "> ", "$ ", "\u2713", "\u2717", "[tool]"];
 
+    private sealed class ScreenEntryState
+    {
+        public Guid Id;
+        public ChatRole Role;
+        public string Text = "";
+        public ChatToolStepState ToolState;
+        public DateTimeOffset? StartedAt;
+        public DateTimeOffset? CompletedAt;
+    }
+
     private readonly object _gate = new();
     private readonly AnsiTextSanitizer _sanitizer = new();
+    private readonly TerminalScreen _screen = new();
+    private readonly List<ScreenEntryState> _screenEntries = [];
     private readonly TimeProvider _time;
+    private bool _screenMode;
+    private int _initialHistoryCount = -1;
     private readonly List<ChatEntry> _entries = [];
     private readonly List<ChatTranscriptDelta> _pending = [];
     private readonly StringBuilder _line = new();
@@ -42,6 +56,12 @@ public sealed class ChatTranscriptEngine
     private DateTimeOffset? _turnStartedAt;
 
     public ChatTranscriptEngine(TimeProvider? time = null) => _time = time ?? TimeProvider.System;
+
+    /// <summary>Tells the screen model the live terminal grid, so cursor positions match.</summary>
+    public void SetGrid(int cols, int rows)
+    {
+        lock (_gate) _screen.SetGrid(cols, rows);
+    }
 
     public long Revision
     {
@@ -85,7 +105,10 @@ public sealed class ChatTranscriptEngine
         lock (_gate)
         {
             if (_bufferingStopped) ResumeAfterTruncationLocked();
-            _echoPending = false;
+            _screenEntries.Clear();
+            if (_screenMode && _initialHistoryCount < 0)
+                _initialHistoryCount = _screen.AllLines().Count;
+            _echoPending = !_screenMode;
             CloseToolStepLocked();
             // The previous answer may still be open; read its changed files before it is orphaned.
             RefreshFileChangesLocked(_assistantId);
@@ -99,7 +122,7 @@ public sealed class ChatTranscriptEngine
             // The turn clock starts when the prompt is sent, so the footer's duration covers
             // the whole wait, not just the time after the first answer byte arrived.
             _turnStartedAt = _time.GetUtcNow();
-            _echoPending = true;
+            _echoPending = !_screenMode;
             _echoText = NormalizePrompt(text);
             var entry = new ChatEntry(Guid.NewGuid(), ChatRole.User, ChatDelivery.Pending, text ?? "", false, false);
             AddEntryLocked(entry);
@@ -135,6 +158,7 @@ public sealed class ChatTranscriptEngine
         lock (_gate)
         {
             FeedText(_sanitizer.Flush());
+            if (_screenMode) RenderScreenLocked();
             FlushLineLocked(newline: false);
             CloseToolStepLocked();
             int index = IndexOf(_assistantId);
@@ -144,6 +168,7 @@ public sealed class ChatTranscriptEngine
                     Streaming = false,
                     CompletedAt = _entries[index].CompletedAt ?? _time.GetUtcNow()
                 });
+            CloseScreenEntries(completed: true);
             RefreshFileChangesLocked(_assistantId);
         }
     }
@@ -241,7 +266,8 @@ public sealed class ChatTranscriptEngine
             if (IndexOf(_userPendingId) < 0) _userPendingId = Guid.Empty;
             if (IndexOf(_assistantId) < 0) _assistantId = Guid.Empty;
             if (IndexOf(_toolId) < 0) _toolId = Guid.Empty;
-            if (IndexOf(_historyId) < 0) _historyId = Guid.Empty;
+                        if (IndexOf(_historyId) < 0) _historyId = Guid.Empty;
+            _screenEntries.RemoveAll(state => IndexOf(state.Id) < 0);
             _echoPending = false;
             _echoText = "";
             _sawUserPrompt = _entries.Exists(entry => entry.Role == ChatRole.User);
@@ -362,6 +388,7 @@ public sealed class ChatTranscriptEngine
                     CompletedAt = _entries[assistant].CompletedAt ?? _time.GetUtcNow()
                 });
             _line.Clear();
+            CloseScreenEntries(completed: false);
         }
     }
 
@@ -377,13 +404,26 @@ public sealed class ChatTranscriptEngine
     {
         lock (_gate)
         {
-            if (!_bufferingStopped && _line.Length > 0 && !_echoPending)
+            if (!_bufferingStopped && _line.Length > 0)
             {
-                string line = _line.ToString();
-                _line.Clear();
-                AppendRoutedLocked(line, newline: false);
-                _lastOutput = now;
+                // While the sent prompt may still echo, hold back only a partial line that
+                // is still a prefix of that echo. Any other output is real and must show now.
+                if (_echoPending)
+                {
+                    string partial = NormalizeEchoLine(_line.ToString());
+                    if (partial.Length > 0 && !_echoText.StartsWith(partial, StringComparison.Ordinal))
+                        _echoPending = false;
+                }
+                if (!_echoPending)
+                {
+                    string line = _line.ToString();
+                    _line.Clear();
+                    AppendRoutedLocked(line, newline: false);
+                    _lastOutput = now;
+                }
             }
+
+            if (_screenMode) CloseQuietScreenEntries(now);
 
             int index = IndexOf(_assistantId);
             if (index < 0) return;
@@ -425,9 +465,24 @@ public sealed class ChatTranscriptEngine
             if (assistant >= 0 && !_entries[assistant].Streaming)
                 UpdateEntryLocked(assistant, _entries[assistant] with { Streaming = true });
             _lastOutput = _time.GetUtcNow();
-            foreach (char c in text)
+            int index = 0;
+            while (index < text.Length)
             {
                 if (_bufferingStopped) break;
+                char c = text[index++];
+                if (c == AnsiTextSanitizer.MarkerStart)
+                {
+                    int end = text.IndexOf(AnsiTextSanitizer.MarkerEnd, index);
+                    if (end < 0) break;
+                    ApplyScreenMarkerLocked(text.AsSpan(index, end - index));
+                    index = end + 1;
+                    continue;
+                }
+                if (_screenMode)
+                {
+                    FeedScreenCharLocked(c);
+                    continue;
+                }
                 if (c == '\r')
                 {
                     _line.Clear();
@@ -447,7 +502,350 @@ public sealed class ChatTranscriptEngine
                 AppendRoutedLocked(overflow, newline: false);
                 _lastOutput = _time.GetUtcNow();
             }
+            if (_screenMode) RenderScreenLocked();
         }
+    }
+
+    /// <summary>
+    /// Applies one layout marker from the sanitizer to the terminal screen. The first
+    /// marker switches the engine from plain line routing to screen mirroring, because
+    /// cursor-addressed output only makes sense on a screen.
+    /// </summary>
+    private void ApplyScreenMarkerLocked(ReadOnlySpan<char> marker)
+    {
+        if (!_screenMode)
+        {
+            _screenMode = true;
+            _line.Clear();
+            _echoPending = false;
+        }
+        int colon = marker.IndexOf(':');
+        ReadOnlySpan<char> op = colon < 0 ? marker : marker[..colon];
+        ReadOnlySpan<char> args = colon < 0 ? ReadOnlySpan<char>.Empty : marker[(colon + 1)..];
+        switch (op)
+        {
+            case "pos":
+                if (TryArgs(args, out int row, out int col)) _screen.MoveTo(row - 1, col - 1);
+                break;
+            case "up": _screen.MoveRelative(-IntArg(args, 1), 0); break;
+            case "down": _screen.MoveRelative(IntArg(args, 1), 0); break;
+            case "right": _screen.MoveRelative(0, IntArg(args, 1)); break;
+            case "left": _screen.MoveRelative(0, -IntArg(args, 1)); break;
+            case "col": _screen.MoveColumn(IntArg(args, 1) - 1); break;
+            case "row": _screen.MoveRow(IntArg(args, 1) - 1); break;
+            case "eraseD": _screen.EraseDisplay(IntArg(args, 0)); break;
+            case "eraseL": _screen.EraseLine(IntArg(args, 0)); break;
+            case "eraseC": _screen.EraseChars(IntArg(args, 1)); break;
+            case "scrollU": _screen.ScrollUp(IntArg(args, 1)); break;
+            case "scrollD": _screen.ScrollDown(IntArg(args, 1)); break;
+            case "alt": _screen.AlternateScreen(); break;
+        }
+    }
+
+    private static bool TryArgs(ReadOnlySpan<char> args, out int first, out int second)
+    {
+        first = 1;
+        second = 1;
+        int comma = args.IndexOf(',');
+        if (comma < 0) return int.TryParse(args, out first);
+        return int.TryParse(args[..comma], out first) && int.TryParse(args[(comma + 1)..], out second);
+    }
+
+    private static int IntArg(ReadOnlySpan<char> args, int fallback)
+        => int.TryParse(args, out int value) && value > 0 ? value : fallback;
+
+    private void FeedScreenCharLocked(char c)
+    {
+        switch (c)
+        {
+            case '\r': _screen.CarriageReturn(); break;
+            case '\n': _screen.NewLine(); break;
+            default: _screen.Print(c); break;
+        }
+    }
+
+    /// <summary>
+    /// Rebuilds the transcript from the terminal screen: lines before the first prompt
+    /// are the collapsed history, and the lines after the prompt are the current answer
+    /// and its tool steps. The text is replaced in place, so ``Working (3m 12s …)`` and
+    /// other redrawn status lines update live instead of appending duplicates.
+    /// </summary>
+    private void RenderScreenLocked()
+    {
+        if (!_screenMode || _bufferingStopped) return;
+        var lines = _screen.AllLines();
+        if (!_sawUserPrompt)
+        {
+            SetHistoryTextLocked(string.Join("\n", lines));
+            return;
+        }
+
+        int promptRow = FindPromptRow(lines, _echoText);
+        int historyEnd = _initialHistoryCount >= 0
+            ? Math.Min(_initialHistoryCount, lines.Count)
+            : lines.Count;
+        int responseStart;
+        if (promptRow >= 0)
+        {
+            historyEnd = Math.Min(historyEnd, promptRow);
+            responseStart = promptRow + 1;
+            // A long prompt wraps onto following rows; skip those echo rows too.
+            string matched = NormalizeEchoLine(lines[promptRow]);
+            if (matched.Length < _echoText.Length)
+            {
+                string remaining = _echoText[matched.Length..].TrimStart();
+                while (responseStart < lines.Count && remaining.Length > 0)
+                {
+                    string next = NormalizeEchoLine(lines[responseStart]);
+                    if (next.Length == 0 || !remaining.StartsWith(next, StringComparison.Ordinal)) break;
+                    remaining = remaining[next.Length..].TrimStart();
+                    responseStart++;
+                }
+            }
+        }
+        else
+        {
+            responseStart = Math.Min(historyEnd, lines.Count);
+        }
+
+        int historyTake = Math.Max(0, Math.Min(historyEnd, lines.Count));
+        var historyLines = new List<string>(historyTake);
+        for (int i = 0; i < historyTake; i++) historyLines.Add(lines[i]);
+        SetHistoryTextLocked(string.Join("\n", historyLines));
+
+        int responseEnd = FindInputPlaceholder(lines, responseStart);
+        if (responseEnd < 0) responseEnd = lines.Count;
+        var responseLines = new List<string>(Math.Max(0, responseEnd - responseStart));
+        for (int i = responseStart; i < responseEnd; i++) responseLines.Add(lines[i]);
+        SyncScreenEntriesLocked(BuildScreenResponse(responseLines));
+    }
+
+    private void SetHistoryTextLocked(string text)
+    {
+        if (text.Length > MaximumEntryLength) text = text[..MaximumEntryLength];
+        EnsureHistoryLocked();
+        int index = IndexOf(_historyId);
+        if (index < 0) return;
+        var entry = _entries[index];
+        if (entry.Text == text) return;
+        UpdateEntryLocked(index, entry with { Text = text });
+    }
+
+    private static List<(ChatRole Role, string Text)> BuildScreenResponse(List<string> lines)
+    {
+        int start = 0;
+        int end = lines.Count;
+        while (start < end && lines[start].Trim().Length == 0) start++;
+        while (end > start && lines[end - 1].Trim().Length == 0) end--;
+        var desired = new List<(ChatRole Role, string Text)>();
+        ChatRole? role = null;
+        var text = new StringBuilder();
+        for (int i = start; i < end; i++)
+        {
+            ChatRole lineRole = IsToolLine(lines[i]) ? ChatRole.Tool : ChatRole.Assistant;
+            if (role is null || lineRole != role)
+            {
+                if (role is not null) desired.Add((role.Value, text.ToString()));
+                text.Clear();
+                role = lineRole;
+            }
+            else
+            {
+                text.Append('\n');
+            }
+            text.Append(lines[i]);
+        }
+        if (role is not null) desired.Add((role.Value, text.ToString()));
+        return desired;
+    }
+
+    private void SyncScreenEntriesLocked(List<(ChatRole Role, string Text)> desired)
+    {
+        int shared = Math.Min(_screenEntries.Count, desired.Count);
+        int cut = 0;
+        while (cut < shared && _screenEntries[cut].Role == desired[cut].Role) cut++;
+
+        for (int i = _screenEntries.Count - 1; i >= cut; i--)
+        {
+            var state = _screenEntries[i];
+            int index = IndexOf(state.Id);
+            if (index >= 0)
+            {
+                var removed = _entries[index];
+                _totalLength -= removed.Text.Length;
+                _entries.RemoveAt(index);
+                BumpAndQueueRemove(removed);
+            }
+            _screenEntries.RemoveAt(i);
+        }
+
+        var now = _time.GetUtcNow();
+        for (int i = 0; i < cut; i++)
+            UpdateScreenEntryLocked(i, desired[i].Role, desired[i].Text, i == desired.Count - 1, now);
+        for (int i = cut; i < desired.Count; i++)
+            AddScreenEntryLocked(desired[i].Role, desired[i].Text, i == desired.Count - 1, now);
+    }
+
+    private void UpdateScreenEntryLocked(int screenIndex, ChatRole role, string text, bool isLast, DateTimeOffset now)
+    {
+        var state = _screenEntries[screenIndex];
+        if (text.Length > MaximumEntryLength) text = text[..MaximumEntryLength];
+        int index = IndexOf(state.Id);
+        if (index < 0) return;
+        var entry = _entries[index];
+        bool changed = state.Text != text || entry.Text != text;
+        if (role == ChatRole.Tool)
+        {
+            if (isLast)
+            {
+                if (state.ToolState != ChatToolStepState.Running) changed = true;
+                state.StartedAt ??= now;
+                state.CompletedAt = null;
+                state.ToolState = ChatToolStepState.Running;
+            }
+            else if (state.ToolState == ChatToolStepState.Running)
+            {
+                state.CompletedAt = now;
+                state.ToolState = IsFailedStep(text) ? ChatToolStepState.Failed : ChatToolStepState.Done;
+                changed = true;
+            }
+        }
+        if (!changed) return;
+        state.Text = text;
+        var updated = entry with
+        {
+            Text = text,
+            Streaming = role == ChatRole.Assistant,
+            ToolState = role == ChatRole.Tool ? state.ToolState : entry.ToolState,
+            StartedAt = role == ChatRole.Tool ? state.StartedAt : entry.StartedAt,
+            CompletedAt = role == ChatRole.Tool ? state.CompletedAt : entry.CompletedAt
+        };
+        UpdateEntryLocked(index, updated);
+    }
+
+    private void AddScreenEntryLocked(ChatRole role, string text, bool isLast, DateTimeOffset now)
+    {
+        if (text.Length > MaximumEntryLength) text = text[..MaximumEntryLength];
+        var id = Guid.NewGuid();
+        ChatToolStepState tool = ChatToolStepState.None;
+        DateTimeOffset? started = null;
+        DateTimeOffset? completed = null;
+        if (role == ChatRole.Tool)
+        {
+            started = now;
+            if (isLast)
+            {
+                tool = ChatToolStepState.Running;
+            }
+            else
+            {
+                tool = IsFailedStep(text) ? ChatToolStepState.Failed : ChatToolStepState.Done;
+                completed = now;
+            }
+        }
+        else if (role == ChatRole.Assistant)
+        {
+            started = _turnStartedAt ?? now;
+        }
+        var entry = new ChatEntry(id, role, ChatDelivery.None, text, role == ChatRole.Assistant, false,
+            tool, started, completed);
+        AddEntryLocked(entry);
+        if (IndexOf(id) < 0) return;
+        _screenEntries.Add(new ScreenEntryState
+        {
+            Id = id,
+            Role = role,
+            Text = text,
+            ToolState = tool,
+            StartedAt = started,
+            CompletedAt = completed
+        });
+    }
+
+    private void CloseQuietScreenEntries(DateTimeOffset now)
+    {
+        foreach (var state in _screenEntries)
+        {
+            int index = IndexOf(state.Id);
+            if (index < 0) continue;
+            var entry = _entries[index];
+            if (entry.Role != ChatRole.Assistant || !entry.Streaming) continue;
+            if (now - _lastOutput < CompletionQuietWindow) continue;
+            UpdateEntryLocked(index, entry with
+            {
+                Streaming = false,
+                CompletedAt = entry.CompletedAt ?? now
+            });
+        }
+    }
+
+    private void CloseScreenEntries(bool completed)
+    {
+        var now = _time.GetUtcNow();
+        foreach (var state in _screenEntries)
+        {
+            int index = IndexOf(state.Id);
+            if (index < 0) continue;
+            var entry = _entries[index];
+            if (entry.Role == ChatRole.Assistant && entry.Streaming)
+            {
+                UpdateEntryLocked(index, entry with
+                {
+                    Streaming = false,
+                    CompletedAt = entry.CompletedAt ?? now
+                });
+            }
+            else if (entry.Role == ChatRole.Tool && entry.ToolState == ChatToolStepState.Running)
+            {
+                state.ToolState = completed
+                    ? (IsFailedStep(entry.Text) ? ChatToolStepState.Failed : ChatToolStepState.Done)
+                    : ChatToolStepState.Cancelled;
+                state.CompletedAt = now;
+                UpdateEntryLocked(index, entry with
+                {
+                    ToolState = state.ToolState,
+                    CompletedAt = now
+                });
+            }
+        }
+    }
+
+    private static int FindPromptRow(IReadOnlyList<string> lines, string echo)
+    {
+        if (echo.Length == 0) return -1;
+        for (int pass = 0; pass < 2; pass++)
+        {
+            for (int i = lines.Count - 1; i >= 0; i--)
+            {
+                string line = lines[i];
+                string trimmed = line.TrimStart();
+                bool glyph = trimmed.Length > 0 && trimmed[0] is '>' or '\u203A' or '\u276F' or '$';
+                if (pass == 0 && !glyph) continue;
+                string normalized = NormalizeEchoLine(line);
+                if (normalized.Length == 0) continue;
+                bool exact = string.Equals(normalized, echo, StringComparison.Ordinal);
+                bool wrapped = normalized.Length >= 12 && echo.StartsWith(normalized, StringComparison.Ordinal);
+                if (exact || wrapped) return i;
+            }
+        }
+        return -1;
+    }
+
+    private static int FindInputPlaceholder(IReadOnlyList<string> lines, int from)
+    {
+        for (int i = lines.Count - 1; i >= from; i--)
+        {
+            string trimmed = lines[i].TrimStart();
+            if (trimmed.Length == 0) continue;
+            if (trimmed[0] is not ('>' or '\u203A' or '\u276F')) continue;
+            string rest = trimmed[1..].Trim();
+            if (rest.Length == 0
+                || rest.StartsWith("Ask ", StringComparison.OrdinalIgnoreCase)
+                || rest.StartsWith("Try ", StringComparison.OrdinalIgnoreCase)
+                || rest.StartsWith("Type ", StringComparison.OrdinalIgnoreCase))
+                return i;
+        }
+        return -1;
     }
 
     private void FlushLineLocked(bool newline)
@@ -663,6 +1061,10 @@ public sealed class ChatTranscriptEngine
         _echoText = "";
         _bufferingStopped = false;
         _turnStartedAt = null;
+        _screenEntries.Clear();
+        _screen.Reset();
+        _screenMode = false;
+        _initialHistoryCount = -1;
         if (!emitReset) return;
         _revision++;
         _pending.Add(new ChatTranscriptDelta(ChatTranscriptChangeKind.Reset, null, _revision));
@@ -703,7 +1105,7 @@ public sealed class ChatTranscriptEngine
     private static string NormalizeEchoLine(string line)
     {
         string trimmed = line.Trim();
-        while (trimmed.Length > 0 && trimmed[0] is '>' or '$' or '\u23FA' or '\u25CF' or '\u23BF' or '\u276F')
+        while (trimmed.Length > 0 && trimmed[0] is '>' or '$' or '\u23FA' or '\u25CF' or '\u23BF' or '\u276F' or '\u203A')
             trimmed = trimmed[1..].TrimStart();
         return trimmed;
     }
