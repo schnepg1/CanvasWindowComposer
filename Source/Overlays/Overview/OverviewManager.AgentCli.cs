@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -11,6 +12,9 @@ namespace CanvasDesktop.Overlays;
 internal sealed partial class OverviewManager
 {
     private CanvasAgentIpcServer? _agentCliServer;
+    private KanbanAgentLinkStore? _kanbanLinks;
+
+    internal KanbanAgentLinkStore KanbanLinks => _kanbanLinks ??= new KanbanAgentLinkStore();
 
     internal CanvasAgentCliDispatcher CreateAgentCliDispatcher() =>
         new(new OverviewAgentCliHost(this));
@@ -239,6 +243,363 @@ internal sealed partial class OverviewManager
                     ignoreProjectSkills,
                     cardCount);
             }, cancellation);
+
+        public Task<IReadOnlyList<CliKanbanBoardSummary>> KanbanBoardsAsync(CancellationToken cancellation) =>
+            RunOnUiAsync(() =>
+            {
+                KanbanService kanban = RequireKanban();
+                IReadOnlyList<CliKanbanBoardSummary> boards = kanban.ListProjects()
+                    .Select(p => new CliKanbanBoardSummary(
+                        p.ProjectId, p.Name, p.Folder, p.BoardId,
+                        p.Total, p.Ready, p.Running, p.Review, p.Done, p.Blocked))
+                    .ToArray();
+                return boards;
+            }, cancellation);
+
+        public Task<CliKanbanListResult> KanbanListAsync(string? project, string? statusFilter, CancellationToken cancellation) =>
+            RunOnUiAsync(() =>
+            {
+                KanbanService kanban = RequireKanban();
+                Guid? projectId = kanban.ResolveProject(project);
+                if (projectId is null) throw ProjectNotFound();
+
+                KanbanBoardView? board = kanban.GetBoard(projectId.Value);
+                KanbanTaskStatus? filter = null;
+                if (!string.IsNullOrWhiteSpace(statusFilter))
+                {
+                    if (!Enum.TryParse(statusFilter.Trim(), ignoreCase: true, out KanbanTaskStatus parsedStatus))
+                        throw new ArgumentException($"Unknown kanban status '{statusFilter}'.");
+                    filter = parsedStatus;
+                }
+
+                KanbanAgentLinkStore store = owner.KanbanLinks;
+                IReadOnlyList<KanbanTaskView> boardTasks = board?.Tasks ?? Array.Empty<KanbanTaskView>();
+                CliKanbanTask[] tasks = boardTasks
+                    .Where(t => filter is null || t.Status == filter.Value)
+                    .Select(t => new CliKanbanTask(
+                        t.Id, t.Title, t.Status.ToString(), t.DependencyIds, t.UnmetDependencyIds,
+                        t.UpdatedAtUtc, MapLink(store.Get(t.Id))))
+                    .ToArray();
+
+                return new CliKanbanListResult(projectId.Value, board?.Id, tasks);
+            }, cancellation);
+
+        public async Task<CliKanbanClaimResult> KanbanClaimAsync(CliKanbanClaimArgs args, CancellationToken cancellation)
+        {
+            ClaimSeed seed = await RunOnUiAsync(() =>
+            {
+                KanbanService kanban = RequireKanban();
+                Guid? projectId = kanban.ResolveProject(args.Project);
+                if (projectId is null) throw ProjectNotFound();
+
+                Guid taskId = ParseRequiredGuid(args.TaskId, "task");
+                Guid? cardId = ResolveOptionalCardId(args.CardId);
+
+                KanbanResult transition = kanban.ExecutionTransition(projectId.Value, taskId, KanbanTaskStatus.Running);
+                if (!transition.Success)
+                    throw new InvalidOperationException(transition.Message);
+
+                string? inspectFolder = args.Worktree;
+                if (string.IsNullOrWhiteSpace(inspectFolder))
+                {
+                    if (cardId is Guid resolvedCard && owner._annotationDocument is not null)
+                    {
+                        CanvasAnnotation? card = owner._annotationDocument.Items.FirstOrDefault(i => i.Id == resolvedCard);
+                        inspectFolder = card?.AgentWorkingFolder;
+                    }
+                    if (string.IsNullOrWhiteSpace(inspectFolder))
+                    {
+                        WorkspaceZone? zone = owner._placeholderWorkspace!.Document.Zones
+                            .FirstOrDefault(z => z.Id == projectId.Value);
+                        inspectFolder = zone?.ProjectFolderPath;
+                    }
+                }
+
+                return new ClaimSeed(projectId.Value, taskId, cardId, inspectFolder,
+                    args.Branch, args.TemplateId, args.Role, args.Note);
+            }, cancellation).ConfigureAwait(false);
+
+            // Live session + git metadata are process/RPC/IO waits; resolve off the UI thread.
+            KanbanSessionLink? session = null;
+            string? warning = null;
+            if (seed.CardId is Guid liveCardId)
+            {
+                try
+                {
+                    HerdrSessions.Terminal? terminal = await owner.HerdrSessions.Find(liveCardId, cancellation).ConfigureAwait(false);
+                    if (terminal is not null && terminal.SessionKey is AgentSessionKey key)
+                        session = new KanbanSessionLink(key.CoreId, key.Address, key.CreatedMilliseconds, key.ProfileId);
+                }
+                catch (Exception ex) when (ex is HerdrException or IOException or TimeoutException or OperationCanceledException)
+                {
+                    warning = "Live agent session could not be resolved: " + ex.Message;
+                }
+            }
+
+            string? worktreePath = args.Worktree;
+            string? branch = seed.Branch;
+            if (!string.IsNullOrWhiteSpace(seed.InspectFolder))
+            {
+                GitWorktreeInfo git = GitWorktreeHelper.GetWorktreeInfo(seed.InspectFolder);
+                if (git.IsGitRepo)
+                {
+                    if (string.IsNullOrWhiteSpace(worktreePath) && git.IsWorktree)
+                        worktreePath = seed.InspectFolder;
+                    if (string.IsNullOrWhiteSpace(branch))
+                        branch = git.BranchName;
+                }
+            }
+
+            return await RunOnUiAsync(() =>
+            {
+                KanbanAgentLinkStore store = owner.KanbanLinks;
+                Guid? templateId = ParseOptionalGuid(seed.TemplateId, "template");
+                var link = new KanbanAgentLink(
+                    seed.TaskId, seed.ProjectId, seed.CardId, session,
+                    worktreePath, branch, templateId, seed.Role,
+                    KanbanTaskStatus.Running.ToString(), seed.Note, DateTimeOffset.UtcNow);
+                store.Upsert(link);
+                bool saved = store.Save();
+
+                string? resultWarning = warning;
+                if (!saved)
+                {
+                    string saveWarning = "Agent link was not saved: " + store.Status;
+                    resultWarning = string.IsNullOrWhiteSpace(resultWarning) ? saveWarning : resultWarning + " " + saveWarning;
+                }
+
+                return new CliKanbanClaimResult(
+                    seed.TaskId, KanbanTaskStatus.Running.ToString(), MapLink(link), saved, resultWarning);
+            }, cancellation).ConfigureAwait(false);
+        }
+
+        public Task<CliKanbanMoveResult> KanbanMoveAsync(CliKanbanMoveArgs args, CancellationToken cancellation) =>
+            RunOnUiAsync(() =>
+            {
+                KanbanService kanban = RequireKanban();
+                Guid taskId = ParseRequiredGuid(args.TaskId, "task");
+                Guid? cardId = ResolveOptionalCardId(args.CardId);
+
+                Guid? projectId = InferProjectId(kanban, owner.KanbanLinks, args.Project, taskId, cardId);
+                if (projectId is null) throw ProjectNotFound();
+
+                if (!Enum.TryParse(args.Status?.Trim(), ignoreCase: true, out KanbanTaskStatus target))
+                    throw new ArgumentException($"Unknown or invalid status '{args.Status}'. Use one of: backlog, ready, running, review, done, blocked, archived.");
+
+                KanbanBoardView? board = kanban.GetBoard(projectId.Value);
+                KanbanTaskView? currentTask = board?.Tasks.FirstOrDefault(t => t.Id == taskId);
+                if (currentTask is null)
+                    throw new InvalidOperationException("The selected task no longer exists.");
+
+                KanbanTaskStatus from = currentTask.Status;
+                KanbanResult result = KanbanRules.IsExecutionTransition(from, target)
+                    ? kanban.ExecutionTransition(projectId.Value, taskId, target)
+                    : kanban.MoveTask(projectId.Value, taskId, target, insertionIndex: 0);
+
+                if (!result.Success)
+                    throw new InvalidOperationException(result.Message);
+
+                CliKanbanLink? linkDto = null;
+                KanbanAgentLinkStore store = owner.KanbanLinks;
+                if (store.Get(taskId) is KanbanAgentLink existing)
+                {
+                    var updated = existing with
+                    {
+                        Status = target.ToString(),
+                        LastNote = args.Note ?? existing.LastNote,
+                        UpdatedAtUtc = DateTimeOffset.UtcNow
+                    };
+                    store.Upsert(updated);
+                    store.Save();
+                    linkDto = MapLink(updated);
+                }
+
+                return new CliKanbanMoveResult(
+                    taskId, from.ToString(), target.ToString(), from != target, linkDto, null);
+            }, cancellation);
+
+        public Task<CliKanbanLink?> KanbanLinkAsync(CliKanbanLinkArgs args, CancellationToken cancellation) =>
+            RunOnUiAsync(() =>
+            {
+                RequireKanban();
+                KanbanAgentLinkStore store = owner.KanbanLinks;
+
+                Guid? taskId = ParseOptionalGuid(args.TaskId, "task");
+                Guid? cardId = ResolveOptionalCardId(args.CardId);
+                if (taskId is null && cardId is null)
+                    throw new ArgumentException("Missing required argument '--task' or '--card'.");
+
+                KanbanAgentLink? existing = taskId is Guid t ? store.Get(t) : null;
+                existing ??= cardId is Guid c ? store.GetByCard(c) : null;
+                if (existing is null)
+                    throw new InvalidOperationException(
+                        "No agent link exists for this task/card yet. Run 'kanban claim' first to bind the project, card and worktree.");
+
+                Guid? templateId = ParseOptionalGuid(args.TemplateId, "template");
+                var updated = existing with
+                {
+                    WorktreePath = args.Worktree ?? existing.WorktreePath,
+                    Branch = args.Branch ?? existing.Branch,
+                    TemplateId = templateId ?? existing.TemplateId,
+                    Role = args.Role ?? existing.Role,
+                    Status = args.Status ?? existing.Status,
+                    LastNote = args.Note ?? existing.LastNote,
+                    UpdatedAtUtc = DateTimeOffset.UtcNow
+                };
+                store.Upsert(updated);
+                store.Save();
+                return MapLink(updated);
+            }, cancellation);
+
+        public async Task<CliKanbanSendHomeResult> KanbanSendHomeAsync(CliKanbanSendHomeArgs args, CancellationToken cancellation)
+        {
+            SendHomeSeed seed = await RunOnUiAsync(() =>
+            {
+                RequireKanban();
+                KanbanAgentLinkStore store = owner.KanbanLinks;
+                Guid cardId = ResolveRequiredCardId(args.CardId);
+                string cleanup = NormalizeCleanup(args.Cleanup);
+                KanbanAgentLink? link = store.GetByCard(cardId);
+                return new SendHomeSeed(cardId, cleanup, link?.WorktreePath, link?.Branch);
+            }, cancellation).ConfigureAwait(false);
+
+            var warnings = new List<string>();
+            bool sessionStopped = false;
+            try
+            {
+                HerdrSessions.Terminal? terminal = await owner.HerdrSessions.Find(seed.CardId, cancellation).ConfigureAwait(false);
+                if (terminal is { IsLive: true })
+                {
+                    await owner.HerdrSessions.StopAgent(seed.CardId, cancellation).ConfigureAwait(false);
+                    sessionStopped = true;
+                }
+            }
+            catch (Exception ex) when (ex is HerdrException or IOException or TimeoutException or OperationCanceledException)
+            {
+                warnings.Add("The live agent session could not be stopped: " + ex.Message);
+            }
+
+            bool confirmationRequired = false;
+            if (seed.Cleanup != "keep")
+            {
+                // P2 boundary: git worktree/branch removal, the dirty/unpushed safety planner and the
+                // WPF confirmation dialog are P4. No destructive git/worktree/branch operation runs here.
+                confirmationRequired = true;
+                warnings.Add("Worktree/branch cleanup is not available in this build (arrives in a later phase). " +
+                             "The agent session was stopped and its link marked, but no worktree or branch was removed.");
+            }
+
+            await RunOnUiAsync(() =>
+            {
+                KanbanAgentLinkStore store = owner.KanbanLinks;
+                if (store.GetByCard(seed.CardId) is KanbanAgentLink link)
+                {
+                    store.Upsert(link with
+                    {
+                        Status = "sent-home",
+                        LastNote = "Worker sent home; agent session stopped.",
+                        UpdatedAtUtc = DateTimeOffset.UtcNow
+                    });
+                    store.Save();
+                }
+                return true;
+            }, cancellation).ConfigureAwait(false);
+
+            return new CliKanbanSendHomeResult(
+                CardId: seed.CardId,
+                SessionStopped: sessionStopped,
+                SessionDeleted: false,
+                Cleanup: seed.Cleanup,
+                WorktreeRemoved: false,
+                BranchDeleted: false,
+                WorktreePath: seed.WorktreePath,
+                Branch: seed.Branch,
+                ConfirmationRequired: confirmationRequired,
+                Warnings: warnings);
+        }
+
+        private KanbanService RequireKanban()
+        {
+            if (owner._disposed || owner._placeholderWorkspace is null)
+                throw new InvalidOperationException("Workspace is not initialized.");
+            return owner._placeholderWorkspace.Kanban;
+        }
+
+        private Guid ResolveRequiredCardId(string? idOrName)
+        {
+            if (string.IsNullOrWhiteSpace(idOrName))
+                throw new ArgumentException("Missing required argument '--card'.");
+            if (owner._disposed || owner._annotationDocument is null)
+                throw new InvalidOperationException("Annotation document is not initialized.");
+            Guid desktop = owner._annotationDesktop();
+            CanvasAnnotation? card = ResolveAgentCard(owner._annotationDocument, desktop, idOrName)
+                ?? throw new KeyNotFoundException($"Agent card '{idOrName}' not found.");
+            return card.Id;
+        }
+
+        private Guid? ResolveOptionalCardId(string? idOrName) =>
+            string.IsNullOrWhiteSpace(idOrName) ? null : ResolveRequiredCardId(idOrName);
+
+        private static Guid ParseRequiredGuid(string? value, string argumentName)
+        {
+            if (!Guid.TryParse(value, out Guid id))
+                throw new ArgumentException($"Argument '--{argumentName}' must be a valid GUID.");
+            return id;
+        }
+
+        private static Guid? ParseOptionalGuid(string? value, string argumentName)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return null;
+            if (!Guid.TryParse(value, out Guid id))
+                throw new ArgumentException($"Argument '--{argumentName}' must be a valid GUID.");
+            return id;
+        }
+
+        private static Guid? InferProjectId(
+            KanbanService kanban, KanbanAgentLinkStore store, string? explicitProject,
+            Guid? taskId, Guid? cardId)
+        {
+            if (!string.IsNullOrWhiteSpace(explicitProject))
+                return kanban.ResolveProject(explicitProject);
+
+            KanbanAgentLink? link = null;
+            if (taskId is Guid t)
+                link = store.Get(t);
+            if (link is null && cardId is Guid c)
+                link = store.GetByCard(c);
+            return link?.ProjectId;
+        }
+
+        private static string NormalizeCleanup(string? cleanup)
+        {
+            string mode = string.IsNullOrWhiteSpace(cleanup) ? "keep" : cleanup.Trim().ToLowerInvariant();
+            if (mode is not ("keep" or "worktree" or "all"))
+                throw new ArgumentException($"Invalid --cleanup value '{cleanup}'. Use keep, worktree, or all.");
+            return mode;
+        }
+
+        private static InvalidOperationException ProjectNotFound() =>
+            new("The project is unavailable on this desktop. Reopen its board and try again.");
+
+        private static CliKanbanLink? MapLink(KanbanAgentLink? link)
+        {
+            if (link is null) return null;
+
+            CliKanbanSession? session = null;
+            if (link.Session is KanbanSessionLink s)
+                session = new CliKanbanSession(s.CoreId, s.Address, s.CreatedMilliseconds, s.ProfileId);
+
+            return new CliKanbanLink(
+                link.TaskId, link.ProjectId, link.AgentCardId, session,
+                link.WorktreePath, link.Branch, link.TemplateId, link.Role,
+                link.Status, link.LastNote, link.UpdatedAtUtc);
+        }
+
+        private sealed record ClaimSeed(
+            Guid ProjectId, Guid TaskId, Guid? CardId, string? InspectFolder,
+            string? Branch, string? TemplateId, string? Role, string? Note);
+
+        private sealed record SendHomeSeed(Guid CardId, string Cleanup, string? WorktreePath, string? Branch);
 
         private async Task<T> RunOnUiAsync<T>(Func<T> action, CancellationToken cancellation)
         {

@@ -128,3 +128,67 @@ Options:
 ```powershell
 CanvasDesktop.exe --cli team create --name "Release Squad" --templates "Architect,Code Reviewer" --skills "git-workflow"
 ```
+
+## Kanban agent orchestration
+
+Workers move their own Kanban cards over the same pipe. `Running` is an agent-execution state: the manual UI cannot enter or leave it, but the privileged `kanban` verbs can. The board task status is always authoritative; the sidecar link only records agent/session/worktree metadata.
+
+**Project targeting (`--project`):** pass the regular project zone id OR the canonical main-repo `ProjectFolderPath`. A `team create` mission/pod creates a **mission zone** that Kanban project listing excludes — do not pass a worker's linked `agent/<task>` worktree path as `--project`; that path is sidecar metadata, not the project identity. Resolve the regular zone with `kanban boards`.
+
+### `kanban boards`
+List regular projects on the active desktop, their board id, folder, status counts, and Ready tasks. Read-only.
+```powershell
+CanvasDesktop.exe --cli kanban boards
+```
+
+### `kanban list`
+List one board's tasks (dependencies, unmet prerequisites, timestamps) joined to agent links.
+Options:
+- `--project <zone-id|main-repo-folder>` (required).
+- `--status <backlog|ready|running|review|done|blocked|archived>` (optional filter).
+```powershell
+CanvasDesktop.exe --cli kanban list --project "G:\Coding\Projects\Canvas\CanvasWindowComposer" --status ready
+```
+
+### `kanban claim`
+Privileged `Ready -> Running`. Re-checks that every prerequisite is Done, then upserts the agent link. The live session and worktree/branch are resolved host-side from the worker card; workers do not assert session-core/address/created ids.
+Options:
+- `--task <id>` (required).
+- `--project <zone-id|folder>` (required on first claim; the link records it for later verbs).
+- `--card <id-or-name>` (worker agent card).
+- `--worktree <path>`, `--branch <name>`, `--template <id>`, `--role <programmer|reviewer|merger>`, `--note <text>` (optional overrides/metadata).
+```powershell
+CanvasDesktop.exe --cli kanban claim --task <task-guid> --project <zone-guid> --card <worker-card> --worktree "G:\wt\agent-task" --branch "agent/task" --role programmer
+```
+A failed claim (unmet prerequisites, invalid transition, project not found) returns `"ok": false` with a user-safe message.
+
+### `kanban move`
+Move a task. Execution-owned pairs route to the privileged API (`Ready->Running`, `Running->Review`, `Running->Blocked`, `Review->Running`); everything else uses the normal manual move (notably `Review->Done` after approval+merge, and `Review/Blocked->Ready`).
+Options:
+- `--task <id>` (required), `--status <review|blocked|ready|done|running>` (required).
+- `--project <zone-id|folder>` (optional; inferred from the existing link when omitted).
+- `--card <id-or-name>`, `--note <text>` (optional).
+```powershell
+CanvasDesktop.exe --cli kanban move --task <task-guid> --status review --note "Implemented; fast tests green."
+```
+If the response error says the change is **"in memory; not saved"** (`PersistenceFailed`), the move and any `Changed` notification already happened — retry/alert rather than assuming a rollback. `ProjectNotFound` means the zone/folder is not an active regular project (mission zones and linked worktree paths are not projects).
+
+### `kanban link`
+Upsert session/worktree/branch/role/status/note onto the existing link without a board move. At least one of `--task` or `--card` is required; the link must already exist from `kanban claim` (there is no `--project` on this verb).
+Options: `--task <id>` or `--card <id-or-name>`; optional `--worktree`, `--branch`, `--template`, `--role`, `--status`, `--note`.
+```powershell
+CanvasDesktop.exe --cli kanban link --task <task-guid> --role reviewer --status review
+```
+
+### `kanban send-home`
+Stop the worker's live agent session and mark its link `sent-home`. Default `--cleanup keep` performs no file or branch deletion.
+Options:
+- `--card <id-or-name>` (required).
+- `--cleanup <keep|worktree|all>` (default `keep`). In this build, `worktree`/`all` report `confirmationRequired: true` with a warning: git worktree/branch removal and the dirty/unpushed safety gate arrive in a later phase; **no worktree or branch is deleted now**.
+- `--force` (parsed; reserved for the later dirty/unpushed confirmation gate).
+```powershell
+CanvasDesktop.exe --cli kanban send-home --card <worker-card>
+```
+
+### Lifecycle summary
+Orchestrator selects dependency-ready Ready tasks (`kanban boards`/`kanban list`), spawns isolated `agent/<task>` workers, and each worker runs `kanban claim` (`Ready->Running`), implements + fast-tests, then `kanban move --status review` (`Running->Review`). Reviewer changes-requested returns `Review->Running` (privileged re-claim); approval + merge completes `Review->Done` via the manual path. Failure/blocked goes `Running->Blocked`; releasing a claim without handoff is `Running->Blocked` then manual `Blocked->Ready` (there is no direct `Running->Ready`).

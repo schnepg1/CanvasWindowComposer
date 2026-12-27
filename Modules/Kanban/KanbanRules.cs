@@ -37,6 +37,20 @@ public static class KanbanRules
         _ => NoTransitions
     };
 
+    // Privileged agent-execution allowlist. This is the ONLY path that enters or leaves Running.
+    // It is deliberately separate from the manual matrix above: manual callers remain locked out
+    // of Running, while the agent control plane (claim/handoff/block/re-claim) uses this map.
+    private static readonly IReadOnlyDictionary<KanbanTaskStatus, IReadOnlySet<KanbanTaskStatus>> ExecutionTransitions =
+        new Dictionary<KanbanTaskStatus, IReadOnlySet<KanbanTaskStatus>>
+        {
+            [KanbanTaskStatus.Ready] = new HashSet<KanbanTaskStatus> { KanbanTaskStatus.Running },
+            [KanbanTaskStatus.Running] = new HashSet<KanbanTaskStatus> { KanbanTaskStatus.Review, KanbanTaskStatus.Blocked },
+            [KanbanTaskStatus.Review] = new HashSet<KanbanTaskStatus> { KanbanTaskStatus.Running },
+        };
+
+    public static bool IsExecutionTransition(KanbanTaskStatus from, KanbanTaskStatus to) =>
+        ExecutionTransitions.TryGetValue(from, out var targets) && targets.Contains(to);
+
     public static KanbanBoard Clone(KanbanBoard board)
     {
         ArgumentNullException.ThrowIfNull(board);

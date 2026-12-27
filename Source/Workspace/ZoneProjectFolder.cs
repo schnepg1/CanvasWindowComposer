@@ -7,10 +7,19 @@ namespace CanvasDesktop.Workspace;
 // Shared persisted contract: ProjectFolderPath is independent of mission working folders.
 internal static class ZoneProjectFolder
 {
-    internal static bool ValidPath(string path) => !string.IsNullOrWhiteSpace(path)
+    internal static bool ValidPath(string? path) => !string.IsNullOrWhiteSpace(path)
         && path.Length <= 32767 && path.IndexOf('\0') < 0 && Path.IsPathFullyQualified(path);
 
     private static string Normalize(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+
+    // Shared normalization for callers holding an untrusted folder string (CLI --project, zone
+    // matching). Returns null for missing/relative/invalid paths instead of throwing.
+    internal static string? NormalizeOrNull(string? path)
+    {
+        if (!ValidPath(path)) return null;
+        try { return Normalize(path!); }
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException) { return null; }
+    }
 
     private static bool Matches(string? left, string right)
     {
@@ -25,10 +34,9 @@ internal static class ZoneProjectFolder
     {
         folder = null;
         var zone = document.Zones.FirstOrDefault(z => z.Id == zoneId && z.DesktopId == desktop);
-        if (zone == null || zone.IsTemporaryArea || zone.IsMission || !ValidPath(path)) return false;
-        string normalized;
-        try { normalized = Normalize(path); }
-        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException) { return false; }
+        if (zone == null || zone.IsTemporaryArea || zone.IsMission) return false;
+        string? normalized = NormalizeOrNull(path);
+        if (normalized == null) return false;
         var item = document.Items.Where(i => i.DesktopId == desktop && i.IsFolder && Matches(i.Target, normalized)
                 && isPlaceholder(i.Id))
             .OrderByDescending(i => zone.ItemIds.Contains(i.Id)).FirstOrDefault();
