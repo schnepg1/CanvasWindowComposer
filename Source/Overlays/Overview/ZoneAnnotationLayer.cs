@@ -45,6 +45,8 @@ internal sealed class ZoneAnnotationLayer : IOverviewAnnotationLayer
             }
             return;
         }
+        // Below the title-only threshold saved zones keep only their centered title.
+        if (presentation is { IsTitleOnly: true } && !preview) return;
         if (!rect.IntersectsWith(new Rect(context.Size))) return;
         var brush = new SolidColorBrush(color);
         var pen = CreateZonePen(brush, preview, temporary, isSelected, mission);
@@ -116,14 +118,15 @@ internal sealed class ZoneAnnotationLayer : IOverviewAnnotationLayer
                 left = 21;
             }
         }
-        double horizontalPad = centered ? 8 : left;
+        double textLeft = centered ? 4 : left;
+        double textRightPad = centered ? 4 : 8;
         var text = context.Text(name, active.FontSize, Brushes.White);
-        text.MaxTextWidth = Math.Max(1, label.Width - horizontalPad - 8);
+        text.MaxTextWidth = Math.Max(1, label.Width - textLeft - textRightPad);
         text.MaxTextHeight = Math.Max(16, label.Height - 6);
         text.Trimming = TextTrimming.CharacterEllipsis;
         if (centered) text.TextAlignment = TextAlignment.Center;
-        double textY = centered ? labelY + Math.Max(2, (label.Height - text.Height) / 2.0) : labelY + 5;
-        dc.DrawText(text, new Point(labelX + (centered ? 4 : left), textY));
+        double textY = centered ? labelY + Math.Max(0, (label.Height - text.Height) / 2.0) : labelY + 5;
+        dc.DrawText(text, new Point(labelX + textLeft, textY));
         dc.Pop();
     }
 

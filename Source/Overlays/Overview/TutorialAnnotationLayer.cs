@@ -14,7 +14,7 @@ internal sealed class TutorialAnnotationLayer(Func<TutorialPersistence.DesktopNo
     public void Draw(DrawingContext dc,OverviewAnnotationContext context)
     {
         var current=notes();
-        if(!visible() || current is not { Visible:true }) return;
+        if(!visible() || current is not { Visible:true } || OverviewZoomDefaults.IsTitleOnlyZoom(context.View.Zoom)) return;
         var layout=current.Layout;
         if(!ReferenceEquals(layout,_layout) || _dpi!=context.Dpi.PixelsPerDip) { _artwork.Clear();_layout=layout;_dpi=context.Dpi.PixelsPerDip; }
         foreach(var item in layout.Items)

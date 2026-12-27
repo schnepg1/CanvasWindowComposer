@@ -15,7 +15,11 @@ internal readonly record struct ZoneLabelPresentation(
     double FontSize,
     bool ShowMetadata,
     bool IsMicroBeacon,
-    ZoneLabelRect BeaconDipRect);
+    ZoneLabelRect BeaconDipRect)
+{
+    public bool IsTitleOnly { get; init; }
+    public bool HidesContents => IsMicroBeacon || IsTitleOnly;
+}
 
 /// <summary>Shared physical-pixel layout for rendering and hit testing zone headers.</summary>
 internal static class ZoneLabelLayout
@@ -51,7 +55,8 @@ internal static class ZoneLabelLayout
 
         double projW = width / dpiX;
         double projH = height / dpiY;
-        bool isMicroBeacon = IsMicroBeacon(projW, projH);
+        bool titleOnly = OverviewZoomDefaults.IsTitleOnlyZoom(view.Zoom);
+        bool isMicroBeacon = !titleOnly && IsMicroBeacon(projW, projH);
 
         double beaconW = isMicroBeacon ? Math.Max(projW, OverviewZoomDefaults.ZoneMicroBeaconMinSize) : projW;
         double beaconH = isMicroBeacon ? Math.Max(projH, OverviewZoomDefaults.ZoneMicroBeaconMinSize) : projH;
@@ -63,12 +68,34 @@ internal static class ZoneLabelLayout
             beaconW,
             beaconH);
 
+        if (titleOnly)
+        {
+            // Below the title-only threshold the zone shows only its centered title.
+            // Freeze the title layout at the threshold and scale it with the zone
+            // rectangle so the full title stays together while zooming out.
+            double anchorZoom = OverviewZoomDefaults.ZoneTitleOnlyZoom;
+            double inverseScale = anchorZoom / view.Zoom;
+            double scale = view.Zoom / anchorZoom;
+            double anchorW = width * inverseScale;
+            double anchorH = height * inverseScale;
+            double anchorPillW = Math.Max(24.0 * dpiX,
+                anchorW * OverviewZoomDefaults.ZoneCenteredTitleWidthFraction);
+            double anchorPillH = Math.Clamp(anchorH * 0.45, 24.0 * dpiY, 36.0 * dpiY);
+            double pillW = anchorPillW * scale;
+            double pillH = anchorPillH * scale;
+            double pillX = x + (width - pillW) / 2.0;
+            double pillY = y + (height - pillH) / 2.0;
+            double titleFontSize = OverviewZoomDefaults.ZoneCenteredTitleBaseFontSize * scale;
+            return new ZoneLabelPresentation(new ZoneLabelRect(pillX, pillY, pillW, pillH),
+                1.0, 1.0, titleFontSize, false, false, beaconDipRect) { IsTitleOnly = true };
+        }
+
         if (projW >= OverviewZoomDefaults.ZoneCenterTransitionMaxWidth)
         {
             double labelX = Math.Max(4 * dpiX, x + 10 * dpiX);
             double labelY = y - 34 * dpiY;
             if (labelY + 28 * dpiY <= 0) return null;
-            var header = new ZoneLabelRect(labelX, labelY, Math.Min(284 * dpiX, width - 16 * dpiX), 28 * dpiY);
+            var header = new ZoneLabelRect(labelX, labelY, Math.Min(284 * dpiX, width - 8 * dpiX), 28 * dpiY);
             return new ZoneLabelPresentation(header, 0.0, 1.0, 13.0, true, false, beaconDipRect);
         }
 
@@ -87,10 +114,10 @@ internal static class ZoneLabelLayout
 
         double topX = Math.Max(4.0 * dpiX, x + 10.0 * dpiX);
         double topY = y - 34.0 * dpiY;
-        double topW = Math.Max(24.0 * dpiX, Math.Min(284.0 * dpiX, width - 16.0 * dpiX));
+        double topW = Math.Max(24.0 * dpiX, Math.Min(284.0 * dpiX, width - 8.0 * dpiX));
         double topH = 28.0 * dpiY;
 
-        double centerW = Math.Max(24.0 * dpiX, width * 0.86);
+        double centerW = Math.Max(24.0 * dpiX, width * OverviewZoomDefaults.ZoneCenteredTitleWidthFraction);
         double centerH = Math.Clamp(height * 0.45, 24.0 * dpiY, 36.0 * dpiY);
         double centerX = x + (width - centerW) / 2.0;
         double centerY = y + (height - centerH) / 2.0;

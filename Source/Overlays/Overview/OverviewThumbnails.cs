@@ -596,9 +596,13 @@ internal sealed class OverviewThumbnails
     /// </summary>
     private void ComputeTarget(CanvasCamera camera)
     {
-        foreach (var kv in _scratchTargetByPass)
-            kv.Value.Clear();
-
+                foreach (var kv in _scratchTargetByPass)
+            kv.Value.Clear();
+
+        // Below the title-only zoom, windows are represented by their project
+        // title only. Drop native thumbnails so no card rectangles remain.
+        if (OverviewZoomDefaults.IsTitleOnlyZoom(camera.Zoom)) return;
+
         double zoom = camera.Zoom;
         double camX = camera.X;
         double camY = camera.Y;

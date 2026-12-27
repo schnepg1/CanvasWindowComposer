@@ -50,6 +50,7 @@ internal sealed class MissionCardLayer(
 
     public void Draw(DrawingContext dc, OverviewAnnotationContext context)
     {
+        if (OverviewZoomDefaults.IsTitleOnlyZoom(context.View.Zoom)) return;
         var items = cards().ToArray();
         var runtime = context.Frame.AgentRuntime;
         _chrome.PruneTelemetry(items);

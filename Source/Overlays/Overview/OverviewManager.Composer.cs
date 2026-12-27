@@ -164,7 +164,7 @@ internal sealed class ComposerPreviewLayer(Func<bool> visible) : IOverviewAnnota
     }
     public void Draw(System.Windows.Media.DrawingContext dc, OverviewAnnotationContext context)
     {
-        if (_layer == null || !visible()) return;
+        if (_layer == null || !visible() || OverviewZoomDefaults.IsTitleOnlyZoom(context.View.Zoom)) return;
         dc.PushOpacity(.6); _layer.Draw(dc, context); dc.Pop();
     }
 }

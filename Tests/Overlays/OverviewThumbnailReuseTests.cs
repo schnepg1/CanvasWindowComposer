@@ -44,6 +44,25 @@ public class OverviewThumbnailReuseTests
         public void Dispose() { Thumbnails.Hide(); Pass.Dispose(); }
     }
 
+    [Fact]
+    public void TitleOnlyZoomUnregistersWindowThumbnailsAndRestoresAboveThreshold()
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            using var h = new Rig();
+            h.Add(1);
+            h.Target(1);
+            Assert.Contains((IntPtr)1, h.ApplicationSources);
+
+            h.Camera.SetTo(0, 0, OverviewZoomDefaults.ZoneTitleOnlyZoom);
+            h.Thumbnails.Reconcile();
+            Assert.DoesNotContain((IntPtr)1, h.ApplicationSources);
+            Assert.DoesNotContain((IntPtr)1, h.Dwm.VisibleSources);
+
+            h.Camera.SetTo(0, 0, 0.03);
+            h.Thumbnails.Reconcile();
+            Assert.Contains((IntPtr)1, h.ApplicationSources);
+        });
+
     [Theory]
     [InlineData(false, false, 18, 16, 67, 53)]
     [InlineData(false, true, 15, 15, 75, 60)]

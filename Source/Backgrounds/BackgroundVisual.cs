@@ -39,6 +39,7 @@ internal sealed class BackgroundVisual(BackgroundImageCache images)
                 double bh = Math.Max(rect.Height, OverviewZoomDefaults.ZoneMicroBeaconMinSize);
                 rect = new Rect(rect.X + (rect.Width - bw) / 2.0, rect.Y + (rect.Height - bh) / 2.0, bw, bh);
             }
+            if(item.ZoneId != null && OverviewZoomDefaults.IsTitleOnlyZoom(view.Zoom)) continue;
             if(!visible.IntersectsWith(rect) || item.Opacity<=0) continue;
             var image=images.TryGet(item.AssetId,lowQuality || Math.Max(rect.Width,rect.Height)*Math.Max(view.DpiX,view.DpiY)<=1024)
                 ?? images.GetResident(item.AssetId);

@@ -23,6 +23,10 @@ internal static class OverviewZoomDefaults
     public const double ZoneCenterTransitionMinWidth = 140.0;
     public const double ZoneTitleFadeStartWidth = 70.0;
     public const double ZoneTitleFadeEndWidth = 48.0;
+    public const double ZoneTitleOnlyZoom = 0.02;
+    public static bool IsTitleOnlyZoom(double zoom) => zoom <= ZoneTitleOnlyZoom;
+    public const double ZoneCenteredTitleWidthFraction = 0.96;
+    public const double ZoneCenteredTitleBaseFontSize = 16.5;
     public const double ZoneMicroBeaconThreshold = 48.0;
     public const double ZoneMicroBeaconMinSize = 14.0;
 

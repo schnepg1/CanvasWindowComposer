@@ -68,7 +68,7 @@ internal sealed class CanvasAnnotationLayer(AnnotationDocument document, Annotat
 
     public void Draw(DrawingContext dc, OverviewAnnotationContext context)
     {
-        if (!visible()) return;
+        if (!visible() || OverviewZoomDefaults.IsTitleOnlyZoom(context.View.Zoom)) return;
         // Camera movement only changes transforms; keep expensive text layout out of that path.
         if (_revision != document.Revision) { _artwork.Clear(); _pills.Clear(); _revision=document.Revision; }
         var preview = tool.Preview;
@@ -88,7 +88,7 @@ internal sealed class CanvasAnnotationLayer(AnnotationDocument document, Annotat
                     || (item.TargetId is { } tid && document.Items.Any(a => a.Id == tid && a.InInventory)))
                     continue;
                 if (context.Frame.Zones.Any(z => Contains(z.Bounds, item.A) && Contains(z.Bounds, item.B)
-                    && ZoneLabelLayout.GetPresentation(z.Bounds, context.View) is { IsMicroBeacon: true }))
+                    && ZoneLabelLayout.GetPresentation(z.Bounds, context.View) is { HidesContents: true }))
                     continue;
             }
             var projected = context.View.WorldToDip(item.Bounds);

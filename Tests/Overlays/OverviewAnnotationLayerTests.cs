@@ -13,6 +13,45 @@ public class OverviewAnnotationLayerTests
             => dc.DrawRectangle(Brushes.Red, null, new Rect(0, 0, context.Size.Width, context.Size.Height));
     }
 
+    private sealed class AnimatedFillLayer : IOverviewAnnotationLayer
+    {
+        public int Draws { get; private set; }
+        public bool HasAnimatedContent => true;
+        public void Draw(DrawingContext dc, OverviewAnnotationContext context)
+        {
+            Draws++;
+            dc.DrawRectangle(Brushes.Red, null, new Rect(0, 0, context.Size.Width, context.Size.Height));
+        }
+    }
+
+    [Fact]
+    public void TitleOnlyZoomSkipsDrawingLayersAndStopsAnimation()
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            var layer = new AnimatedFillLayer();
+            var surface = new OverviewAnnotationSurface();
+            surface.SetDrawingLayers([layer]);
+            void Render(double zoom)
+            {
+                var card = new PlaceholderAnnotation((IntPtr)1, "Card",
+                    new WorldRect { X = 10, Y = 10, W = 50, H = 50 }, Opacity: 1, IsActiveWindow: true);
+                surface.Update(OverviewAnnotationSnapshot.Create([], 0, 0, zoom, new(0, 0, 200, 120),
+                    null, false, placeholders: [card], showHints: false));
+                surface.Measure(new Size(200, 120)); surface.Arrange(new Rect(0, 0, 200, 120));
+                surface.UpdateLayout();
+                var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(200, 120, 96, 96, PixelFormats.Pbgra32);
+                bitmap.Render(surface);
+            }
+
+            Render(0.02);
+            Assert.Equal(0, layer.Draws);
+            Assert.False(surface.HasAnimatedFrameContent);
+
+            Render(0.03);
+            Assert.Equal(1, layer.Draws);
+            Assert.True(surface.HasAnimatedFrameContent);
+        });
+
     [Fact]
     public void DrawingLayerPaintsAboveCardsAndBelowTheHudAndCanBeDetached()
         => WorkspaceViewTests.OnSta(() =>

@@ -12,7 +12,8 @@ internal sealed partial class OverviewManager
     {
         public void Draw(DrawingContext dc, OverviewAnnotationContext context)
         {
-            if (owner.CurrentMode != OverviewMode.Zooming || owner.IsStartupIntroActive) return;
+            if (owner.CurrentMode != OverviewMode.Zooming || owner.IsStartupIntroActive
+                || OverviewZoomDefaults.IsTitleOnlyZoom(context.View.Zoom)) return;
             bool hasInteraction = owner._interactMode || owner._windowInteraction.Active || owner._peekWindow != null;
             bool hasResize = owner._hoveredResizeWindow != IntPtr.Zero || owner._tools.Kind == CanvasInteractionKind.WindowResize;
             if (!hasInteraction && !hasResize) return;

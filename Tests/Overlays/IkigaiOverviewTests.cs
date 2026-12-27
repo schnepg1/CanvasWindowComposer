@@ -95,7 +95,7 @@ public class IkigaiOverviewTests
     }
 
     [Fact]
-    public void IkigaiOverviewLayerRendersOnlyWhenVisibleAndBelowActivationZoom()
+    public void IkigaiOverviewLayerStaysHiddenAtTitleOnlyZoom()
         => WorkspaceViewTests.OnSta(() =>
         {
             bool visible = true;
@@ -123,7 +123,8 @@ public class IkigaiOverviewTests
                 return false;
             }
 
-            Assert.True(HasNonTransparentPixels(Render(0.005)));
+            // The diagram is only active below 1%, which is inside the <=2% title-only range.
+            Assert.False(HasNonTransparentPixels(Render(0.005)));
             Assert.False(HasNonTransparentPixels(Render(0.02)));
 
             visible = false;
@@ -178,19 +179,19 @@ public class IkigaiOverviewTests
     }
 
     [Fact]
-    public void BeaconTooltipAndDragReadoutShowIkigaiCategoryWhenEnabled()
+    public void BeaconTooltipShowsAtBeaconZoomAndMatchesDragReadout()
         => WorkspaceViewTests.OnSta(() =>
         {
-            var zone = new ZoneView(Guid.NewGuid(), "Alpha", "#60A5FA", new WorldRect { X = -1000, Y = -1000, W = 2000, H = 2000 }, MemberCount: 3);
+            var zone = new ZoneView(Guid.NewGuid(), "Alpha", "#60A5FA", new WorldRect { X = 0, Y = 0, W = 2000, H = 2000 }, MemberCount: 3);
             var surface = new OverviewAnnotationSurface();
 
-            byte[] Render(bool showIkigai, bool dragged)
+            byte[] Render(bool hovered, bool dragged)
             {
-                var frame = OverviewAnnotationSnapshot.Create([zone], -80_000, -60_000, 0.005,
+                var frame = OverviewAnnotationSnapshot.Create([zone], 0, 0, 0.021,
                     new(0, 0, 800, 600), null, false, showHints: false) with
                 {
-                    ShowIkigai = showIkigai,
-                    HoveredBeaconZoneId = dragged ? null : zone.Id,
+                    ShowIkigai = true,
+                    HoveredBeaconZoneId = hovered ? zone.Id : null,
                     DraggedBeacon = dragged ? (zone.Id, zone.Bounds) : null,
                 };
                 surface.Update(frame);
@@ -204,31 +205,20 @@ public class IkigaiOverviewTests
                 return pixels;
             }
 
-            var withoutIkigai = Render(showIkigai: false, dragged: false);
-            var withIkigaiHover = Render(showIkigai: true, dragged: false);
-            var withIkigaiDrag = Render(showIkigai: true, dragged: true);
+            var idle = Render(hovered: false, dragged: false);
+            var hoveredBeacon = Render(hovered: true, dragged: false);
+            var draggedBeacon = Render(hovered: false, dragged: true);
 
-            Assert.False(withoutIkigai.AsSpan().SequenceEqual(withIkigaiHover));
-            Assert.True(withIkigaiHover.AsSpan().SequenceEqual(withIkigaiDrag));
+            Assert.False(idle.AsSpan().SequenceEqual(hoveredBeacon));
+            Assert.True(hoveredBeacon.AsSpan().SequenceEqual(draggedBeacon));
         });
 
     [Fact]
-    public void CanvasZoomControlsFormatsSubOnePercentWithOneDecimal()
+    public void DockZoomLabelFormatsSubOnePercentWithOneDecimal()
     {
-        using var controls = new CanvasZoomControls();
-        var zoomField = typeof(CanvasZoomControls).GetField("_zoom", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var zoomButton = Assert.IsType<Button>(zoomField.GetValue(controls));
-
-        controls.UpdateZoom(0.002);
-        Assert.Equal("0.2%", zoomButton.Text);
-
-        controls.UpdateZoom(0.005);
-        Assert.Equal("0.5%", zoomButton.Text);
-
-        controls.UpdateZoom(0.01);
-        Assert.Equal("1%", zoomButton.Text);
-
-        controls.UpdateZoom(1.0);
-        Assert.Equal("100%", zoomButton.Text);
+        Assert.Equal("0.2%", UnifiedDockControl.FormatZoom(0.002));
+        Assert.Equal("0.5%", UnifiedDockControl.FormatZoom(0.005));
+        Assert.Equal("1%", UnifiedDockControl.FormatZoom(0.01));
+        Assert.Equal("100%", UnifiedDockControl.FormatZoom(1.0));
     }
 }

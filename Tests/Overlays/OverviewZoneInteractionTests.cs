@@ -106,12 +106,22 @@ public class OverviewZoneInteractionTests
         Assert.InRange(fading.TitleOpacity, 0.05, 0.95);
         Assert.False(fading.IsMicroBeacon);
 
-        // Micro-beacon (projW = 2000 * 0.002 = 4, projH = 2.4): clamped to >= 14 DIPs, title hidden
-        var beacon = ZoneLabelLayout.GetPresentation(zone, new CanvasViewTransform(0, 0, 0.002, monitor, 1, 1))!.Value;
-        Assert.True(beacon.IsMicroBeacon);
-        Assert.Equal(0.0, beacon.TitleOpacity);
-        Assert.True(beacon.BeaconDipRect.Width >= OverviewZoomDefaults.ZoneMicroBeaconMinSize);
-        Assert.True(beacon.BeaconDipRect.Height >= OverviewZoomDefaults.ZoneMicroBeaconMinSize);
+        // At 2% zoom the centered title layout is frozen and scaled with the zone rectangle.
+        var titleOnlyStart = ZoneLabelLayout.GetPresentation(zone, new CanvasViewTransform(0, 0, 0.02, monitor, 1, 1))!.Value;
+        Assert.False(titleOnlyStart.IsMicroBeacon);
+        Assert.Equal(1.0, titleOnlyStart.CenterProgress);
+        Assert.Equal(1.0, titleOnlyStart.TitleOpacity);
+        Assert.False(titleOnlyStart.ShowMetadata);
+        Assert.Equal(OverviewZoomDefaults.ZoneCenteredTitleBaseFontSize, titleOnlyStart.FontSize, 3);
+
+        // Below 2% only the centered title remains and it shrinks with the rectangle.
+        var titleOnly = ZoneLabelLayout.GetPresentation(zone, new CanvasViewTransform(0, 0, 0.002, monitor, 1, 1))!.Value;
+        Assert.False(titleOnly.IsMicroBeacon);
+        Assert.Equal(1.0, titleOnly.CenterProgress);
+        Assert.Equal(1.0, titleOnly.TitleOpacity);
+        Assert.Equal(titleOnlyStart.FontSize / 10, titleOnly.FontSize, 3);
+        Assert.Equal(titleOnlyStart.Rect.Width / 10, titleOnly.Rect.Width, 3);
+        Assert.Equal(titleOnlyStart.Rect.Height / 10, titleOnly.Rect.Height, 3);
     }
 
     [Fact]
@@ -131,11 +141,11 @@ public class OverviewZoneInteractionTests
     }
 
     [Fact]
-    public void ZoneMicroBeaconRendersAtMinimumZoom()
+    public void ZoneTitleOnlyRendersAtMinimumZoom()
         => WorkspaceViewTests.OnSta(() =>
         {
             var zone = new ZoneView(Guid.NewGuid(), "Project Atlas", "#60A5FA",
-                new WorldRect { X = 1000, Y = 1000, W = 2000, H = 1200 }, MemberCount: 4);
+                new WorldRect { X = 1000, Y = 1000, W = 4000, H = 2400 }, MemberCount: 4);
             var surface = new OverviewAnnotationSurface();
             surface.Update(OverviewAnnotationSnapshot.Create([zone], 0, 0, OverviewCamera.ZoomMin,
                 new(0, 0, 400, 300), null, false, showHints: false));
@@ -147,15 +157,15 @@ public class OverviewZoneInteractionTests
             var pixels = new byte[400 * 300 * 4];
             bitmap.CopyPixels(pixels, 1600, 0);
             int lit = Enumerable.Range(0, 400 * 300).Count(i => pixels[i * 4 + 3] > 20);
-            Assert.True(lit >= 100);
+            Assert.True(lit >= 10);
         });
 
     [Fact]
-    public void MicroBeaconHitAreaMatchesRenderedDipRectAtMinimumZoom()
+    public void MicroBeaconHitAreaMatchesRenderedDipRect()
     {
         var zone = Zone();
-        var view = new CanvasViewTransform(0, 0, 0.002, new(-1920, -1080, 1920, 1080), 1.5, 2);
-        zone = zone with { Bounds = new WorldRect { X = -900000, Y = -500000, W = 2000, H = 1200 } };
+        var view = new CanvasViewTransform(-900250, -500250, 0.05, new(0, 0, 1920, 1080), 1.5, 2);
+        zone = zone with { Bounds = new WorldRect { X = -900000, Y = -500000, W = 800, H = 480 } };
         var beacon = ZoneLabelLayout.GetPresentation(zone.Bounds, view)!.Value;
         Assert.True(beacon.IsMicroBeacon);
 
@@ -175,14 +185,14 @@ public class OverviewZoneInteractionTests
 
     [Theory]
     [InlineData(1000, 1000, false)] // Top-left beacon leaves room below the beacon.
-    [InlineData(180000, 100000, true)] // Interior beacon leaves room above the beacon.
+    [InlineData(5000, 4000, true)] // Interior beacon leaves room above the beacon.
     public void HoveredMicroBeaconRendersTooltipWithBrightText(int x, int y, bool expectAbove)
         => WorkspaceViewTests.OnSta(() =>
         {
             const int width = 400, height = 300;
             var zone = new ZoneView(Guid.NewGuid(), "Project Atlas", "#60A5FA",
                 new WorldRect { X = x, Y = y, W = 2000, H = 1200 }, MemberCount: 4);
-            var frame = OverviewAnnotationSnapshot.Create([zone], 0, 0, 0.002,
+            var frame = OverviewAnnotationSnapshot.Create([zone], 0, 0, 0.021,
                 new(0, 0, width, height), null, false, showHints: false);
 
             (int Lit, int Bright) CountTooltipPixels(Guid? hoveredId)
@@ -194,7 +204,7 @@ public class OverviewZoneInteractionTests
                 surface.UpdateLayout();
                 var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(surface);
                 var beacon = ZoneLabelLayout.GetPresentation(zone.Bounds,
-                    new CanvasViewTransform(0, 0, 0.002, new(0, 0, width, height), dpi.DpiScaleX, dpi.DpiScaleY))!.Value.BeaconDipRect;
+                    new CanvasViewTransform(0, 0, 0.021, new(0, 0, width, height), dpi.DpiScaleX, dpi.DpiScaleY))!.Value.BeaconDipRect;
                 int rowStart = Math.Max(0, (int)Math.Floor(expectAbove ? beacon.Y - 38 : beacon.Y + beacon.Height + 2));
                 int rowEnd = Math.Min(height, (int)Math.Ceiling(expectAbove ? beacon.Y - 2 : beacon.Y + beacon.Height + 38));
                 var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(width, height, 96, 96,

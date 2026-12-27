@@ -63,7 +63,7 @@ internal sealed class IkigaiOverviewLayer(Func<bool> visible) : IOverviewAnnotat
 
     public void Draw(DrawingContext dc, OverviewAnnotationContext context)
     {
-        if (!visible()) return;
+        if (!visible() || OverviewZoomDefaults.IsTitleOnlyZoom(context.View.Zoom)) return;
         double opacity = IkigaiLayout.OpacityForZoom(context.Frame.Zoom);
         if (opacity <= 0.001) return;
 

@@ -83,7 +83,7 @@ public class DynamicLodTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void PlaceholderCenteredInMicroBeaconZoneLeavesOnlyTheBeacon(bool motionActive)
+    public void PlaceholdersHideBelowTitleOnlyZoomAndLeaveOnlyTheZoneTitle(bool motionActive)
         => WorkspaceViewTests.OnSta(() =>
         {
             const double zoom = 0.002;
@@ -94,17 +94,14 @@ public class DynamicLodTests
                 ImageOpacity: 0, LabelOpacity: 1, PeekProgress: 0.5, IsActiveWindow: true);
 
             var grouped = RenderSurface([card], zoom, motionActive, out var surface, zones: [zone]);
-            var beaconOnly = RenderSurface([], zoom, motionActive, out _, zones: [zone]);
-            var emptyBeacon = RenderSurface([], zoom, motionActive, out _, zones: [zone with { MemberCount = 0 }]);
+            var titleOnly = RenderSurface([], zoom, motionActive, out _, zones: [zone]);
             var ungrouped = RenderSurface(card, zoom, motionActive, out _);
 
-            // This pixel is inside the card but beyond the beacon's left edge.
-            int outsideBeaconAlpha = (44 * 400 + 33) * 4 + 3;
-            Assert.True(ungrouped[outsideBeaconAlpha] > 0);
-            Assert.Equal(0, grouped[outsideBeaconAlpha]);
-            Assert.Equal(beaconOnly, grouped);
-            int stackAlpha = (47 * 400 + 44) * 4 + 3;
-            Assert.True(beaconOnly[stackAlpha] > emptyBeacon[stackAlpha]);
+            Assert.Equal(titleOnly, grouped);
+            // This pixel is inside the card but outside the centered title.
+            int outsideTitleAlpha = (44 * 400 + 33) * 4 + 3;
+            Assert.Equal(0, ungrouped[outsideTitleAlpha]);
+            Assert.Equal(0, grouped[outsideTitleAlpha]);
             Assert.Empty(surface.Placeholders.Labels);
             Assert.Equal(0, surface.Placeholders.WireframeCardCount);
         });
@@ -116,11 +113,11 @@ public class DynamicLodTests
         => WorkspaceViewTests.OnSta(() =>
         {
             var card = new PlaceholderAnnotation((IntPtr)1, "Tiny window",
-                new WorldRect { X = 10000, Y = 10000, W = 3000, H = 2000 },
-                Occluders: [new WorldRect { X = 10000, Y = 10000, W = 1500, H = 2000 }],
+                new WorldRect { X = 800, Y = 800, W = 240, H = 160 },
+                Occluders: [new WorldRect { X = 800, Y = 800, W = 120, H = 160 }],
                 ImageOpacity: 0, LabelOpacity: 1, PeekProgress: 0.5, IsActiveWindow: true);
 
-            var pixels = RenderSurface(card, zoom: 0.002, motionActive, out var surface);
+            var pixels = RenderSurface(card, zoom: 0.025, motionActive, out var surface);
 
             // The 6-by-4 rectangle uses one color, including the occluded left half.
             byte[] fill = [84, 52, 18, 255];

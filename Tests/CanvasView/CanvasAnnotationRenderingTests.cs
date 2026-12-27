@@ -404,10 +404,10 @@ public class CanvasAnnotationRenderingTests
             var bigTitle = smallShort with { FontSize = 120, Text = "BIG TITLE" };
             Assert.True(RenderGoldPixels(bigTitle, 0.15) > RenderGoldPixels(smallShort, 0.15));
 
-            // At 0.02 zoom, a 3000x1600 card (60x32 virtual px) with Stroke=3 keeps a crisp border.
+            // Above the 2% title-only threshold, a 3000x1600 card with Stroke=3 keeps a crisp border.
             var largeCard = new CanvasAnnotation(Guid.NewGuid(), desktop, AnnotationKind.Text,
                 new(500, 500), new(3500, 2100), Text: "Border check", Stroke: 3);
-            Assert.True(RenderGoldPixels(largeCard, 0.02) > 40);
+            Assert.True(RenderGoldPixels(largeCard, 0.025) > 40);
         });
 
     [Fact]
@@ -455,7 +455,7 @@ public class CanvasAnnotationRenderingTests
             var desktop = Guid.NewGuid();
             var arrow = new CanvasAnnotation(Guid.NewGuid(), desktop, AnnotationKind.Arrow,
                 new(1000, 1000), new(12000, 8000), Color: "#FFFFFF", Stroke: 3) with { Routing = routing };
-            Assert.True(RenderDistantArrow(arrow, []) > 100);
+            Assert.True(RenderDistantArrow(arrow, [], 0.03) > 100);
         });
 
     [Fact]
@@ -508,17 +508,58 @@ public class CanvasAnnotationRenderingTests
             var desktop = Guid.NewGuid();
             var zones = new[]
             {
-                new ZoneView(Guid.NewGuid(), "A", "#FFFFFF", new WorldRect { X = 1000, Y = 1000, W = 3000, H = 3000 }),
-                new ZoneView(Guid.NewGuid(), "B", "#FFFFFF", new WorldRect { X = 12000, Y = 8000, W = 3000, H = 3000 })
+                new ZoneView(Guid.NewGuid(), "A", "#FFFFFF", new WorldRect { X = 100, Y = 100, W = 600, H = 600 }),
+                new ZoneView(Guid.NewGuid(), "B", "#FFFFFF", new WorldRect { X = 1000, Y = 700, W = 600, H = 600 })
             };
             var arrow = new CanvasAnnotation(Guid.NewGuid(), desktop, AnnotationKind.Arrow,
-                new(1500, 1500), new(3500, 3500), Color: "#FFFFFF", Stroke: 3);
-            Assert.Equal(0, RenderDistantArrow(arrow, zones));
-            Assert.True(RenderDistantArrow(arrow with { B = new(13000, 9000) }, zones) > 100);
+                new(150, 150), new(500, 500), Color: "#FFFFFF", Stroke: 3);
+            Assert.Equal(0, RenderDistantArrow(arrow, zones, 0.06));
+            Assert.True(RenderDistantArrow(arrow with { B = new(1550, 1250) }, zones, 0.06) > 100);
+        });
+
+    [Fact]
+    public void TitleOnlyZoomHidesCanvasCardsAndDrawingLayers()
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            var desktop = Guid.NewGuid();
+            var card = new CanvasAnnotation(Guid.NewGuid(), desktop, AnnotationKind.Text,
+                new(500, 500), new(9500, 4500), Text: "Note", FontSize: 120);
+            var document = new AnnotationDocument([card]);
+            var layer = new CanvasAnnotationLayer(document, new AnnotationCanvasTool(document, () => desktop),
+                () => desktop, () => true);
+            var zone = new ZoneView(Guid.NewGuid(), "Project Atlas", "#60A5FA",
+                new WorldRect { X = 0, Y = 0, W = 20000, H = 12000 }, MemberCount: 1);
+            var placeholder = new PlaceholderAnnotation((IntPtr)1, "Window",
+                new WorldRect { X = 500, Y = 500, W = 4000, H = 3000 },
+                Opacity: 1, IsActiveWindow: true);
+            var surface = new OverviewAnnotationSurface();
+
+            byte[] Render(bool withLayer, double zoom)
+            {
+                surface.SetDrawingLayers(withLayer ? [layer] : []);
+                surface.Update(OverviewAnnotationSnapshot.Create([zone], 0, 0, zoom,
+                    new(0, 0, 400, 240), null, false, placeholders: [placeholder], showHints: false));
+                surface.Measure(new Size(400, 240));
+                surface.Arrange(new Rect(0, 0, 400, 240));
+                surface.UpdateLayout();
+                var bitmap = new RenderTargetBitmap(400, 240, 96, 96, PixelFormats.Pbgra32);
+                bitmap.Render(surface);
+                var pixels = new byte[400 * 240 * 4];
+                bitmap.CopyPixels(pixels, 1600, 0);
+                return pixels;
+            }
+
+            var titleOnlyWithLayer = Render(true, 0.02);
+            var titleOnlyWithoutLayer = Render(false, 0.02);
+            Assert.Equal(titleOnlyWithoutLayer, titleOnlyWithLayer);
+            Assert.False(surface.HasAnimatedFrameContent);
+
+            Assert.False(Render(true, 0.03).AsSpan().SequenceEqual(Render(false, 0.03)));
+            Assert.True(surface.HasAnimatedFrameContent);
         });
 
     private static int RenderDistantArrow(CanvasAnnotation arrow, IReadOnlyList<ZoneView> zones,
-        double zoom = 0.005, double dpi = 1)
+        double zoom = 0.025, double dpi = 1)
     {
         var document = new AnnotationDocument([arrow]);
         var layer = new CanvasAnnotationLayer(document, new AnnotationCanvasTool(document, () => arrow.DesktopId),

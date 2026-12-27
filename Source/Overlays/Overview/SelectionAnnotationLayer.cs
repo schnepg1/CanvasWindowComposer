@@ -11,7 +11,7 @@ internal sealed class SelectionAnnotationLayer(CanvasSelection selection, Func<I
 {
     public void Draw(DrawingContext dc, OverviewAnnotationContext context)
     {
-        if (!visible()) return;
+        if (!visible() || OverviewZoomDefaults.IsTitleOnlyZoom(context.View.Zoom)) return;
         Rect Project(CanvasRect r) { var p=context.View.WorldToDip(r); return new(p.X,p.Y,Math.Max(1,p.Width),Math.Max(1,p.Height)); }
         var pen=new Pen(Brushes.DeepSkyBlue,2);
         var handleFill = new SolidColorBrush(Color.FromArgb(240, 30, 41, 59));

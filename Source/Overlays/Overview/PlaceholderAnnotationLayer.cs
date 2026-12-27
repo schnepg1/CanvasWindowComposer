@@ -125,6 +125,13 @@ internal sealed class PlaceholderAnnotationLayer : IOverviewAnnotationLayer
         WireframeCardCount = 0;
         try
         {
+            if (OverviewZoomDefaults.IsTitleOnlyZoom(context.View.Zoom))
+            {
+                // Placeholder cards are too small to read at this zoom. Skip them
+                // so only the project titles remain and rendering work drops.
+                Labels = Array.Empty<PlaceholderLabel>();
+                return;
+            }
             List<PlaceholderAnnotation> detailedCards = [];
             DrawPlaceholderCards(dc, context, detailedCards);
             DrawPlaceholderLabels(dc, context, detailedCards);

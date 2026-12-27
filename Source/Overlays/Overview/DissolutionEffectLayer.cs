@@ -24,7 +24,7 @@ internal sealed class DissolutionEffectLayer(Func<bool> reduceMotion) : IOvervie
 
     public void Draw(DrawingContext dc, OverviewAnnotationContext context)
     {
-        if (reduceMotion()) return;
+        if (reduceMotion() || OverviewZoomDefaults.IsTitleOnlyZoom(context.View.Zoom)) return;
         foreach (var frame in _effect.Sample(context.Timestamp))
         {
             if (frame.GhostOpacity > 0.005)
