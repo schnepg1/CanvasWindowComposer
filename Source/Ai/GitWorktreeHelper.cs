@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 
 namespace CanvasDesktop.Agent;
 
@@ -10,6 +13,18 @@ public record GitWorktreeInfo(
     string? RepoRoot,
     string? BranchName,
     string? WorktreeName);
+
+internal sealed record GitWorktreeStatus(
+    bool IsLinkedWorktree,
+    bool IsDirty,
+    int UncommittedCount,
+    bool HasUpstream,
+    int? UnpushedCommitCount,
+    string? Branch,
+    string? RepoRoot,
+    string? WorktreePath);
+
+internal sealed record GitExecResult(bool Ok, int ExitCode, string StdOut, string StdErr);
 
 public static class GitWorktreeHelper
 {
@@ -179,6 +194,205 @@ public static class GitWorktreeHelper
         catch
         {
             return null;
+        }
+    }
+
+    private const int GitTimeoutMs = 30_000;
+
+    /// <summary>
+    /// Inspects a linked worktree's cleanliness, upstream and unpushed state. Returns null when the
+    /// folder is not a git repository or its status cannot be read, so callers can hard-refuse rather
+    /// than assume a clean, safe-to-delete worktree. All git access goes through the injectable
+    /// <paramref name="runner"/> (defaults to a real no-window <c>git</c> process); tests supply a fake.
+    /// </summary>
+    internal static GitWorktreeStatus? TryGetStatus(string worktreePath, Func<ProcessStartInfo, Process?>? runner = null)
+    {
+        if (string.IsNullOrWhiteSpace(worktreePath))
+            return null;
+
+        string fullPath;
+        try
+        {
+            fullPath = Path.GetFullPath(worktreePath);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return null;
+        }
+
+        if (!Directory.Exists(fullPath))
+            return null;
+
+        GitWorktreeInfo info = GetWorktreeInfo(fullPath);
+        if (!info.IsGitRepo)
+            return null;
+
+        GitExecResult porcelain = RunGit(fullPath, new[] { "status", "--porcelain" }, runner);
+        if (!porcelain.Ok)
+            return null;
+
+        string[] statusLines = porcelain.StdOut
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        int uncommitted = statusLines.Length;
+
+        bool hasUpstream = false;
+        int? unpushed = null;
+        GitExecResult upstream = RunGit(fullPath, new[] { "rev-parse", "--abbrev-ref", "@{u}" }, runner);
+        if (upstream.Ok && !string.IsNullOrWhiteSpace(upstream.StdOut))
+        {
+            hasUpstream = true;
+            GitExecResult count = RunGit(fullPath, new[] { "rev-list", "--count", "@{u}..HEAD" }, runner);
+            if (count.Ok && int.TryParse(count.StdOut.Trim(), out int ahead))
+                unpushed = ahead;
+        }
+
+        return new GitWorktreeStatus(
+            info.IsWorktree,
+            uncommitted > 0,
+            uncommitted,
+            hasUpstream,
+            unpushed,
+            info.BranchName,
+            info.RepoRoot,
+            fullPath);
+    }
+
+    /// <summary>Runs <c>git worktree remove [--force] &lt;path&gt;</c> with the repo root as the working directory.</summary>
+    internal static bool TryRemoveWorktree(
+        string repoRoot, string worktreePath, bool force, out string error,
+        Func<ProcessStartInfo, Process?>? runner = null)
+    {
+        error = string.Empty;
+        if (string.IsNullOrWhiteSpace(worktreePath))
+        {
+            error = "Missing worktree path.";
+            return false;
+        }
+
+        string workingDirectory = ResolveGitWorkingDirectory(repoRoot, worktreePath);
+        var arguments = new List<string> { "worktree", "remove" };
+        if (force)
+            arguments.Add("--force");
+        arguments.Add(worktreePath);
+
+        GitExecResult result = RunGit(workingDirectory, arguments, runner);
+        if (!result.Ok)
+        {
+            error = string.IsNullOrWhiteSpace(result.StdErr) ? "git worktree remove failed." : result.StdErr.Trim();
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>Runs safe <c>git branch -d</c>, or force <c>-D</c> only for an explicitly approved forced cleanup.</summary>
+    internal static bool TryDeleteBranch(
+        string repoRoot, string branch, bool force, out string error,
+        Func<ProcessStartInfo, Process?>? runner = null)
+    {
+        error = string.Empty;
+        if (string.IsNullOrWhiteSpace(branch))
+        {
+            error = "Missing branch name.";
+            return false;
+        }
+
+        string workingDirectory = ResolveGitWorkingDirectory(repoRoot, null);
+        var arguments = new List<string> { "branch", force ? "-D" : "-d", branch };
+
+        GitExecResult result = RunGit(workingDirectory, arguments, runner);
+        if (!result.Ok)
+        {
+            error = string.IsNullOrWhiteSpace(result.StdErr) ? "git branch delete failed." : result.StdErr.Trim();
+            return false;
+        }
+        return true;
+    }
+
+    private static string ResolveGitWorkingDirectory(string? repoRoot, string? fallback)
+    {
+        if (!string.IsNullOrWhiteSpace(repoRoot) && Directory.Exists(repoRoot))
+            return repoRoot;
+        if (!string.IsNullOrWhiteSpace(fallback) && Directory.Exists(fallback))
+            return fallback;
+        return Directory.GetCurrentDirectory();
+    }
+
+    private static GitExecResult RunGit(
+        string workingDirectory, IReadOnlyList<string> arguments,
+        Func<ProcessStartInfo, Process?>? runner)
+    {
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = "git",
+            WorkingDirectory = workingDirectory,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        foreach (string argument in arguments)
+            startInfo.ArgumentList.Add(argument);
+
+        Process? process;
+        try
+        {
+            process = runner is not null ? runner(startInfo) : Process.Start(startInfo);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or ObjectDisposedException or InvalidOperationException)
+        {
+            return new GitExecResult(false, -1, string.Empty, ex.Message);
+        }
+
+        if (process is null)
+            return new GitExecResult(false, -1, string.Empty, "The git process did not start.");
+
+        using (process)
+        {
+            Task<string> stdoutTask = process.StandardOutput.ReadToEndAsync();
+            Task<string> stderrTask = process.StandardError.ReadToEndAsync();
+
+            bool exited;
+            try
+            {
+                exited = process.WaitForExit(GitTimeoutMs);
+            }
+            catch (InvalidOperationException)
+            {
+                exited = process.HasExited;
+            }
+
+            if (!exited)
+            {
+                try { process.Kill(); } catch (InvalidOperationException) { }
+                string timedOutErr = SafeRead(stderrTask);
+                return new GitExecResult(false, -1, SafeRead(stdoutTask),
+                    "git timed out." + (string.IsNullOrWhiteSpace(timedOutErr) ? string.Empty : " " + timedOutErr));
+            }
+
+            string stdout = SafeRead(stdoutTask);
+            string stderr = SafeRead(stderrTask);
+
+            int exitCode;
+            try { exitCode = process.ExitCode; }
+            catch (InvalidOperationException) { exitCode = -1; }
+
+            return new GitExecResult(exitCode == 0, exitCode, stdout, stderr);
+        }
+    }
+
+    private static string SafeRead(Task<string> readTask)
+    {
+        try
+        {
+            return readTask.Wait(GitTimeoutMs) ? readTask.Result : string.Empty;
+        }
+        catch (AggregateException)
+        {
+            return string.Empty;
+        }
+        catch (InvalidOperationException)
+        {
+            return string.Empty;
         }
     }
 }

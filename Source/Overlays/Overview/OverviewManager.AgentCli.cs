@@ -16,6 +16,21 @@ internal sealed partial class OverviewManager
 
     internal KanbanAgentLinkStore KanbanLinks => _kanbanLinks ??= new KanbanAgentLinkStore();
 
+    /// <summary>
+    /// Canonical main-repo folder for the regular (non-mission, non-temporary) project zone that owns
+    /// a kanban link. Worker worktree paths are execution metadata, never project identities; only
+    /// the regular zone's <c>ProjectFolderPath</c> is the protected repository root.
+    /// </summary>
+    internal string? ResolveKanbanZoneFolder(Guid projectId)
+    {
+        if (projectId == Guid.Empty || _placeholderWorkspace is null)
+            return null;
+
+        WorkspaceZone? zone = _placeholderWorkspace.Document.Zones
+            .FirstOrDefault(z => z.Id == projectId && !z.IsMission && !z.IsTemporaryArea);
+        return ZoneProjectFolder.NormalizeOrNull(zone?.ProjectFolderPath);
+    }
+
     internal CanvasAgentCliDispatcher CreateAgentCliDispatcher() =>
         new(new OverviewAgentCliHost(this));
 
@@ -459,63 +474,59 @@ internal sealed partial class OverviewManager
                 KanbanAgentLinkStore store = owner.KanbanLinks;
                 Guid cardId = ResolveRequiredCardId(args.CardId);
                 string cleanup = NormalizeCleanup(args.Cleanup);
+                bool force = args.Force ?? false;
                 KanbanAgentLink? link = store.GetByCard(cardId);
-                return new SendHomeSeed(cardId, cleanup, link?.WorktreePath, link?.Branch);
+                string? zoneFolder = link is null ? null : owner.ResolveKanbanZoneFolder(link.ProjectId);
+                return new SendHomeSeed(
+                    cardId, cleanup, force, link?.WorktreePath, link?.Branch, zoneFolder, zoneFolder);
             }, cancellation).ConfigureAwait(false);
 
-            var warnings = new List<string>();
-            bool sessionStopped = false;
-            try
-            {
-                HerdrSessions.Terminal? terminal = await owner.HerdrSessions.Find(seed.CardId, cancellation).ConfigureAwait(false);
-                if (terminal is { IsLive: true })
-                {
-                    await owner.HerdrSessions.StopAgent(seed.CardId, cancellation).ConfigureAwait(false);
-                    sessionStopped = true;
-                }
-            }
-            catch (Exception ex) when (ex is HerdrException or IOException or TimeoutException or OperationCanceledException)
-            {
-                warnings.Add("The live agent session could not be stopped: " + ex.Message);
-            }
+            // Session kill + worktree status + pure planner + approved git removal all run off the
+            // UI thread; the service never touches the sidecar store or WPF.
+            var request = new WorkerHomeRequest(
+                seed.CardId, seed.Cleanup, seed.Force,
+                seed.WorktreePath, seed.Branch, seed.ZoneFolder, seed.MainRoot);
 
-            bool confirmationRequired = false;
-            if (seed.Cleanup != "keep")
-            {
-                // P2 boundary: git worktree/branch removal, the dirty/unpushed safety planner and the
-                // WPF confirmation dialog are P4. No destructive git/worktree/branch operation runs here.
-                confirmationRequired = true;
-                warnings.Add("Worktree/branch cleanup is not available in this build (arrives in a later phase). " +
-                             "The agent session was stopped and its link marked, but no worktree or branch was removed.");
-            }
+            var service = new WorkerHomeService();
+            WorkerHomeOutcome outcome = await service
+                .SendHomeAsync(request, owner.HerdrSessions, cancellation)
+                .ConfigureAwait(false);
 
+            // Link mutation stays on the UI thread (store has its own lock, but board/UI affinity is UI).
             await RunOnUiAsync(() =>
             {
                 KanbanAgentLinkStore store = owner.KanbanLinks;
                 if (store.GetByCard(seed.CardId) is KanbanAgentLink link)
                 {
-                    store.Upsert(link with
+                    if (outcome.LinkAction == WorkerHomeLinkAction.Remove)
                     {
-                        Status = "sent-home",
-                        LastNote = "Worker sent home; agent session stopped.",
-                        UpdatedAtUtc = DateTimeOffset.UtcNow
-                    });
+                        store.Remove(link.TaskId);
+                    }
+                    else
+                    {
+                        store.Upsert(link with
+                        {
+                            Status = "sent-home",
+                            LastNote = outcome.LinkNote ?? "Worker sent home; agent session stopped.",
+                            UpdatedAtUtc = DateTimeOffset.UtcNow
+                        });
+                    }
                     store.Save();
                 }
                 return true;
             }, cancellation).ConfigureAwait(false);
 
             return new CliKanbanSendHomeResult(
-                CardId: seed.CardId,
-                SessionStopped: sessionStopped,
+                CardId: outcome.CardId,
+                SessionStopped: outcome.SessionStopped,
                 SessionDeleted: false,
-                Cleanup: seed.Cleanup,
-                WorktreeRemoved: false,
-                BranchDeleted: false,
-                WorktreePath: seed.WorktreePath,
-                Branch: seed.Branch,
-                ConfirmationRequired: confirmationRequired,
-                Warnings: warnings);
+                Cleanup: outcome.Cleanup,
+                WorktreeRemoved: outcome.WorktreeRemoved,
+                BranchDeleted: outcome.BranchDeleted,
+                WorktreePath: outcome.WorktreePath,
+                Branch: outcome.Branch,
+                ConfirmationRequired: outcome.ConfirmationRequired,
+                Warnings: outcome.Warnings);
         }
 
         private KanbanService RequireKanban()
@@ -599,7 +610,9 @@ internal sealed partial class OverviewManager
             Guid ProjectId, Guid TaskId, Guid? CardId, string? InspectFolder,
             string? Branch, string? TemplateId, string? Role, string? Note);
 
-        private sealed record SendHomeSeed(Guid CardId, string Cleanup, string? WorktreePath, string? Branch);
+        private sealed record SendHomeSeed(
+            Guid CardId, string Cleanup, bool Force,
+            string? WorktreePath, string? Branch, string? ZoneFolder, string? MainRoot);
 
         private async Task<T> RunOnUiAsync<T>(Func<T> action, CancellationToken cancellation)
         {
