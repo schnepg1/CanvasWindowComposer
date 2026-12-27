@@ -35,15 +35,13 @@ public class CanvasPanelNativeTests
                 // ApplyConfig used to raise the fullscreen pass AFTER these panels.
                 overview.TransitionTo(OverviewMode.Panning);
                 overview.TransitionTo(OverviewMode.Zooming);
-                AssertPointerHits(bag); AssertPointerHits(drawer);
+                AssertPointerHits(drawer);
                 Assert.Contains(new WindowInteropHelper(bag).Owner, overview.MonitorHandles);
                 Assert.Contains(new WindowInteropHelper(drawer).Owner, overview.MonitorHandles);
-                var folded = bag.ScreenBounds;
-                var work = Forms.Screen.PrimaryScreen!.WorkingArea;
-                Assert.Equal(work.Top, folded.Top);
-                Assert.InRange(Math.Abs(folded.Left + folded.Width / 2.0 - (work.Left + work.Width / 2.0)), 0, 1);
+                Assert.False(bag.IsVisible); // Closed backpack is only the symbol tile below the agents drawer.
 
                 overview.ToggleInventory();
+                Assert.True(bag.IsVisible);
                 AssertPointerHits(bag);
                 drawer.State.Open(Environment.TickCount64); drawer.Advance(Environment.TickCount64);
                 AssertPointerHits(drawer);
@@ -52,8 +50,8 @@ public class CanvasPanelNativeTests
                 Assert.Equal(expanded, bag.ScreenBounds); // Drawer animation must not move the centered backpack.
                 bag.Close(); // Closing focuses the canvas; neither button may go behind it.
                 Assert.False(bag.Panel.IsOpen);
-                Assert.Equal(folded, bag.ScreenBounds);
-                AssertPointerHits(bag); AssertPointerHits(drawer);
+                Assert.False(bag.IsVisible);
+                AssertPointerHits(drawer);
 
                 overview.TransitionTo(OverviewMode.Hidden);
                 Assert.DoesNotContain(new WindowInteropHelper(bag).Owner, overview.MonitorHandles);

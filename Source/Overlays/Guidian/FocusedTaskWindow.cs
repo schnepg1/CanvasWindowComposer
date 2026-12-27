@@ -16,6 +16,9 @@ internal sealed class FocusedTaskWindow : CanvasPanelWindow, IDisposable
     private ScreenRect _work, _bounds;
     private bool _disposing, _canvasVisible;
 
+    /// <summary>Re-raises panels that must stay above the focus pill after every raise.</summary>
+    internal Action? AfterRaise { get; set; }
+
     public FocusedTaskWindow(ScreenRect work)
     {
         _work = work;
@@ -70,6 +73,7 @@ internal sealed class FocusedTaskWindow : CanvasPanelWindow, IDisposable
         var handle = new WindowInteropHelper(this).EnsureHandle();
         if (handle == IntPtr.Zero) return;
         CanvasZOrder.PlaceAtCeiling(handle, ShouldClampBelowTaskbar);
+        AfterRaise?.Invoke();
     }
 
     private void Position()
@@ -83,7 +87,7 @@ internal sealed class FocusedTaskWindow : CanvasPanelWindow, IDisposable
         int width = (int)Math.Ceiling((desired.Width > 0 ? Math.Min(320, desired.Width) : 280) * dpi.DpiScaleX);
         int height = (int)Math.Ceiling((desired.Height > 0 ? desired.Height : 44) * dpi.DpiScaleY);
         int left = _work.Left + (int)Math.Round(16 * dpi.DpiScaleX);
-        int top = _work.Top + (int)Math.Round(72 * dpi.DpiScaleY);
+        int top = _work.Top + (int)Math.Round(16 * dpi.DpiScaleY);
 
         var bounds = new ScreenRect(left, top, width, height);
         if (_bounds == bounds) return;
@@ -91,6 +95,7 @@ internal sealed class FocusedTaskWindow : CanvasPanelWindow, IDisposable
         CanvasZOrder.PlaceAtCeiling(handle, ShouldClampBelowTaskbar,
             SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER | SET_WINDOW_POS_FLAGS.SWP_SHOWWINDOW,
             left, top, width, height);
+        AfterRaise?.Invoke();
     }
 
     public void Dispose()

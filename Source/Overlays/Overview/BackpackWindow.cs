@@ -100,6 +100,7 @@ internal sealed class BackpackWindow : CanvasPanelWindow, IDisposable
 
     public void NotifyArrival()
     {
+        if (!Panel.IsOpen) return;
         _arrivalUntil = Environment.TickCount64 + 8000; _pulseStarted = Environment.TickCount64;
         _timer.Start(); ApplyVisibility(); Position();
     }
@@ -107,7 +108,8 @@ internal sealed class BackpackWindow : CanvasPanelWindow, IDisposable
     private void ApplyVisibility()
     {
         if (_disposing) return;
-        bool visible = Panel.IsOpen || _canvasVisible || Environment.TickCount64 < _arrivalUntil;
+        // Closed, the backpack is only the symbol tile under the agents drawer rail.
+        bool visible = Panel.IsOpen;
         if (visible && !IsVisible) Show();
         else if (!visible && IsVisible) Hide();
     }
@@ -122,7 +124,7 @@ internal sealed class BackpackWindow : CanvasPanelWindow, IDisposable
     private void Position()
     {
         var handle = new WindowInteropHelper(this).Handle;
-        if (handle == IntPtr.Zero || _disposing) return;
+        if (handle == IntPtr.Zero || _disposing || !IsVisible) return;
         var dpi = VisualTreeHelper.GetDpi(this);
         int width = (int)Math.Ceiling(Width * dpi.DpiScaleX), height = (int)Math.Ceiling(Height * dpi.DpiScaleY);
         int left = _work.Left + (_work.Width - width) / 2;

@@ -142,7 +142,8 @@ internal sealed partial class OverviewManager
         {
             _focusedTaskWindow = new FocusedTaskWindow(_screens.PrimaryWorkingArea)
             {
-                ClampBelowTaskbar = () => ShouldClampCanvasPanelsBelowTaskbar
+                ClampBelowTaskbar = () => ShouldClampCanvasPanelsBelowTaskbar,
+                AfterRaise = RaiseAgentSessionsDrawerAbovePanels
             };
             _focusedTaskWindow.Panel.OpenGuidian += NavigateGuidian;
         }

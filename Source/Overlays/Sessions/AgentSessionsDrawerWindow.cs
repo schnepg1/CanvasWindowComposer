@@ -34,7 +34,7 @@ internal sealed class AgentSessionsDrawerWindow : CanvasPanelWindow, IDisposable
         _work = work;
         Title = "Canvas agent sessions";
         Width = AgentSessionsDrawerPanel.RailWidth;
-        Height = 190;
+        Height = AgentSessionsDrawerPanel.FoldedHeight;
         Content = new Grid { ClipToBounds = true, Children = { Panel } };
 
         Panel.ToggleRequested += Toggle;
@@ -132,7 +132,7 @@ internal sealed class AgentSessionsDrawerWindow : CanvasPanelWindow, IDisposable
         var dpi = VisualTreeHelper.GetDpi(this);
         double panelHeight = Math.Min(620, Math.Max(240, _work.Height / dpi.DpiScaleY - 40));
         SetHeight(Panel, panelHeight);
-        SetHeight(this, State.IsOpen || _progress > 0 ? panelHeight : Math.Min(190, panelHeight));
+        SetHeight(this, State.IsOpen || _progress > 0 ? panelHeight : Math.Min(AgentSessionsDrawerPanel.FoldedHeight, panelHeight));
         int width = (int)Math.Ceiling(Width * dpi.DpiScaleX);
         int height = Math.Min(_work.Height, (int)Math.Ceiling(Height * dpi.DpiScaleY));
         int top = Math.Clamp(_work.Top + (int)Math.Round(190 * dpi.DpiScaleY), _work.Top,

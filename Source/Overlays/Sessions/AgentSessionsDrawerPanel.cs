@@ -18,10 +18,12 @@ namespace CanvasDesktop.Overlays;
 internal sealed class AgentSessionsDrawerPanel : UserControl
 {
     internal const double RailWidth = 36, PanelWidth = 396, FullWidth = RailWidth + PanelWidth;
+    internal const double FoldedHeight = 226;
 
     private readonly TextBlock _count = new(), _railCount = new(), _status = new(), _empty = new();
     private readonly TextBlock _chevron = new() { FontSize = 26, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly Button _rail;
+    private readonly Button _backpackTile;
     private readonly TextBox _filter;
     private readonly StackPanel _rows = new();
     private readonly ScrollViewer _scroll;
@@ -43,6 +45,8 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
     /// <summary>The fly button of a linked row was pressed.</summary>
     public event Action<Guid>? FlyRequested;
     public event Action<Guid>? RenameRequested;
+    /// <summary>The backpack symbol tile below the rail was pressed.</summary>
+    public event Action? BackpackRequested;
 
     /// <summary>Hover and rebuild allocate no brushes: the parsed inks are frozen and reused.</summary>
     private static SolidColorBrush Ink(string color)
@@ -98,7 +102,25 @@ internal sealed class AgentSessionsDrawerPanel : UserControl
         };
         AutomationProperties.SetName(_rail, "Toggle agent sessions drawer");
         _rail.Click += (_, _) => ToggleRequested?.Invoke();
-        root.Children.Add(_rail);
+        var railColumn = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
+        railColumn.Children.Add(_rail);
+        _backpackTile = new Button
+        {
+            Content = BackpackPanel.BagGlyph(20),
+            Background = Ink("#2C2518"),
+            Foreground = Ink("#EAC487"),
+            BorderBrush = Ink("#7C6339"),
+            BorderThickness = new Thickness(1, 0, 0, 1),
+            Padding = new Thickness(0),
+            Cursor = Cursors.Hand,
+            Height = 42,
+            Margin = new Thickness(0, 4, 0, 0),
+            ToolTip = "Open backpack · I"
+        };
+        AutomationProperties.SetName(_backpackTile, "Open backpack");
+        _backpackTile.Click += (_, _) => BackpackRequested?.Invoke();
+        railColumn.Children.Add(_backpackTile);
+        root.Children.Add(railColumn);
 
         SetExpanded(false);
 

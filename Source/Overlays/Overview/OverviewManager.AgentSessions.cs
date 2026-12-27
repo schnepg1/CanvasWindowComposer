@@ -44,8 +44,8 @@ internal sealed partial class OverviewManager
         {
             RefreshCodexOutputs();
             _agentSessionsTimer?.Start();
-            if (_agentSessionsDrawer == null) return;
-            _agentSessionsDrawer.Present(true, _screens.PrimaryWorkingArea, ReduceAgentSessionsMotion);
+            var drawer = EnsureAgentSessionsDrawer();
+            drawer.Present(true, _screens.PrimaryWorkingArea, ReduceAgentSessionsMotion);
             RefreshAgentSessions();
         }
         else
@@ -83,11 +83,19 @@ internal sealed partial class OverviewManager
             var drawer = _agentSessionsDrawer;
             drawer.Panel.RenameRequested += id => PromptRenameAgentCard(id, new WindowInteropHelper(drawer).Handle);
             _agentSessionsDrawer.Panel.RefreshRequested += RefreshAgentSessions;
+            _agentSessionsDrawer.Panel.BackpackRequested += ToggleInventory;
             _agentSessionsDrawer.RefreshRequested += RefreshAgentSessions;
             _agentSessionsDrawer.CoverageChanged += () => _layerCoordinator.RaiseAbove(CanvasLayerTier.DockAndToolbars);
         }
         _agentSessionsDrawer.SetCanvasOwner(CanvasPanelOwner);
         return _agentSessionsDrawer;
+    }
+
+    /// <summary>Keeps the agents drawer above the tool belt and focus pill after either window raises itself.</summary>
+    private void RaiseAgentSessionsDrawerAbovePanels()
+    {
+        if (_disposed || CurrentMode != OverviewMode.Zooming) return;
+        if (_agentSessionsDrawer is { IsVisible: true } drawer) drawer.RaiseWithoutActivation();
     }
 
     /// <summary>
