@@ -98,7 +98,7 @@ internal sealed class CanvasAgentCliDispatcher(ICanvasAgentCliHost host)
           team create --name <name> [--templates <a,b>] [--x <num>] [--y <num>] [--skills <a,b>] [--ignore-project-skills]
           kanban boards
           kanban list --project <zone-id|main-repo-folder> [--status <backlog|ready|running|review|done|blocked|archived>]
-          kanban claim --task <id> [--project <zone-id|folder>] [--card <id-or-name>] [--worktree <path>] [--branch <name>] [--template <id>] [--role <programmer|reviewer|merger>] [--note <text>]
+          kanban claim --task <id> --project <zone-id|folder> [--card <id-or-name>] [--worktree <path>] [--branch <name>] [--template <id>] [--role <programmer|reviewer|merger>] [--note <text>]
           kanban move --task <id> --status <review|blocked|ready|done|running> [--project <zone-id|folder>] [--card <id-or-name>] [--note <text>]
           kanban link (--task <id> | --card <id-or-name>) [--worktree <path>] [--branch <name>] [--template <id>] [--role <text>] [--status <text>] [--note <text>]
           kanban send-home --card <id-or-name> [--cleanup <keep|worktree|all>] [--force]
