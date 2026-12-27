@@ -95,7 +95,7 @@ public class IkigaiOverviewTests
     }
 
     [Fact]
-    public void IkigaiOverviewLayerStaysHiddenAtTitleOnlyZoom()
+    public void IkigaiOverviewLayerRemainsVisibleAtTitleOnlyZoom()
         => WorkspaceViewTests.OnSta(() =>
         {
             bool visible = true;
@@ -123,8 +123,9 @@ public class IkigaiOverviewTests
                 return false;
             }
 
-            // The diagram is only active below 1%, which is inside the <=2% title-only range.
-            Assert.False(HasNonTransparentPixels(Render(0.005)));
+            // The diagram activates below 1%, which is inside the <=2% title-only range.
+            Assert.True(HasNonTransparentPixels(Render(0.005)));
+            Assert.True(HasNonTransparentPixels(Render(0.009)));
             Assert.False(HasNonTransparentPixels(Render(0.02)));
 
             visible = false;

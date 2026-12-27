@@ -185,7 +185,7 @@ internal sealed class OverviewAnnotationSurface : FrameworkElement
         dc.PushClip(new RectangleGeometry(new Rect(RenderSize)));
         bool titleOnly = OverviewZoomDefaults.IsTitleOnlyZoom(context.View.Zoom);
         _backgroundLayer?.Draw(dc, context);
-        if (!titleOnly) _ikigaiLayer?.Draw(dc, context);
+        _ikigaiLayer?.Draw(dc, context);
         long cardsStarted = tracing ? Stopwatch.GetTimestamp() : 0;
         _placeholders.Draw(dc, context);
         if (tracing)
