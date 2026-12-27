@@ -69,26 +69,7 @@ internal static class ZoneLabelLayout
             beaconH);
 
         if (titleOnly)
-        {
-            // Below the title-only threshold the zone shows only its centered title.
-            // Freeze the title layout at the threshold and scale it with the zone
-            // rectangle so the full title stays together while zooming out.
-            double anchorZoom = OverviewZoomDefaults.ZoneTitleOnlyZoom;
-            double inverseScale = anchorZoom / view.Zoom;
-            double scale = view.Zoom / anchorZoom;
-            double anchorW = width * inverseScale;
-            double anchorH = height * inverseScale;
-            double anchorPillW = Math.Max(24.0 * dpiX,
-                anchorW * OverviewZoomDefaults.ZoneCenteredTitleWidthFraction);
-            double anchorPillH = Math.Clamp(anchorH * 0.45, 24.0 * dpiY, 36.0 * dpiY);
-            double pillW = anchorPillW * scale;
-            double pillH = anchorPillH * scale;
-            double pillX = x + (width - pillW) / 2.0;
-            double pillY = y + (height - pillH) / 2.0;
-            double titleFontSize = OverviewZoomDefaults.ZoneCenteredTitleBaseFontSize * scale;
-            return new ZoneLabelPresentation(new ZoneLabelRect(pillX, pillY, pillW, pillH),
-                1.0, 1.0, titleFontSize, false, false, beaconDipRect) { IsTitleOnly = true };
-        }
+            return GetTitleOnlyPresentation(bounds, view, x, y, width, height, dpiX, dpiY, beaconDipRect);
 
         if (projW >= OverviewZoomDefaults.ZoneCenterTransitionMaxWidth)
         {
@@ -140,5 +121,90 @@ internal static class ZoneLabelLayout
         double fontSize = 13.0 + 3.5 * centerProgress;
         var interpolated = new ZoneLabelRect(lerpX, lerpY, lerpW, lerpH);
         return new ZoneLabelPresentation(interpolated, centerProgress, titleOpacity, fontSize, centerProgress < 0.35, false, beaconDipRect);
+    }
+
+    private static ZoneLabelPresentation GetTitleOnlyPresentation(WorldRect bounds, CanvasViewTransform view,
+        double x, double y, double width, double height, double dpiX, double dpiY, ZoneLabelRect beaconDipRect)
+    {
+        // Anchor the title layout at the threshold. It uses the same projected-width
+        // transition as above the threshold, so there is no jump at the boundary.
+        double anchorZoom = OverviewZoomDefaults.ZoneTitleOnlyZoom;
+        double scale = view.Zoom / anchorZoom;
+        double inverseScale = anchorZoom / view.Zoom;
+        double anchorW = width * inverseScale;
+        double anchorH = height * inverseScale;
+        double anchorX = (x + view.Monitor.X) * inverseScale - view.Monitor.X;
+        double anchorY = (y + view.Monitor.Y) * inverseScale - view.Monitor.Y;
+        double anchorProjW = anchorW / dpiX;
+
+        double centeredW = Math.Max(24.0 * dpiX,
+            anchorW * OverviewZoomDefaults.ZoneCenteredTitleWidthFraction);
+        double centeredH = Math.Clamp(anchorH * 0.45, 24.0 * dpiY, 36.0 * dpiY);
+        double centeredX = anchorX + (anchorW - centeredW) / 2.0;
+        double centeredY = anchorY + (anchorH - centeredH) / 2.0;
+        var centeredRect = new ZoneLabelRect(centeredX, centeredY, centeredW, centeredH);
+
+        double anchorProgress;
+        double anchorFontSize;
+        ZoneLabelRect anchorRect;
+        if (anchorProjW >= OverviewZoomDefaults.ZoneCenterTransitionMaxWidth)
+        {
+            anchorProgress = 0.0;
+            anchorFontSize = 13.0;
+            double labelX = Math.Max(4.0 * dpiX, anchorX + 10.0 * dpiX);
+            double labelY = anchorY - 34.0 * dpiY;
+            anchorRect = new ZoneLabelRect(labelX, labelY,
+                Math.Max(24.0 * dpiX, Math.Min(284.0 * dpiX, anchorW - 8.0 * dpiX)), 28.0 * dpiY);
+        }
+        else
+        {
+            double tRaw = Math.Clamp(
+                (OverviewZoomDefaults.ZoneCenterTransitionMaxWidth - anchorProjW)
+                / (OverviewZoomDefaults.ZoneCenterTransitionMaxWidth - OverviewZoomDefaults.ZoneCenterTransitionMinWidth),
+                0.0, 1.0);
+            anchorProgress = tRaw * tRaw * (3.0 - 2.0 * tRaw);
+            anchorFontSize = 13.0 + 3.5 * anchorProgress;
+            double topX = Math.Max(4.0 * dpiX, anchorX + 10.0 * dpiX);
+            double topY = anchorY - 34.0 * dpiY;
+            double topW = Math.Max(24.0 * dpiX, Math.Min(284.0 * dpiX, anchorW - 8.0 * dpiX));
+            double topH = 28.0 * dpiY;
+            anchorRect = new ZoneLabelRect(
+                topX + (centeredX - topX) * anchorProgress,
+                topY + (centeredY - topY) * anchorProgress,
+                topW + (centeredW - topW) * anchorProgress,
+                topH + (centeredH - topH) * anchorProgress);
+        }
+
+        // Continue the slide into the zone center below the threshold. It ends when
+        // the old transition width is reached, or at minimum zoom for very large zones.
+        double slideProgress = 1.0;
+        if (anchorProgress < 1.0)
+        {
+            double transitionEndZoom = OverviewZoomDefaults.ZoneCenterTransitionMinWidth * dpiX
+                / Math.Max(1e-9, bounds.W);
+            double slideEndZoom = Math.Max(OverviewCamera.ZoomMin,
+                Math.Min(anchorZoom, transitionEndZoom));
+            double slideT = Math.Clamp(
+                (anchorZoom - view.Zoom) / Math.Max(1e-9, anchorZoom - slideEndZoom), 0.0, 1.0);
+            slideProgress = slideT * slideT * (3.0 - 2.0 * slideT);
+        }
+
+        // Keep the layout relative to the zone rectangle and scale it with the zone,
+        // so the title shrinks with the zone instead of growing with progress.
+        ZoneLabelRect Relative(ZoneLabelRect r) => new(
+            x + (r.X - anchorX) / Math.Max(1e-9, anchorW) * width,
+            y + (r.Y - anchorY) / Math.Max(1e-9, anchorH) * height,
+            r.Width / Math.Max(1e-9, anchorW) * width,
+            r.Height / Math.Max(1e-9, anchorH) * height);
+        var from = Relative(anchorRect);
+        var to = Relative(centeredRect);
+        var titleRect = new ZoneLabelRect(
+            from.X + (to.X - from.X) * slideProgress,
+            from.Y + (to.Y - from.Y) * slideProgress,
+            from.Width + (to.Width - from.Width) * slideProgress,
+            from.Height + (to.Height - from.Height) * slideProgress);
+        double centerProgress = anchorProgress + (1.0 - anchorProgress) * slideProgress;
+        return new ZoneLabelPresentation(titleRect, centerProgress, 1.0,
+            anchorFontSize * scale, false, false, beaconDipRect) { IsTitleOnly = true };
     }
 }

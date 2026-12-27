@@ -45,8 +45,7 @@ internal sealed class ZoneAnnotationLayer : IOverviewAnnotationLayer
             }
             return;
         }
-        // Below the title-only threshold saved zones keep only their centered title.
-        if (presentation is { IsTitleOnly: true } && !preview) return;
+        // Below the title-only threshold saved zones keep their border and title.
         if (!rect.IntersectsWith(new Rect(context.Size))) return;
         var brush = new SolidColorBrush(color);
         var pen = CreateZonePen(brush, preview, temporary, isSelected, mission);
@@ -54,7 +53,8 @@ internal sealed class ZoneAnnotationLayer : IOverviewAnnotationLayer
         dc.DrawRoundedRectangle(preview ? new SolidColorBrush(Color.FromArgb(22, color.R, color.G, color.B)) : null,
             pen, rect, 8, 8);
         if (fullName.Length == 0) return;
-        if (!preview && isSelected && !mission && context.Frame.ShowZoneResizeHandles)
+        if (!preview && isSelected && !mission && presentation is not { IsTitleOnly: true }
+            && context.Frame.ShowZoneResizeHandles)
             foreach (var handle in ZoneResizeLayout.Get(b, context.View))
                 dc.DrawRoundedRectangle(brush, new Pen(Brushes.White, 1),
                     new Rect(handle.Rect.X / context.Dpi.DpiScaleX, handle.Rect.Y / context.Dpi.DpiScaleY,

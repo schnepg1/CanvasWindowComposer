@@ -141,6 +141,79 @@ public class OverviewZoneInteractionTests
     }
 
     [Fact]
+    public void TitleSlideContinuesGraduallyBelowTitleOnlyZoom()
+    {
+        var monitor = new CanvasRect(0, 0, 1920, 1080);
+        var zone = new WorldRect { X = 0, Y = 0, W = 12000, H = 6000 };
+        ZoneLabelPresentation At(double zoom)
+            => ZoneLabelLayout.GetPresentation(zone, new CanvasViewTransform(0, 0, zoom, monitor, 1, 1))!.Value;
+
+        var justAbove = At(0.020001);
+        var threshold = At(OverviewZoomDefaults.ZoneTitleOnlyZoom);
+        Assert.False(justAbove.IsTitleOnly);
+        Assert.True(threshold.IsTitleOnly);
+        Assert.Equal(justAbove.CenterProgress, threshold.CenterProgress, 3);
+        Assert.Equal(justAbove.FontSize, threshold.FontSize, 3);
+        Assert.Equal(justAbove.TitleOpacity, threshold.TitleOpacity, 3);
+        Assert.InRange(threshold.CenterProgress, 0.01, 0.99);
+
+        var sliding = At(0.016);
+        Assert.True(sliding.CenterProgress > threshold.CenterProgress);
+        Assert.True(sliding.CenterProgress < 1.0);
+        Assert.True(sliding.FontSize < threshold.FontSize);
+
+        var centered = At(OverviewCamera.ZoomMin);
+        Assert.Equal(1.0, centered.CenterProgress, 3);
+        var view = new CanvasViewTransform(0, 0, OverviewCamera.ZoomMin, monitor, 1, 1);
+        var zoneRect = view.WorldToDip(new CanvasRect(zone.X, zone.Y, zone.W, zone.H));
+        Assert.Equal(zoneRect.X + zoneRect.Width / 2, centered.Rect.X + centered.Rect.Width / 2, 3);
+        Assert.Equal(zoneRect.Y + zoneRect.Height / 2, centered.Rect.Y + centered.Rect.Height / 2, 3);
+        Assert.True(centered.Rect.Width < threshold.Rect.Width);
+    }
+
+    [Fact]
+    public void TitleOnlyKeepsZoneBorderAndCenteredTitle()
+        => WorkspaceViewTests.OnSta(() =>
+        {
+            const int width = 400, height = 300;
+            var zone = new ZoneView(Guid.NewGuid(), "Project Atlas", "#60A5FA",
+                new WorldRect { X = 10000, Y = 10000, W = 100000, H = 60000 }, MemberCount: 4);
+            var surface = new OverviewAnnotationSurface();
+            surface.Update(OverviewAnnotationSnapshot.Create([zone], 0, 0, 0.002,
+                new(0, 0, width, height), null, false, showHints: false));
+            surface.Measure(new System.Windows.Size(width, height));
+            surface.Arrange(new System.Windows.Rect(0, 0, width, height));
+            surface.UpdateLayout();
+            var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(width, height, 96, 96,
+                System.Windows.Media.PixelFormats.Pbgra32);
+            bitmap.Render(surface);
+            var pixels = new byte[width * height * 4];
+            bitmap.CopyPixels(pixels, width * 4, 0);
+            var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(surface);
+            var view = new CanvasViewTransform(0, 0, 0.002, new(0, 0, width, height), dpi.DpiScaleX, dpi.DpiScaleY);
+            var zoneRect = view.WorldToDip(new CanvasRect(zone.Bounds.X, zone.Bounds.Y, zone.Bounds.W, zone.Bounds.H));
+
+            int borderPixels = 0;
+            int top = (int)Math.Floor(zoneRect.Y) - 2, bottom = (int)Math.Ceiling(zoneRect.Y) + 2;
+            int left = (int)Math.Floor(zoneRect.X) + 10, right = (int)Math.Ceiling(zoneRect.X + zoneRect.Width) - 10;
+            for (int y = Math.Max(0, top); y <= Math.Min(height - 1, bottom); y++)
+                for (int x = Math.Max(0, left); x <= Math.Min(width - 1, right); x++)
+                {
+                    int i = (y * width + x) * 4;
+                    if (pixels[i + 3] > 60 && pixels[i] > 150 && pixels[i + 1] > 100) borderPixels++;
+                }
+            Assert.True(borderPixels > 50, "The zone border should stay visible at title-only zoom.");
+
+            int centerX = (int)Math.Round(zoneRect.X + zoneRect.Width / 2);
+            int centerY = (int)Math.Round(zoneRect.Y + zoneRect.Height / 2);
+            int titlePixels = 0;
+            for (int y = Math.Max(0, centerY - 4); y <= Math.Min(height - 1, centerY + 4); y++)
+                for (int x = Math.Max(0, centerX - 100); x <= Math.Min(width - 1, centerX + 100); x++)
+                    if (pixels[(y * width + x) * 4 + 3] > 100) titlePixels++;
+            Assert.True(titlePixels > 50, "The title should remain centered in the zone.");
+        });
+
+    [Fact]
     public void ZoneTitleOnlyRendersAtMinimumZoom()
         => WorkspaceViewTests.OnSta(() =>
         {
