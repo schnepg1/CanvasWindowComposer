@@ -73,8 +73,20 @@ public class OverviewAnnotationLayerTests
             Assert.Equal(255, pixels[cardPixel + 2]); Assert.Equal(0, pixels[cardPixel]);
             int controlsPixel = (22 * 800 + 40) * 4;
             Assert.Equal(255, pixels[controlsPixel + 2]); // Interactive zoom controls live in their own owned window.
-            int statsPixel = (22 * 800 + 150) * 4;
-            Assert.NotEqual(255, pixels[statsPixel + 2]); // Counts sit to the right of zoom on the same row.
+            int oldStatsPixel = (22 * 800 + 150) * 4;
+            Assert.Equal(255, pixels[oldStatsPixel + 2]); // Stats no longer sit beside the old zoom row.
+            int infoButtonPixel = (48 * 800 + 766) * 4;
+            Assert.True(pixels[infoButtonPixel + 2] < 100); // Info button paints above the drawing layer.
+
+            surface.Update(OverviewAnnotationSnapshot.Create([], 0, 0, 1, new(0, 0, 800, 300), null, false,
+                placeholders: [new((IntPtr)42, "Card", new WorldRect { X = 100, Y = 100, W = 200, H = 150 }, ImageOpacity: 0)])
+                with { HudInfoHovered = true, WindowStats = "Active: 3  ·  Minimized: 2 (auto: 1)", MinimizationStatus = "Auto-minimize: on" });
+            pixels = Render();
+            int tooltipDarkPixels = 0;
+            for (int y = 60; y <= 112; y++)
+                for (int x = 0; x < 800; x++)
+                    if (pixels[(y * 800 + x) * 4 + 2] < 100) tooltipDarkPixels++;
+            Assert.True(tooltipDarkPixels > 500, "Hovering the info button should draw the stats tooltip below it.");
             surface.SetDrawingLayers([]);
             pixels = Render();
             Assert.NotEqual(255, pixels[cardPixel + 2]);
