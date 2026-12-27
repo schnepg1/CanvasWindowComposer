@@ -198,7 +198,7 @@ public class KanbanInlineLayoutTests
         Assert.Equal(KanbanInlineLayout.DefaultBoardWidth, layout.Area.Width);
         Assert.Equal(KanbanInlineLayout.DefaultBoardHeight, layout.Area.Height);
         Assert.Equal(KanbanInlineLayout.Padding, layout.Area.X);
-        Assert.Equal(KanbanInlineLayout.Padding, layout.Area.Y);
+        Assert.Equal(KanbanInlineLayout.BoardTop, layout.Area.Y);
         Assert.True(layout.Area.Width < 2400 - KanbanInlineLayout.Padding * 2);
         Assert.True(layout.Area.Height < 1400 - KanbanInlineLayout.Padding * 2);
     }
@@ -217,7 +217,7 @@ public class KanbanInlineLayoutTests
         Assert.True(KanbanInlineLayout.TryLayout(KanbanInlineLayout.MinimumZoneWidth,
             KanbanInlineLayout.MinimumZoneHeight, new KanbanInlineSize(5000, 5000), null, out var clamped));
         Assert.Equal(KanbanInlineLayout.MinimumZoneWidth - KanbanInlineLayout.Padding * 2, clamped.Area.Width);
-        Assert.Equal(KanbanInlineLayout.MinimumZoneHeight - KanbanInlineLayout.Padding * 2, clamped.Area.Height);
+        Assert.Equal(KanbanInlineLayout.MinimumZoneHeight - KanbanInlineLayout.BoardTop - KanbanInlineLayout.Padding, clamped.Area.Height);
         Assert.True(clamped.Area.X + clamped.Area.Width <= KanbanInlineLayout.MinimumZoneWidth - KanbanInlineLayout.Padding + 0.001);
         Assert.True(clamped.Area.Y + clamped.Area.Height <= KanbanInlineLayout.MinimumZoneHeight - KanbanInlineLayout.Padding + 0.001);
     }
@@ -234,6 +234,33 @@ public class KanbanInlineLayoutTests
         Assert.True(layout.HitResizeHandle(handle.X + 1, handle.Y + 1));
         Assert.False(layout.HitResizeHandle(layout.Area.X, layout.Area.Y));
         Assert.Null(layout.FindTask(handle.X + 1, handle.Y + 1));
+    }
+
+    [Theory]
+    [InlineData(47.9, 47.9, KanbanInlineLod.Hidden)]
+    [InlineData(48, 48, KanbanInlineLod.Placeholder)]
+    [InlineData(259.9, 200, KanbanInlineLod.Placeholder)]
+    [InlineData(260, 140, KanbanInlineLod.Detailed)]
+    [InlineData(400, 139.9, KanbanInlineLod.Placeholder)]
+    [InlineData(600, 400, KanbanInlineLod.Detailed)]
+    [InlineData(double.NaN, 200, KanbanInlineLod.Hidden)]
+    public void ZoomLodChoosesDetailPlaceholderOrHidden(double width, double height, KanbanInlineLod expected)
+        => Assert.Equal(expected, KanbanInlineLayout.GetLod(width, height));
+
+    [Fact]
+    public void ToggleSitsTopLeftAndPlaceholderStaysBelowIt()
+    {
+        var toggle = KanbanInlineLayout.ToggleRect(1000, 600);
+        Assert.Equal(new KanbanRect(KanbanInlineLayout.Padding, KanbanInlineLayout.Padding,
+            KanbanInlineLayout.ToggleWidth, KanbanInlineLayout.ToggleHeight), toggle);
+        var placeholder = KanbanInlineLayout.PlaceholderRect(1000, 600);
+        Assert.Equal(KanbanInlineLayout.Padding, placeholder.X);
+        Assert.Equal(KanbanInlineLayout.BoardTop, placeholder.Y);
+        Assert.True(toggle.Y + toggle.Height <= placeholder.Y);
+        var tiny = KanbanInlineLayout.ToggleRect(20, 12);
+        Assert.True(tiny.Width >= 1 && tiny.Height >= 1);
+        Assert.True(tiny.X + tiny.Width <= 20);
+        Assert.True(tiny.Y + tiny.Height <= 12);
     }
 
     private static KanbanTaskView TaskView(string title, string description) => new(

@@ -101,6 +101,15 @@ internal sealed class ZoneService : IZoneCommands, IZoneNavigationSource
         return Persist();
     }
 
+    public bool SetKanbanVisible(Guid id, bool visible)
+    {
+        var zone = Find(id);
+        if (zone == null || zone.IsTemporaryArea || zone.IsMission) return false;
+        if (zone.KanbanVisible == visible) return true;
+        zone.KanbanVisible = visible;
+        return Persist();
+    }
+
     internal bool TryPlanMove(Guid id, double dx, double dy, out ZoneLayoutPlan? plan)
         => ZoneLayoutPlanner.TryMove(Find(id) is { IsMission: false } zone ? zone : null,
             _document.Items, dx, dy, out plan, Subtree(id));

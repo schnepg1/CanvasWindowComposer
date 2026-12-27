@@ -4,11 +4,14 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
 using CanvasDesktop.Kanban;
+using CanvasDesktop.Workspace;
 
 namespace CanvasDesktop.Overlays;
 
 /// <summary>
-/// Paints the inline Kanban board inside regular project areas that are large enough.
+/// Paints the inline Kanban toggle and board inside regular project areas.
+/// The toggle is off by default. Zooming out swaps details for a cached placeholder,
+/// then hides the toggle and board when the area becomes very small.
 /// The board is passive: input lives in <see cref="KanbanBoardDragTool"/> and
 /// <see cref="OverviewManager"/>. Layout and hit testing share <see cref="KanbanInlineLayout"/>.
 /// </summary>
@@ -32,23 +35,36 @@ internal sealed class ProjectKanbanLayer(
     private static readonly Brush CardText = Frozen(Color.FromRgb(241, 245, 249));
     private static readonly Brush MutedText = Frozen(Color.FromRgb(143, 159, 181));
     private static readonly Brush OverflowText = Frozen(Color.FromRgb(147, 197, 253));
+    private static readonly Brush ToggleFill = Frozen(Color.FromArgb(235, 17, 26, 43));
+    private static readonly Pen ToggleBorder = FrozenPen(Color.FromRgb(71, 92, 120), 1);
+    private static readonly Brush ToggleOnFill = Frozen(Color.FromArgb(245, 30, 64, 105));
+    private static readonly Pen ToggleOnBorder = FrozenPen(Color.FromRgb(96, 165, 250), 1.4);
+    private static readonly Brush ToggleGlyphOff = Frozen(Color.FromRgb(112, 132, 159));
+    private static readonly Brush ToggleGlyphOn = Frozen(Color.FromRgb(191, 219, 254));
     private static readonly FontFamily Family = new("Segoe UI");
     private static readonly Typeface SemiBold = new(Family, FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
     private static readonly Typeface Regular = new(Family, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
 
+    private sealed record LayoutEntry(double ZoneWidth, double ZoneHeight, KanbanInlineSize? Preferred, KanbanInlineBoard Layout);
+    private sealed record ArtworkEntry(double ZoneWidth, double ZoneHeight, double PixelsPerDip,
+        KanbanInlineLod Lod, bool Visible, DrawingGroup Artwork);
+
     private long _knownRevision = -1;
     private readonly Dictionary<Guid, KanbanBoardView?> _boards = new();
-    private readonly Dictionary<Guid, (double Width, double Height, double PixelsPerDip, DrawingGroup Artwork)> _artwork = new();
+    private readonly Dictionary<Guid, LayoutEntry> _layouts = new();
+    private readonly Dictionary<Guid, ArtworkEntry> _artwork = new();
 
     internal void Invalidate()
     {
         _knownRevision = -1;
         _boards.Clear();
+        _layouts.Clear();
         _artwork.Clear();
     }
 
     public void Draw(DrawingContext dc, OverviewAnnotationContext context)
     {
+        if (OverviewZoomDefaults.IsTitleOnlyZoom(context.View.Zoom)) return;
         long current = revision();
         if (current != _knownRevision) Invalidate();
         _knownRevision = current;
@@ -60,21 +76,20 @@ internal sealed class ProjectKanbanLayer(
         foreach (var zone in context.Frame.Zones)
         {
             if (zone.IsMission || zone.IsTemporaryArea) continue;
-            if (!KanbanInlineLayout.ZoneFits(zone.Bounds.W, zone.Bounds.H)) continue;
-            if (ZoneLabelLayout.GetPresentation(zone.Bounds, context.View) is { IsMicroBeacon: true }) continue;
-            if (!_boards.TryGetValue(zone.Id, out var board))
-            {
-                board = boardOf(zone.Id);
-                _boards[zone.Id] = board;
-            }
-            if (!KanbanInlineLayout.TryLayout(zone.Bounds.W, zone.Bounds.H, sizeOf(zone.Id), board, out var layout)) continue;
             var rect = context.Project(zone.Bounds);
             if (!viewport.IntersectsWith(rect)) continue;
-            var artwork = ArtworkFor(zone.Id, layout, context.Dpi.PixelsPerDip);
+            // The projected rect is in DIPs, so both painting and input use one LOD rule.
+            var lod = KanbanInlineLayout.GetLod(rect.Width, rect.Height);
+            if (lod == KanbanInlineLod.Hidden) continue;
+            bool visible = zone.KanbanVisible;
+            KanbanInlineBoard? layout = null;
+            if (lod == KanbanInlineLod.Detailed && visible && TryLayout(zone, out var boardLayout))
+                layout = boardLayout;
+            var artwork = ArtworkFor(zone, lod, visible, layout, context.Dpi.PixelsPerDip);
             dc.PushTransform(new TranslateTransform(rect.X, rect.Y));
             dc.PushTransform(new ScaleTransform(scaleX, scaleY));
             dc.DrawDrawing(artwork);
-            if (target?.ProjectId == zone.Id)
+            if (layout != null && target?.ProjectId == zone.Id)
             {
                 var bounds = target.Column?.Rect ?? layout.Area;
                 var pen = target.Error == null ? DropAllowed : DropBlocked;
@@ -87,7 +102,7 @@ internal sealed class ProjectKanbanLayer(
             }
             dc.Pop();
             dc.Pop();
-            if (target?.ProjectId == zone.Id && target.Error is { } error)
+            if (layout != null && target?.ProjectId == zone.Id && target.Error is { } error)
             {
                 var area = layout.Area;
                 var projected = new Rect(rect.X + area.X * scaleX, rect.Y + area.Y * scaleY,
@@ -96,6 +111,57 @@ internal sealed class ProjectKanbanLayer(
             }
         }
         if (dragPreview?.Invoke() is { } drag) DrawDragPreview(dc, context, drag);
+    }
+
+    private KanbanBoardView? BoardOf(Guid projectId)
+    {
+        if (!_boards.TryGetValue(projectId, out var board))
+        {
+            board = boardOf(projectId);
+            _boards[projectId] = board;
+        }
+        return board;
+    }
+
+    private bool TryLayout(ZoneView zone, out KanbanInlineBoard layout)
+    {
+        layout = null!;
+        var preferred = sizeOf(zone.Id);
+        if (_layouts.TryGetValue(zone.Id, out var cached) && cached.ZoneWidth == zone.Bounds.W
+            && cached.ZoneHeight == zone.Bounds.H && cached.Preferred == preferred)
+        {
+            layout = cached.Layout;
+            return true;
+        }
+        if (!KanbanInlineLayout.TryLayout(zone.Bounds.W, zone.Bounds.H, preferred, BoardOf(zone.Id), out layout))
+        {
+            _layouts.Remove(zone.Id);
+            return false;
+        }
+        _layouts[zone.Id] = new(zone.Bounds.W, zone.Bounds.H, preferred, layout);
+        return true;
+    }
+
+    private DrawingGroup ArtworkFor(ZoneView zone, KanbanInlineLod lod, bool visible,
+        KanbanInlineBoard? layout, double pixelsPerDip)
+    {
+        if (_artwork.TryGetValue(zone.Id, out var cached) && cached.ZoneWidth == zone.Bounds.W
+            && cached.ZoneHeight == zone.Bounds.H && cached.PixelsPerDip == pixelsPerDip
+            && cached.Lod == lod && cached.Visible == visible) return cached.Artwork;
+        var drawing = new DrawingGroup();
+        using (var dc = drawing.Open())
+        {
+            if (lod == KanbanInlineLod.Placeholder)
+                PaintPlaceholder(dc, zone.Bounds.W, zone.Bounds.H, visible);
+            else
+            {
+                PaintToggle(dc, zone.Bounds.W, zone.Bounds.H, visible, pixelsPerDip);
+                if (visible && layout is { } boardLayout) PaintBoard(dc, boardLayout, pixelsPerDip);
+            }
+        }
+        drawing.Freeze();
+        _artwork[zone.Id] = new(zone.Bounds.W, zone.Bounds.H, pixelsPerDip, lod, visible, drawing);
+        return drawing;
     }
 
     private static void DrawDropError(DrawingContext dc, OverviewAnnotationContext context, Rect board, string error)
@@ -110,17 +176,34 @@ internal sealed class ProjectKanbanLayer(
         dc.DrawText(label, new Point(x + 10, y + 6));
     }
 
-    private DrawingGroup ArtworkFor(Guid projectId, KanbanInlineBoard layout, double pixelsPerDip)
+    private static void PaintToggle(DrawingContext dc, double zoneWidth, double zoneHeight, bool on,
+        double pixelsPerDip)
     {
-        double width = layout.Area.Width;
-        double height = layout.Area.Height;
-        if (_artwork.TryGetValue(projectId, out var cached) && cached.Width == width && cached.Height == height
-            && cached.PixelsPerDip == pixelsPerDip) return cached.Artwork;
-        var drawing = new DrawingGroup();
-        using (var dc = drawing.Open()) PaintBoard(dc, layout, pixelsPerDip);
-        drawing.Freeze();
-        _artwork[projectId] = (width, height, pixelsPerDip, drawing);
-        return drawing;
+        var toggle = KanbanInlineLayout.ToggleRect(zoneWidth, zoneHeight);
+        var bounds = new Rect(toggle.X, toggle.Y, toggle.Width, toggle.Height);
+        dc.DrawRoundedRectangle(on ? ToggleOnFill : ToggleFill, on ? ToggleOnBorder : ToggleBorder, bounds, 5, 5);
+        var glyph = on ? ToggleGlyphOn : ToggleGlyphOff;
+        double glyphX = bounds.X + 8, glyphY = bounds.Y + Math.Max(1, (bounds.Height - 10) / 2);
+        for (int column = 0; column < 3; column++)
+            dc.DrawRoundedRectangle(glyph, null, new Rect(glyphX + column * 4, glyphY, 2.4, 10), 1, 1);
+        DrawText(dc, "Kanban", 9.5, on ? CardText : MutedText, SemiBold, pixelsPerDip,
+            bounds.X + 23, bounds.Y + 4, bounds.Width - 28, singleLine: true);
+    }
+
+    private static void PaintPlaceholder(DrawingContext dc, double zoneWidth, double zoneHeight, bool visible)
+    {
+        var toggle = KanbanInlineLayout.ToggleRect(zoneWidth, zoneHeight);
+        dc.DrawRoundedRectangle(visible ? ToggleOnFill : ToggleFill, visible ? ToggleOnBorder : ToggleBorder,
+            new Rect(toggle.X, toggle.Y, toggle.Width, toggle.Height), 5, 5);
+        if (!visible) return;
+        var area = KanbanInlineLayout.PlaceholderRect(zoneWidth, zoneHeight);
+        var rect = new Rect(area.X, area.Y, area.Width, area.Height);
+        dc.DrawRoundedRectangle(BoardFill, BoardBorder, rect, 7, 7);
+        for (int index = 1; index < 3; index++)
+        {
+            double x = rect.X + rect.Width * index / 3;
+            dc.DrawLine(ColumnBorder, new Point(x, rect.Y + 8), new Point(x, rect.Y + Math.Max(8, rect.Height - 8)));
+        }
     }
 
     private static void PaintBoard(DrawingContext dc, KanbanInlineBoard layout, double pixelsPerDip)

@@ -47,7 +47,8 @@ internal sealed class ZoneHierarchy
                     AgentTaskId = zone.AgentTaskId, MissionPositionLocked = zone.MissionPositionLocked,
                     ProjectFolderPath = zone.ProjectFolderPath,
                     SkillIds = zone.SkillIds is { Count: > 0 } ? zone.SkillIds.ToArray() : null,
-                    IgnoreProjectSkills = zone.IgnoreProjectSkills
+                    IgnoreProjectSkills = zone.IgnoreProjectSkills,
+                    KanbanVisible = zone.KanbanVisible
                 });
             foreach (var child in Children(zone.Id)) Visit(child, depth + 1);
         }

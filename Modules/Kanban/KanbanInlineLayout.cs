@@ -11,6 +11,8 @@ public readonly record struct KanbanInlineSize(double Width, double Height);
 
 public readonly record struct KanbanInlineCard(Guid TaskId, string Title, KanbanTaskStatus Status, KanbanRect Rect);
 
+public enum KanbanInlineLod { Hidden, Placeholder, Detailed }
+
 public sealed record KanbanInlineColumn(
     KanbanTaskStatus Status,
     KanbanRect Rect,
@@ -77,6 +79,13 @@ public static class KanbanInlineLayout
     public const double MinimumBoardHeight = 220;
     public const double ResizeHandleSize = 18;
     public const double Padding = 14;
+    public const double ToggleWidth = 88;
+    public const double ToggleHeight = 24;
+    public const double ToggleGap = 8;
+    public const double BoardTop = Padding + ToggleHeight + ToggleGap;
+    public const double HiddenMaxProjectedSize = 48;
+    public const double DetailMinProjectedWidth = 260;
+    public const double DetailMinProjectedHeight = 140;
     public const double ColumnGap = 8;
     public const double ColumnPadding = 7;
     public const double HeaderHeight = 22;
@@ -111,6 +120,31 @@ public static class KanbanInlineLayout
         => double.IsFinite(zoneWidth) && double.IsFinite(zoneHeight)
             && zoneWidth >= MinimumZoneWidth && zoneHeight >= MinimumZoneHeight;
 
+    /// <summary>Chooses full detail, a cheap placeholder or nothing from the projected area size in DIPs.</summary>
+    public static KanbanInlineLod GetLod(double projectedWidth, double projectedHeight)
+    {
+        if (!double.IsFinite(projectedWidth) || !double.IsFinite(projectedHeight)
+            || projectedWidth <= 0 || projectedHeight <= 0) return KanbanInlineLod.Hidden;
+        if (Math.Max(projectedWidth, projectedHeight) < HiddenMaxProjectedSize) return KanbanInlineLod.Hidden;
+        return projectedWidth >= DetailMinProjectedWidth && projectedHeight >= DetailMinProjectedHeight
+            ? KanbanInlineLod.Detailed : KanbanInlineLod.Placeholder;
+    }
+
+    /// <summary>The toggle button in the top-left corner inside a project area.</summary>
+    public static KanbanRect ToggleRect(double zoneWidth, double zoneHeight)
+    {
+        double width = Math.Min(ToggleWidth, Math.Max(1, zoneWidth - Padding * 2));
+        double height = Math.Min(ToggleHeight, Math.Max(1, zoneHeight - Padding * 2));
+        return new(Math.Clamp(Padding, 0, Math.Max(0, zoneWidth - width)),
+            Math.Clamp(Padding, 0, Math.Max(0, zoneHeight - height)), width, height);
+    }
+
+    /// <summary>The board placeholder rectangle below the toggle, clamped to the area.</summary>
+    public static KanbanRect PlaceholderRect(double zoneWidth, double zoneHeight) => new(
+        Padding, BoardTop,
+        Math.Min(DefaultBoardWidth, Math.Max(1, zoneWidth - Padding * 2)),
+        Math.Min(DefaultBoardHeight, Math.Max(1, zoneHeight - BoardTop - Padding)));
+
     /// <summary>Keeps a requested board size inside the allowed range.</summary>
     public static KanbanInlineSize ClampPreferredSize(double width, double height)
     {
@@ -123,7 +157,7 @@ public static class KanbanInlineLayout
     public static KanbanInlineSize ResolveSize(double zoneWidth, double zoneHeight, KanbanInlineSize? preferred)
     {
         double availableWidth = Math.Max(1, zoneWidth - Padding * 2);
-        double availableHeight = Math.Max(1, zoneHeight - Padding * 2);
+        double availableHeight = Math.Max(1, zoneHeight - BoardTop - Padding);
         var wanted = preferred ?? new KanbanInlineSize(DefaultBoardWidth, DefaultBoardHeight);
         double width = double.IsFinite(wanted.Width) ? wanted.Width : DefaultBoardWidth;
         double height = double.IsFinite(wanted.Height) ? wanted.Height : DefaultBoardHeight;
@@ -142,7 +176,7 @@ public static class KanbanInlineLayout
             ? StandardColumnsWithArchived : StandardColumns;
 
         var size = ResolveSize(zoneWidth, zoneHeight, preferred);
-        double areaX = Padding, areaY = Padding;
+        double areaX = Padding, areaY = BoardTop;
         double areaWidth = size.Width;
         double areaHeight = size.Height;
         double columnWidth = (areaWidth - ColumnGap * (statuses.Count - 1)) / statuses.Count;

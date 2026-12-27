@@ -5,7 +5,7 @@ using CanvasDesktop.Kanban;
 
 namespace CanvasDesktop.Overlays;
 
-internal enum KanbanInlineAction { EditTask, AddTask, OpenBoard }
+internal enum KanbanInlineAction { EditTask, AddTask, OpenBoard, ToggleBoard }
 
 internal sealed record KanbanInlineHit(Guid ProjectId, KanbanInlineAction Action, KanbanTaskStatus Status,
     Guid TaskId = default, string Title = "")

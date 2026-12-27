@@ -58,8 +58,14 @@ internal sealed class ZoneUi : IDisposable
 
     private void OpenInlineKanban(KanbanInlineHit hit)
     {
-        if (_disposed || !_workspace.Zones.Items.Any(zone =>
-            zone.Id == hit.ProjectId && !zone.IsMission && !zone.IsTemporaryArea)) return;
+        var zone = _workspace.Zones.Items.FirstOrDefault(zone =>
+            zone.Id == hit.ProjectId && !zone.IsMission && !zone.IsTemporaryArea);
+        if (_disposed || zone == null) return;
+        if (hit.Action == KanbanInlineAction.ToggleBoard)
+        {
+            _workspace.Zones.SetKanbanVisible(hit.ProjectId, !zone.KanbanVisible);
+            return;
+        }
         var board = _workspace.Kanban.GetBoard(hit.ProjectId);
         if (hit.Action == KanbanInlineAction.OpenBoard)
         {

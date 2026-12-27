@@ -113,6 +113,7 @@ internal sealed class WorkspacePersistence
                 ProjectFolderPath = z.ProjectFolderPath,
                 SkillIds = z.SkillIds is { Count: > 0 } ? new List<string>(z.SkillIds) : null,
                 IgnoreProjectSkills = z.IgnoreProjectSkills,
+                KanbanVisible = z.KanbanVisible,
                 InInventory = z.InInventory,
                 ItemIds = z.IsTemporaryArea ? new() : z.ItemIds.Where(ids.Contains).ToList() }).ToList()
         };

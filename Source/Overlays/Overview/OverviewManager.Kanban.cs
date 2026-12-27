@@ -47,10 +47,17 @@ internal sealed partial class OverviewManager
         // A text card drawn above the board keeps its own drag; the board hit must not steal it.
         if (_annotationTool?.Hit(pointer) != null) return null;
         var world = pointer.World;
-        if (InlineKanbanBoardAt(world, pointer.View) is not { } boardAt) return null;
-        double localX = world.X - boardAt.Zone.Bounds.X;
-        double localY = world.Y - boardAt.Zone.Bounds.Y;
-        return KanbanInlineHit.At(boardAt.Zone.Id, boardAt.Layout, localX, localY);
+        if (InlineKanbanZoneAt(world, pointer.View) is not { } zone) return null;
+        double localX = world.X - zone.Bounds.X;
+        double localY = world.Y - zone.Bounds.Y;
+        if (KanbanInlineLayout.ToggleRect(zone.Bounds.W, zone.Bounds.H).Contains(localX, localY))
+            return new KanbanInlineHit(zone.Id, KanbanInlineAction.ToggleBoard, default);
+        if (!zone.KanbanVisible) return null;
+        var board = _placeholderWorkspace!.Kanban.GetBoard(zone.Id);
+        if (!KanbanInlineLayout.TryLayout(zone.Bounds.W, zone.Bounds.H, PreferredBoardSize(zone.Id),
+            board, out var layout)) return null;
+        return layout.Area.Contains(localX, localY)
+            ? KanbanInlineHit.At(zone.Id, layout, localX, localY) : null;
     }
 
     internal event Action<KanbanInlineHit>? KanbanClickRequested;
@@ -249,19 +256,25 @@ internal sealed partial class OverviewManager
         return true;
     }
 
+    private static KanbanInlineLod InlineKanbanLod(ZoneView zone, CanvasViewTransform? view)
+    {
+        if (view is not { } projection) return KanbanInlineLod.Hidden;
+        return KanbanInlineLayout.GetLod(zone.Bounds.W * projection.Zoom / projection.DpiX,
+            zone.Bounds.H * projection.Zoom / projection.DpiY);
+    }
+
     private ZoneView? InlineKanbanZoneAt(CanvasPoint world, CanvasViewTransform? view)
     {
-        if (_zones == null) return null;
+        if (_zones == null || view == null) return null;
         ZoneView? best = null;
         double bestArea = double.MaxValue;
         foreach (var zone in _zones.Items)
         {
             if (zone.IsMission || zone.IsTemporaryArea) continue;
-            if (!KanbanInlineLayout.ZoneFits(zone.Bounds.W, zone.Bounds.H)) continue;
             if (world.X < zone.Bounds.X || world.Y < zone.Bounds.Y
                 || world.X > zone.Bounds.X + zone.Bounds.W || world.Y > zone.Bounds.Y + zone.Bounds.H) continue;
-            if (view is { } projection && ZoneLabelLayout.GetPresentation(zone.Bounds, projection) is { IsMicroBeacon: true })
-                continue;
+            // Toggle and board hit testing use the same zoom LOD as painting.
+            if (InlineKanbanLod(zone, view) != KanbanInlineLod.Detailed) continue;
             double area = zone.Bounds.W * zone.Bounds.H;
             if (area < bestArea || (area == bestArea && best != null && zone.Id.CompareTo(best.Id) < 0))
             {
@@ -275,7 +288,7 @@ internal sealed partial class OverviewManager
     private (ZoneView Zone, KanbanInlineBoard Layout)? InlineKanbanBoardAt(CanvasPoint world, CanvasViewTransform? view)
     {
         var zone = InlineKanbanZoneAt(world, view);
-        if (zone == null || _placeholderWorkspace == null) return null;
+        if (zone == null || _placeholderWorkspace == null || !zone.KanbanVisible) return null;
         var board = _placeholderWorkspace.Kanban.GetBoard(zone.Id);
         if (!KanbanInlineLayout.TryLayout(zone.Bounds.W, zone.Bounds.H, PreferredBoardSize(zone.Id),
             board, out var layout)) return null;
