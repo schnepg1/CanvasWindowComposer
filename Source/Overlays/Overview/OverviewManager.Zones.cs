@@ -169,6 +169,7 @@ internal sealed partial class OverviewManager
             _hoveredBeacon = null;
             CancelInteraction();
         }
+        _kanbanLayer?.Invalidate();
         if (CurrentMode == OverviewMode.Hidden) return;
         var camera = SceneCamera;
         var focal = GetTransitionFocalPoint(camera);
@@ -405,6 +406,7 @@ internal sealed partial class OverviewManager
                     MinimizationStatus = _appConfig.EnableAutomaticMinimization
                     ? "Auto-minimize: on" : "Auto-minimize: off",
                     ShowIkigai = IsMainDesktop && !IsStartupIntroActive,
+                    HudInfoHovered = _hudInfoHoverPass == p,
                     DraggedBeacon = zooming ? CurrentDraggedBeacon(zones) : null };
                 var b = p.Screen.Bounds;
                 p.StageAnnotations(frame with

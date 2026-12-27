@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -55,6 +56,9 @@ internal sealed class UnifiedDockControl : UserControl
     // Controls Cheatsheet Button
     private readonly Wpf.Ui.Controls.Button _controlsButton;
     private readonly Wpf.Ui.Controls.Button _agentSessionsButton;
+    private readonly Wpf.Ui.Controls.Button _zoomButton;
+    private readonly Wpf.Ui.Controls.Button _settingsButton;
+    private double? _shownZoom;
 
     // Contextual Properties Controls
     private readonly StackPanel _colorSwatchesPanel = new() { Orientation = Orientation.Horizontal };
@@ -82,6 +86,8 @@ internal sealed class UnifiedDockControl : UserControl
     public event Action? CutRequested, CopyRequested, PasteRequested;
     public event Action? AiTeamsToggled;
     public event Action? AgentSessionsToggled;
+    /// <summary>True for zoom settings, false for full canvas settings.</summary>
+    public event Action<bool>? SettingsRequested;
     public event Action<double>? NearbyRequested;
     public event Action? WebResourceRequested, BackgroundsRequested, ProjectsRequested;
     public event Action? ExportAllWorkflowsRequested, ImportWorkflowRequested;
@@ -94,6 +100,17 @@ internal sealed class UnifiedDockControl : UserControl
     public event Action<AnnotationTextEmphasis>? EmphasisRequested;
     public event Action<AnnotationCardFill>? CardFillRequested;
 
+    internal static string FormatZoom(double zoom) => zoom < 0.01
+        ? string.Create(CultureInfo.InvariantCulture, $"{zoom * 100:0.0}%")
+        : string.Create(CultureInfo.InvariantCulture, $"{Math.Round(zoom * 100):0}%");
+
+    internal void UpdateZoom(double zoom)
+    {
+        if (_shownZoom == zoom) return;
+        _shownZoom = zoom;
+        _zoomButton.Content = FormatZoom(zoom);
+    }
+
     public bool HasOpenDropDown => _openMenu?.IsOpen == true;
     public bool IsInteractMode => _interactMode;
     public AnnotationMode CurrentAnnotationMode => _currentMode;
@@ -101,6 +118,8 @@ internal sealed class UnifiedDockControl : UserControl
     public void SetAiTeamsActive(bool active) => IsAiTeamsActive = active;
     internal Wpf.Ui.Controls.Button ControlsButton => _controlsButton;
     internal Wpf.Ui.Controls.Button AgentSessionsButton => _agentSessionsButton;
+    internal Wpf.Ui.Controls.Button ZoomButton => _zoomButton;
+    internal Wpf.Ui.Controls.Button SettingsButton => _settingsButton;
     internal Wpf.Ui.Controls.Button ArrangeModeButton => _arrangeModeButton;
     internal Wpf.Ui.Controls.Button InteractModeButton => _interactModeButton;
     internal Wpf.Ui.Controls.Button MoreButton => _moreButton;
@@ -317,6 +336,41 @@ internal sealed class UnifiedDockControl : UserControl
         };
         _controlsButton.Click += (_, _) => ControlsClicked?.Invoke();
         _mainRow.Children.Add(_controlsButton);
+
+        // 5. Zoom percentage and canvas settings on the right edge of the tool belt.
+        _mainRow.Children.Add(CreateDivider());
+        _zoomButton = new Wpf.Ui.Controls.Button
+        {
+            Content = "100%",
+            Appearance = ControlAppearance.Transparent,
+            Background = Brushes.Transparent,
+            Foreground = Brush("#CBD5E1"),
+            FontSize = 12,
+            MinWidth = 54,
+            Padding = new Thickness(8, 4, 8, 4),
+            Margin = new Thickness(2, 0, 2, 0),
+            Cursor = Cursors.Hand,
+            ToolTip = "Zoom settings"
+        };
+        System.Windows.Automation.AutomationProperties.SetName(_zoomButton, "Zoom settings");
+        _zoomButton.Click += (_, _) => SettingsRequested?.Invoke(true);
+        _mainRow.Children.Add(_zoomButton);
+        _settingsButton = new Wpf.Ui.Controls.Button
+        {
+            Icon = new SymbolIcon { Symbol = SymbolRegular.Settings20, FontSize = 16, Foreground = Brush("#CBD5E1") },
+            Appearance = ControlAppearance.Transparent,
+            Background = Brushes.Transparent,
+            Foreground = Brush("#CBD5E1"),
+            Width = 32,
+            Height = 30,
+            Padding = new Thickness(0),
+            Margin = new Thickness(2, 0, 0, 0),
+            Cursor = Cursors.Hand,
+            ToolTip = "Canvas settings"
+        };
+        System.Windows.Automation.AutomationProperties.SetName(_settingsButton, "Canvas settings");
+        _settingsButton.Click += (_, _) => SettingsRequested?.Invoke(false);
+        _mainRow.Children.Add(_settingsButton);
 
         _dockStack.Children.Add(_propertiesShelf);
         _dockStack.Children.Add(_mainRow);

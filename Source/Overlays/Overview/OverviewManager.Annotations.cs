@@ -273,6 +273,13 @@ internal sealed partial class OverviewManager
             _unifiedDock.Panel.ComposerRequested += () => OpenCanvasComposer();
             _unifiedDock.Panel.AiTeamsToggled += () => ToggleAiTeams();
             _unifiedDock.Panel.AgentSessionsToggled += ToggleAgentSessions;
+            _unifiedDock.Panel.SettingsRequested += zoomOnly =>
+            {
+                if (_agentContextSession != null) return;
+                var target = _passes.FirstOrDefault(p => p.Visible && p.Screen.Primary)
+                    ?? _passes.FirstOrDefault(p => p.Visible) ?? pass;
+                ShowSettings(zoomOnly, target);
+            };
             _unifiedDock.Panel.WebResourceRequested += ShowAddWebResource;
             _unifiedDock.Panel.BackgroundsRequested += () => BackgroundsRequested?.Invoke();
             _unifiedDock.Panel.ProjectsRequested += () => ZonePanelRequested?.Invoke();
@@ -303,9 +310,11 @@ internal sealed partial class OverviewManager
             };
         }
         _unifiedDock.SetCanvasOwner(CanvasPanelOwner);
+        _unifiedDock.AfterRaise = RaiseAgentSessionsDrawerAbovePanels;
         _unifiedDock.Panel.SetInteractMode(_interactMode);
         _unifiedDock.Panel.SetAiTeamsActive(_isAiTeamsActive);
         _unifiedDock.Panel.UpdateState(BuildDockState());
+        _unifiedDock.Panel.UpdateZoom(_camera.Zoom);
         _unifiedDock.Present(true, new ScreenRect(toolbarArea.Left, toolbarArea.Top, toolbarArea.Width, toolbarArea.Height), _appConfig.ShowTaskbarInCanvas);
         RegisterCanvasLayers();
         _layerCoordinator.RaiseAbove(CanvasLayerTier.DockAndToolbars);

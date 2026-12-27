@@ -412,6 +412,8 @@ internal static class CanvasZOrder
         && (PInvoke.GetWindowLong((HWND)hwnd, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE)
             & (int)WINDOW_EX_STYLE.WS_EX_TOPMOST) != 0;
 
+    internal static bool IsPositioning(IntPtr hwnd) => hwnd != IntPtr.Zero && _positioningHwnd == hwnd;
+
     private static void AttachDropDownTracking(ToolStripDropDown dropDown)
     {
         if (!TrackedDropDowns.TryAdd(dropDown, new object()))

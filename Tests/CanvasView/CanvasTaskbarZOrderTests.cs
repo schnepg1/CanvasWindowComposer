@@ -52,7 +52,6 @@ public class CanvasTaskbarZOrderTests
                 var annotations = (OverviewAnnotationWindow)typeof(OverviewOverlay)
                     .GetField("_annotations", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(pass)!;
                 var annotationsHandle = new WindowInteropHelper(annotations).Handle;
-                var zoomControls = pass.ZoomControls;
                 var dock = overview.UnifiedDock;
                 Assert.NotNull(dock);
                 Assert.True(dock!.IsDockVisible);
@@ -76,8 +75,6 @@ public class CanvasTaskbarZOrderTests
                     {
                         Assert.True(CanvasZOrder.IsWindowAbove(tb, passHandle), "OverviewOverlay must be below taskbar.");
                         Assert.True(CanvasZOrder.IsWindowAbove(tb, annotationsHandle), "OverviewAnnotationWindow must be below taskbar.");
-                        if (zoomControls is { Visible: true, IsHandleCreated: true })
-                            Assert.True(CanvasZOrder.IsWindowAbove(tb, zoomControls.Handle), "CanvasZoomControls must be below taskbar.");
                         Assert.True(CanvasZOrder.IsWindowAbove(tb, dockHandle), "UnifiedDockWindow must be below taskbar.");
                         Assert.True(CanvasZOrder.IsWindowAbove(tb, minimapHandle), "MinimapOverlay must be below taskbar.");
                     }

@@ -49,7 +49,6 @@ public sealed class AgentContextOverviewIntegrationTests
                 Assert.Contains("tray note", Frame(pass).AgentContextMessage);
                 Assert.True(host.Overview.CanvasInputSuspended);
                 Assert.False(host.Overview.UnifiedDock!.IsDockVisible);
-                Assert.False(pass.ZoomControls?.Visible ?? false);
 
                 SendPrimaryMouse(pass, 0x203, search);
                 host.Up(search);

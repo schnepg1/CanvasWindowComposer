@@ -44,6 +44,7 @@ internal sealed record OverviewAnnotationSnapshot(
     public string? AgentContextMessage { get; init; }
     public AgentRuntimePass? AgentRuntime { get; init; }
     public bool ShowIkigai { get; init; }
+    public bool HudInfoHovered { get; init; }
     public (Guid ZoneId, WorldRect Bounds)? DraggedBeacon { get; init; }
 
     public static OverviewAnnotationSnapshot Create(IReadOnlyList<ZoneView> zones,
@@ -137,6 +138,7 @@ internal sealed class OverviewAnnotationSurface : FrameworkElement
 
     internal bool HasAnimatedFrameContent
         => Opacity > 0 && _frame is { ReduceMotion: false, MotionActive: false } frame
+            && !OverviewZoomDefaults.IsTitleOnlyZoom(frame.Zoom)
             && (frame.Placeholders.Any(p => (p.IsActiveWindow || p.IsMinimizedWindow) && p.Opacity >= 0.99)
                 || frame.AgentTrayHighlight != null || _drawingLayers.Any(layer => layer.HasAnimatedContent));
 
@@ -181,15 +183,17 @@ internal sealed class OverviewAnnotationSurface : FrameworkElement
         var dpi = VisualTreeHelper.GetDpi(this);
         var context = new OverviewAnnotationContext(_frame, View(_frame, dpi), dpi, RenderSize) { Timestamp = _frame.Timestamp ?? Environment.TickCount64 };
         dc.PushClip(new RectangleGeometry(new Rect(RenderSize)));
+        bool titleOnly = OverviewZoomDefaults.IsTitleOnlyZoom(context.View.Zoom);
         _backgroundLayer?.Draw(dc, context);
-        _ikigaiLayer?.Draw(dc, context);
+        if (!titleOnly) _ikigaiLayer?.Draw(dc, context);
         long cardsStarted = tracing ? Stopwatch.GetTimestamp() : 0;
         _placeholders.Draw(dc, context);
         if (tracing)
             trace.Operation("PlaceholderWpfDrawUi", cardsStarted, Stopwatch.GetElapsedTime(cardsStarted).TotalMilliseconds,
                 (int)NativeOperationStatus.Succeeded, context.Frame.Placeholders.Count);
         _zones.Draw(dc, context);
-        foreach (var layer in _drawingLayers) layer.Draw(dc, context);
+        if (!titleOnly)
+            foreach (var layer in _drawingLayers) layer.Draw(dc, context);
         _zones.DrawCenteredTitles(dc, context);
         _hud.Draw(dc, context);
         _zones.DrawBeaconTooltip(dc, context);
@@ -207,7 +211,14 @@ internal sealed class OverviewAnnotationSurface : FrameworkElement
 
 internal sealed class OverviewHudLayer : IOverviewAnnotationLayer
 {
+    internal const double InfoButtonDiameter = 36, InfoButtonMargin = 16;
     private static readonly Brush HudFill = FrozenBrush(Color.FromArgb(240, 23, 29, 41));
+    private static readonly Brush HudHoverFill = FrozenBrush(Color.FromArgb(250, 34, 52, 68));
+    private static readonly Brush TooltipFill = FrozenBrush(Color.FromArgb(248, 16, 22, 31));
+    private static readonly Brush GaugeInk = FrozenBrush(Color.FromRgb(165, 235, 224));
+    private static readonly Pen HudBorder = FrozenPen(Color.FromArgb(255, 70, 92, 110), 1);
+    private static readonly Pen GaugePen = FrozenPen(Color.FromRgb(165, 235, 224), 1.8);
+    private static readonly Pen NeedlePen = FrozenPen(Color.FromRgb(234, 196, 135), 1.8);
 
     private static Brush FrozenBrush(Color color)
     {
@@ -216,15 +227,73 @@ internal sealed class OverviewHudLayer : IOverviewAnnotationLayer
         return brush;
     }
 
+    private static Pen FrozenPen(Color color, double thickness)
+    {
+        var pen = new Pen(FrozenBrush(color), thickness)
+        {
+            StartLineCap = PenLineCap.Round,
+            EndLineCap = PenLineCap.Round
+        };
+        pen.Freeze();
+        return pen;
+    }
+
+    internal static (double X, double Y) InfoButtonCenter(double dipWidth)
+        => (dipWidth - InfoButtonMargin - InfoButtonDiameter / 2, InfoButtonMargin + InfoButtonDiameter / 2);
+
+    internal static bool HitInfoButton(double dipX, double dipY, double dipWidth)
+    {
+        var (cx, cy) = InfoButtonCenter(dipWidth);
+        double dx = dipX - cx, dy = dipY - cy, radius = InfoButtonDiameter / 2;
+        return dx * dx + dy * dy <= radius * radius;
+    }
+
+    private static Point OnCircle(double cx, double cy, double radius, double degrees)
+    {
+        double radians = degrees * Math.PI / 180.0;
+        return new Point(cx + Math.Cos(radians) * radius, cy + Math.Sin(radians) * radius);
+    }
+
     public void Draw(DrawingContext dc, OverviewAnnotationContext context)
     {
         if (context.Frame.Intro is { } intro && context.Frame.ShowIntroTitle)
             StartupIntroTitle.Draw(dc, context.Size, context.Dpi, intro);
         if (!context.Frame.ShowHints) return;
-        var text = context.Text(context.Frame.WindowStats + "  ·  " + context.Frame.MinimizationStatus, 13, Brushes.White);
-        double statsX = 20 + CanvasZoomControls.LogicalWidth + 10;
-        dc.DrawRoundedRectangle(HudFill, null, new Rect(statsX, 20, text.Width + 28, 32), 8, 8);
-        dc.DrawText(text, new Point(statsX + 14, 27));
+
+        var (cx, cy) = InfoButtonCenter(context.Size.Width);
+        double radius = InfoButtonDiameter / 2;
+        bool hovered = context.Frame.HudInfoHovered;
+        dc.DrawEllipse(hovered ? HudHoverFill : HudFill, HudBorder, new Point(cx, cy), radius, radius);
+
+        // Speedometer-style performance symbol.
+        var arc = new StreamGeometry();
+        using (var geometry = arc.Open())
+        {
+            geometry.BeginFigure(OnCircle(cx, cy, 7.5, 205), false, false);
+            geometry.ArcTo(OnCircle(cx, cy, 7.5, 335), new Size(7.5, 7.5), 0, false,
+                SweepDirection.Clockwise, true, false);
+        }
+        arc.Freeze();
+        dc.DrawGeometry(null, GaugePen, arc);
+        dc.DrawLine(NeedlePen, new Point(cx, cy), OnCircle(cx, cy, 7.2, 305));
+        dc.DrawEllipse(GaugeInk, null, new Point(cx, cy), 2, 2);
+
+        if (hovered)
+        {
+            double maxWidth = Math.Max(180, Math.Min(420, context.Size.Width - 40));
+            var stats = context.Text(context.Frame.WindowStats, 12, Brushes.White);
+            var status = context.Text(context.Frame.MinimizationStatus, 11.5, GaugeInk);
+            stats.MaxTextWidth = maxWidth;
+            status.MaxTextWidth = maxWidth;
+            double width = Math.Max(stats.Width, status.Width) + 24;
+            double height = stats.Height + status.Height + 18;
+            double left = Math.Max(12, cx + radius - width);
+            double top = cy + radius + 8;
+            dc.DrawRoundedRectangle(TooltipFill, HudBorder, new Rect(left, top, width, height), 10, 10);
+            dc.DrawText(stats, new Point(left + 12, top + 8));
+            dc.DrawText(status, new Point(left + 12, top + 8 + stats.Height));
+        }
+
         if (!string.IsNullOrWhiteSpace(context.Frame.ToolHint))
         {
             var status = context.Text(context.Frame.ToolHint, 13, Brushes.White);

@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Windows.Win32;
 using Windows.Win32.Foundation;
+using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace CanvasDesktop.Tests;
 
@@ -74,6 +75,14 @@ public class OverviewToolIntegrationTests
             Assert.Equal((HWND)pass.Handle, PInvoke.GetForegroundWindow());
             Assert.True(CanvasZOrder.IsWindowAbove(menu.Handle, annotationWindow.Handle));
             Assert.True(CanvasZOrder.IsWindowAbove(annotationWindow.Handle, pass.Handle));
+
+            // A stray top-most request while the menu is open must not put the opaque
+            // overview pass above the WPF annotation layer, which would hide zones and cards.
+            PInvoke.SetWindowPos((HWND)pass.Handle, (HWND)CanvasZOrder.HwndTopmost, 0, 0, 0, 0,
+                SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
+            Application.DoEvents();
+            Assert.True(CanvasZOrder.IsWindowAbove(annotationWindow.Handle, pass.Handle));
+            Assert.True(CanvasZOrder.IsWindowAbove(menu.Handle, annotationWindow.Handle));
 
             pass.OnMouseButtonUp!(pass, new(MouseButtons.Right, 1, 300, 250, 0));
             overview.RefreshConfig();

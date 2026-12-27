@@ -604,12 +604,9 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
 
             };
 
-            pass.OnSettingsRequested = (owner, zoomOnly) =>
-            {
-                if (_agentContextSession == null) ShowSettings(zoomOnly, owner);
-            };
             pass.Deactivate += (_, _) =>
             {
+                ClearHudInfoHover(pass);
                 if (_hoveredBeacon?.Pass == pass) UpdateBeaconHover(pass, null);
                 CheckAgentContextFocusAfterDeactivation(pass);
                 if (OwnsAgentPlugDrag && _tools.OwnsSurface(_passes.IndexOf(pass)))
@@ -633,6 +630,7 @@ internal sealed partial class OverviewManager : IDisposable, IOverviewController
             pass.OnMouseMoved = HandleMouseMove;
             pass.MouseLeave += (_, _) =>
             {
+                ClearHudInfoHover(pass);
                 if (_hoveredBeacon?.Pass == pass) UpdateBeaconHover(pass, null);
                 ClearAgentPlugHover(pass);
                 ClearAgentContextHover(pass);

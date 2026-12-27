@@ -221,13 +221,14 @@ public class SettingsWindowTests
                 overview.AttachAnnotations(desktops, Path.Combine(directory, "annotations.json"), stateCache);
                 using var minimap = new MinimapOverlay(canvas, input, stateCache, overview: overview);
                 overview.TransitionTo(OverviewMode.Zooming);
-                var pass = Assert.IsType<OverviewOverlay>(System.Windows.Forms.Control.FromHandle(overview.MonitorHandles[0]));
-                var controls = pass.ZoomControls!;
-                Assert.True(controls.Visible);
-                var zoomButton = controls.Controls.OfType<System.Windows.Forms.Button>().Single(b => b.AccessibleName == "Zoom settings");
-                var settingsButton = controls.Controls.OfType<System.Windows.Forms.Button>().Single(b => b.AccessibleName == "Canvas settings");
-                Assert.True(settingsButton.Left < zoomButton.Left);
-                zoomButton.PerformClick();
+                var dock = Assert.IsType<UnifiedDockWindow>(overview.UnifiedDock);
+                Assert.True(dock.IsDockVisible);
+                var zoomButton = dock.Panel.ZoomButton;
+                var settingsButton = dock.Panel.SettingsButton;
+                dock.Panel.UpdateLayout();
+                Assert.True(zoomButton.TranslatePoint(new Point(0, 0), dock.Panel).X
+                    < settingsButton.TranslatePoint(new Point(0, 0), dock.Panel).X);
+                zoomButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
                 var popup = overview.SettingsPopup!;
                 Assert.True(popup.IsVisible); Assert.True(popup.Topmost);
                 var popupInterop = new WindowInteropHelper(popup);
@@ -242,7 +243,6 @@ public class SettingsWindowTests
                 Assert.True(CanvasZOrder.IsWindowAbove(popupInterop.Handle, minimap.Handle),
                     "Settings must stay above an independently raised minimap.");
                 overview.RefreshConfig();
-                var dock = Assert.IsType<UnifiedDockWindow>(overview.UnifiedDock);
                 Assert.True(CanvasZOrder.IsWindowAbove(popupInterop.Handle, new WindowInteropHelper(dock).Handle));
                 Assert.True(CanvasZOrder.IsWindowAbove(popupInterop.Handle, minimap.Handle));
                 Assert.True(overview.CanvasInputSuspended);
@@ -252,7 +252,7 @@ public class SettingsWindowTests
                 Assert.Equal(0, CanvasZOrder.ActivePriorityPopupCount);
                 Assert.Equal(OverviewMode.Zooming, overview.CurrentMode);
                 Assert.False(overview.CanvasInputSuspended);
-                settingsButton.PerformClick();
+                settingsButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
                 Assert.False(overview.SettingsPopup!.ZoomOnly);
                 overview.TransitionTo(OverviewMode.Hidden);
                 Assert.Null(overview.SettingsPopup);

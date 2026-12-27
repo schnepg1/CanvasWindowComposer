@@ -66,6 +66,9 @@ internal sealed class UnifiedDockWindow : CanvasPanelWindow, IDisposable
 
     public bool IsDockVisible => _canvasVisible && Visibility == Visibility.Visible;
 
+    /// <summary>Re-raises panels that must stay above the dock after every dock raise.</summary>
+    internal Action? AfterRaise { get; set; }
+
     public void Present(bool canvasVisible, ScreenRect work = default, bool showTaskbar = true)
     {
         if (_disposing) return;
@@ -97,6 +100,7 @@ internal sealed class UnifiedDockWindow : CanvasPanelWindow, IDisposable
         var handle = new WindowInteropHelper(this).EnsureHandle();
         if (handle == IntPtr.Zero || !PInvoke.IsWindowVisible((HWND)handle)) return;
         CanvasZOrder.PlaceAtCeiling(handle, ShouldClampBelowTaskbar);
+        AfterRaise?.Invoke();
     }
 
     public void Position(bool showTaskbar = true)
@@ -123,6 +127,7 @@ internal sealed class UnifiedDockWindow : CanvasPanelWindow, IDisposable
         CanvasZOrder.PlaceAtCeiling(handle, ShouldClampBelowTaskbar,
             SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER | SET_WINDOW_POS_FLAGS.SWP_SHOWWINDOW,
             left, top, width, height);
+        AfterRaise?.Invoke();
     }
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)

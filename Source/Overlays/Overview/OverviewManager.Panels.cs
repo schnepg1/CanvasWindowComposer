@@ -112,13 +112,11 @@ internal sealed partial class OverviewManager
 
         bool clampBelowTaskbar = _appConfig.ShowTaskbarInCanvas;
         IntPtr ceiling = CanvasZOrder.ResolveCeilingInsertAfter(clampBelowTaskbar);
-        if (ceiling == CanvasZOrder.HwndTopmost)
-            return;
-
         bool anyAbove = false;
         foreach (var p in _passes)
         {
-            if (p.IsHandleCreated && p.Visible && p.IsAnySurfaceAbove(ceiling))
+            if (!p.IsHandleCreated || !p.Visible) continue;
+            if (p.OwnedChromeNeedsRaise || (ceiling != CanvasZOrder.HwndTopmost && p.IsAnySurfaceAbove(ceiling)))
             {
                 anyAbove = true;
                 break;

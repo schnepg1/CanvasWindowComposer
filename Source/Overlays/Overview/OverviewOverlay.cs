@@ -58,9 +58,6 @@ internal sealed class OverviewOverlay : Form
             return true;
         if (_annotations is { IsVisible: true } && CanvasZOrder.IsWindowAbove(_annotations.WindowHandle, window))
             return true;
-        if (_zoomControls is { Visible: true, IsDisposed: false, IsHandleCreated: true }
-            && CanvasZOrder.IsWindowAbove(_zoomControls.Handle, window))
-            return true;
         if (_desktopHandoffRecovery is { Visible: true, IsDisposed: false, IsHandleCreated: true }
             && CanvasZOrder.IsWindowAbove(_desktopHandoffRecovery.Handle, window))
             return true;
@@ -70,7 +67,6 @@ internal sealed class OverviewOverlay : Form
     internal void RaiseOwnedChrome(bool clampBelowTaskbar)
     {
         _annotations?.RaiseWithoutActivation(clampBelowTaskbar);
-        _zoomControls?.RaiseWithoutActivation(clampBelowTaskbar);
         _desktopHandoffRecovery?.RaiseWithoutActivation(clampBelowTaskbar);
     }
 
@@ -96,9 +92,6 @@ internal sealed class OverviewOverlay : Form
         _desktopHandoffRecovery = null;
     }
 
-    private CanvasZoomControls? _zoomControls;
-    internal CanvasZoomControls? ZoomControls => _zoomControls;
-    public Action<OverviewOverlay, bool>? OnSettingsRequested;
     private System.Collections.Generic.IReadOnlyList<IOverviewAnnotationLayer> _drawingLayers = Array.Empty<IOverviewAnnotationLayer>();
 
     public void SetDrawingLayers(System.Collections.Generic.IReadOnlyList<IOverviewAnnotationLayer> layers)
@@ -128,23 +121,6 @@ internal sealed class OverviewOverlay : Form
             _annotations.SetTaskbarVisible(Screen.WorkingArea, _showTaskbar, _taskbarPreviews);
         }
         _annotations.StageUpdate(frame);
-        if (frame.ShowHints && frame.Intro == null)
-        {
-            if (_zoomControls == null)
-            {
-                _zoomControls = new CanvasZoomControls { ClampBelowTaskbar = () => _showTaskbar };
-                _zoomControls.SettingsRequested += zoomOnly => OnSettingsRequested?.Invoke(this, zoomOnly);
-            }
-            _zoomControls.UpdateZoom(frame.Zoom);
-            if (!_zoomControls.Visible)
-            {
-                _zoomControls.Show(this);
-                _zoomControls.RaiseWithoutActivation(_showTaskbar);
-            }
-            double scale = DeviceDpi / 96.0;
-            _zoomControls.Location = new Point(OriginX + (int)Math.Round(20 * scale), OriginY + (int)Math.Round(20 * scale));
-        }
-        else _zoomControls?.Hide();
     }
 
     public void PrepareAnnotations() => _annotations?.PrepareFrame();
@@ -162,7 +138,6 @@ internal sealed class OverviewOverlay : Form
     public void HideZones()
     {
         AgentRuntimeFrame = null;
-        _zoomControls?.Hide();
         _annotations?.Clear();
         _annotations?.Hide();
     }
@@ -328,7 +303,10 @@ internal sealed class OverviewOverlay : Form
             return;
         }
         if (m.Msg == CanvasZOrder.WM_WINDOWPOSCHANGING)
+        {
             CanvasZOrder.ClampWindowPosChanging(Handle, m.LParam, _showTaskbar);
+            KeepOwnedChromeAbovePass(m.LParam);
+        }
         if (WindowInteractionActive && m.Msg == 0x21) // WM_MOUSEACTIVATE
         {
             m.Result = (IntPtr)3; // MA_NOACTIVATE: leave real typing/shortcuts with the source app.
@@ -388,6 +366,32 @@ internal sealed class OverviewOverlay : Form
         if (m.Msg == 0x1A && IsHandleCreated) // WM_SETTINGCHANGE: taskbar position / auto-hide.
             SetTaskbarVisible(_showTaskbar);
     }
+
+    /// <summary>
+    /// The overview form is opaque. A top-most request from WinForms or Windows can
+    /// otherwise insert it just below a priority menu but above the WPF annotation
+    /// window, hiding zones and agent cards until another layer raise repairs the order.
+    /// </summary>
+    private unsafe void KeepOwnedChromeAbovePass(IntPtr lParam)
+    {
+        if (lParam == IntPtr.Zero || CanvasZOrder.IsPositioning(Handle)) return;
+        if (_annotations is not { IsVisible: true } annotations) return;
+        IntPtr chrome = annotations.WindowHandle;
+        if (chrome == IntPtr.Zero || !CanvasZOrder.IsTopmostWindow(Handle)) return;
+
+        var wp = (CanvasZOrder.WindowPos*)lParam;
+        const uint skipFlags = (uint)(SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_HIDEWINDOW);
+        if ((wp->flags & skipFlags) != 0) return;
+        if (wp->hwndInsertAfter == chrome) return;
+        // This pass must stay below its annotation surface. Inserting after the
+        // annotation keeps any priority menu, dock or taskbar above both.
+        wp->hwndInsertAfter = chrome;
+    }
+
+    internal bool OwnedChromeNeedsRaise
+        => _annotations is { IsVisible: true } annotations
+            && annotations.WindowHandle != IntPtr.Zero
+            && CanvasZOrder.IsWindowAbove(Handle, annotations.WindowHandle);
 
     private bool HandleGestureMessage(ref Message m)
     {
@@ -449,8 +453,6 @@ internal sealed class OverviewOverlay : Form
         {
             _desktopHandoffRecovery?.Dispose();
             _desktopHandoffRecovery = null;
-            _zoomControls?.Dispose();
-            _zoomControls = null;
             _annotations?.Close();
             _annotations = null;
             var grid = Grid;

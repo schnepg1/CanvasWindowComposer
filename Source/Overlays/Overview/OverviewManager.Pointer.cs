@@ -7,6 +7,26 @@ namespace CanvasDesktop.Overlays;
 // Pointer routing, window dragging and camera navigation.
 internal sealed partial class OverviewManager
 {
+    private OverviewOverlay? _hudInfoHoverPass;
+
+    private void UpdateHudInfoHover(OverviewOverlay pass, int localX, int localY)
+    {
+        double scale = pass.MonitorDpi / 96.0;
+        bool hovered = OverviewHudLayer.HitInfoButton(localX / scale, localY / scale,
+            pass.Screen.Bounds.Width / scale);
+        var next = hovered ? pass : null;
+        if (_hudInfoHoverPass == next) return;
+        _hudInfoHoverPass = next;
+        _visualFrames.Request();
+    }
+
+    private void ClearHudInfoHover(OverviewOverlay? pass = null)
+    {
+        if (_hudInfoHoverPass == null || (pass != null && _hudInfoHoverPass != pass)) return;
+        _hudInfoHoverPass = null;
+        _visualFrames.Request();
+    }
+
     private void HandleMouseDown(OverviewOverlay pass, MouseEventArgs e)
     {
         if (_hoveredBeacon != null) UpdateBeaconHover(pass, null);
@@ -156,6 +176,7 @@ internal sealed partial class OverviewManager
 
     private void HandleMouseMove(OverviewOverlay pass, MouseEventArgs e)
     {
+        UpdateHudInfoHover(pass, e.X, e.Y);
         var pointer = Pointer(pass, e);
         bool canHoverBeacon = e.Button == MouseButtons.None && pointer.Modifiers == CanvasModifiers.None && CanHoverMicroBeacons;
         if (!canHoverBeacon && _hoveredBeacon != null) UpdateBeaconHover(pass, null);
