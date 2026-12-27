@@ -12,8 +12,8 @@ namespace CanvasDesktop.Agent;
 /// </summary>
 internal static class AgentTemplateCardFactory
 {
-    private const double DefaultNoteWidth = 220;
-    private const double DefaultNoteHeight = 120;
+    internal const double DefaultNoteWidth = 220;
+    internal const double DefaultNoteHeight = 120;
     private const double DefaultPlugOffsetDistance = 56;
 
     public static IReadOnlyList<CanvasAnnotation> BuildCardBatch(
@@ -109,7 +109,7 @@ internal static class AgentTemplateCardFactory
         return items;
     }
 
-    private static CanvasPoint DefaultRelativeOffset(AgentPlugKind kind, double width, double height)
+    internal static CanvasPoint DefaultRelativeOffset(AgentPlugKind kind, double width, double height)
     {
         var normal = AgentCardLayout.PlugSockets[(int)kind].Normal;
         return new CanvasPoint(

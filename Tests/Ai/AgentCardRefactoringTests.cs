@@ -250,7 +250,14 @@ public sealed class AgentCardRefactoringTests
         document.Put(document.Items[0] with { Text = "AI agent" });
         var beforeMenu = document.Items[0];
         Assert.True(controller.SetAgentProfile(card.Id, "claude"));
-        Assert.Equal(beforeMenu with { AgentRole = "claude" }, document.Items[0]);
+        Assert.Equal(beforeMenu with { AgentRole = "claude", Text = "Claude Code" }, document.Items[0]);
+
+        sessions = new MockAgentSessionManager();
+        document.Put(document.Items[0] with { AgentName = "Planner" });
+        Assert.True(controller.SetAgentProfile(card.Id, "strata-full"));
+        Assert.Equal("Planner", document.Items[0].AgentName);
+        Assert.Equal("Qwen4 · Jcode Full", document.Items[0].Text);
+        Assert.False(controller.SetAgentProfile(card.Id, "unknown"));
     }
 
     [Fact]

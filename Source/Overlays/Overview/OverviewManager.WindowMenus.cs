@@ -234,11 +234,7 @@ internal sealed partial class OverviewManager
                         templates: AgentTemplates.Templates,
                         onCreateFromTemplate: template => pass.BeginInvoke(() =>
                         {
-                            if (!_disposed)
-                            {
-                                string? taskId = string.IsNullOrWhiteSpace(note.AgentTaskId) ? null : note.AgentTaskId;
-                                CreateAgentCardFromTemplate(template, new CanvasDesktop.CanvasView.CanvasPoint(note.Bounds.Right + 24, note.Bounds.Y), taskId);
-                            }
+                            if (!_disposed) ApplyTemplateToCard(note.Id, template);
                         }),
                         onCardSizeStep: step => pass.BeginInvoke(() =>
                         {

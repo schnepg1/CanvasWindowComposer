@@ -183,14 +183,17 @@ internal sealed class AgentCardController(
             index++;
 
         var next = profiles[index + 1 < profiles.Count ? index + 1 : 0];
-        string text = IsDefaultTitle(current.Text, previous) ? next.DisplayName : current.Text;
-        return document.Update(current with { AgentRole = next.Id, Text = text });
+        return SetAgentProfile(cardId, next.Id);
     }
 
     public bool SetAgentProfile(Guid cardId, string roleId)
     {
-        return getDocument() is { } document && FindCard(document, cardId) is { } current
-            && document.Update(current with { AgentRole = roleId });
+        if (getDocument() is not { } document || FindCard(document, cardId) is not { } current) return false;
+        var sessions = getSessionManager();
+        var next = sessions.FindAgent(roleId);
+        if (!string.Equals(next.Id, roleId, StringComparison.OrdinalIgnoreCase)) return false;
+        string text = IsDefaultTitle(current.Text, sessions.FindAgent(current.AgentRole)) ? next.DisplayName : current.Text;
+        return document.Update(current with { AgentRole = next.Id, Text = text });
     }
 
     public bool RenameAgentCard(Guid cardId, string name)

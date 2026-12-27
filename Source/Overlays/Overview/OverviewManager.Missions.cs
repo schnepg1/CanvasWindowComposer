@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
 using System.Windows;
@@ -248,16 +249,31 @@ internal sealed partial class OverviewManager
         return AgentCardContext.ResolveWorkingFolder(card.Layout, _telemetryProvider, data?.MissionWorkingFolder, project?.ProjectFolderPath);
     }
 
+    private bool CanChangeProfile(Guid id) =>
+        !_disposed && !_agentRuntime.IsBusy(id) && !IsAgentSessionLive(id)
+        && GetAgentTerminal(id) is not { IsUncertain: true };
+
     internal void CycleAgentProfile(MissionAgentCard card)
     {
-        if (_disposed || !_agentCardController.CycleAgentProfile(card.Id)) return;
+        if (!CanChangeProfile(card.Id) || !_agentCardController.CycleAgentProfile(card.Id)) return;
+        ProfileChanged(card.Id);
         _annotationStore?.Save();
         _visualFrames.Request();
     }
 
-    private void SetAgentProfile(Guid cardId, string roleId)
+    private bool SetAgentProfile(Guid cardId, string roleId)
     {
-        if (!_disposed && _agentCardController.SetAgentProfile(cardId, roleId)) SaveAndReconcileAgentCards();
+        if (!CanChangeProfile(cardId) || !_agentCardController.SetAgentProfile(cardId, roleId)) return false;
+        ProfileChanged(cardId);
+        SaveAndReconcileAgentCards();
+        return true;
+    }
+
+    private void ProfileChanged(Guid id)
+    {
+        _terminalOverlays.Close(id);
+        if (_missionWindows.TerminalCard == id && ResolveRuntimeCard(id, _annotationDesktop()) is { } current)
+            _missionWindows.Window?.SelectProfile(current.AgentRole);
     }
 
     internal void ToggleAgentSession(MissionAgentCard card)
@@ -583,8 +599,110 @@ internal sealed partial class OverviewManager
 
     private string? PromptTemplateNameDialog(string defaultName)
     {
-        var (confirmed, text) = PromptConfirmationDialog(CanvasPanelOwner, "Save as Agent Template", defaultName);
-        return confirmed && !string.IsNullOrWhiteSpace(text) ? text.Trim() : null;
+        string? result = null;
+        var dialog = WorkspaceInteractionDialogs.CreateNameDialog(CanvasPanelOwner,
+            "Save as Agent Template", "Template name",
+            "Save this card's agent profile, role, rules and skills as a reusable template.",
+            defaultName, AnnotationDocument.MaximumAgentNameLength, name =>
+            {
+                if (!string.IsNullOrWhiteSpace(name)) result = name.Trim();
+            });
+        ShowCanvasModal(dialog);
+        return result;
+    }
+
+    /// <summary>
+    /// Applies a saved template to the existing agent card instead of creating a second card.
+    /// The card keeps its position, task and work folder, and updates its profile, name, docked
+    /// Role/Rules notes and Skills plug in one edit.
+    /// </summary>
+    internal bool ApplyTemplateToCard(Guid cardId, AgentTemplate template)
+    {
+        if (_disposed || _annotationDocument is not { } document || template == null) return false;
+        var desktop = _annotationDesktop();
+        var card = document.Items.FirstOrDefault(item => item.Id == cardId && item.DesktopId == desktop && MissionAgentCard.IsCard(item));
+        if (card == null) return false;
+
+        var profile = HerdrSessions.FindAgent(template.ProfileId);
+        var slots = card.AgentPlugs?.Slots?.ToList() ?? [];
+        var upserts = new List<CanvasAnnotation>();
+        var removedNotes = new List<Guid>();
+
+        void ApplyTextSlot(AgentPlugKind kind, string? text)
+        {
+            string? trimmed = string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+            int index = slots.FindIndex(slot => slot.Kind == kind);
+            AgentPlugSlotState? existing = index >= 0 ? slots[index] : null;
+            var note = document.FindDockedNote(card.Id, kind, existing?.DockedTextCardId);
+            if (trimmed == null)
+            {
+                if (note != null) removedNotes.Add(note.Id);
+                if (index >= 0) slots.RemoveAt(index);
+                return;
+            }
+
+            if (note != null)
+            {
+                upserts.Add(note with { Text = trimmed });
+                slots[index] = existing! with { Deployed = true, DockedTextCardId = note.Id };
+                return;
+            }
+
+            var gap = AgentTemplateCardFactory.DefaultRelativeOffset(kind, card.Bounds.Width, card.Bounds.Height);
+            var created = new CanvasAnnotation(Guid.NewGuid(), desktop, AnnotationKind.Text,
+                new CanvasPoint(card.Bounds.X, card.Bounds.Y),
+                new CanvasPoint(card.Bounds.X + AgentTemplateCardFactory.DefaultNoteWidth,
+                    card.Bounds.Y + AgentTemplateCardFactory.DefaultNoteHeight), Text: trimmed);
+            upserts.Add(created);
+            var slot = (existing ?? new AgentPlugSlotState(kind, true, gap)) with
+            {
+                Deployed = true,
+                DockedTextCardId = created.Id
+            };
+            if (index >= 0) slots[index] = slot; else slots.Add(slot);
+        }
+
+        ApplyTextSlot(AgentPlugKind.Role, template.RoleText);
+        ApplyTextSlot(AgentPlugKind.Rules, template.RulesText);
+
+        var normalizedSkills = (template.SkillIds ?? [])
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Select(id => id.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToImmutableArray();
+        int skillsIndex = slots.FindIndex(slot => slot.Kind == AgentPlugKind.Skills);
+        if (normalizedSkills.IsDefaultOrEmpty && !template.IgnoreProjectSkills && !template.IgnoreTeamSkills)
+        {
+            if (skillsIndex >= 0) slots.RemoveAt(skillsIndex);
+        }
+        else
+        {
+            var gap = AgentTemplateCardFactory.DefaultRelativeOffset(AgentPlugKind.Skills, card.Bounds.Width, card.Bounds.Height);
+            var slot = (skillsIndex >= 0 ? slots[skillsIndex] : new AgentPlugSlotState(AgentPlugKind.Skills, true, gap)) with
+            {
+                Deployed = true,
+                SelectedSkillIds = normalizedSkills.IsDefaultOrEmpty ? null : normalizedSkills,
+                IgnoreProjectSkills = template.IgnoreProjectSkills,
+                IgnoreTeamSkills = template.IgnoreTeamSkills
+            };
+            if (skillsIndex >= 0) slots[skillsIndex] = slot; else slots.Add(slot);
+        }
+
+        string cardName = string.IsNullOrWhiteSpace(template.Name) ? profile.DisplayName : template.Name.Trim();
+        var updatedCard = card with
+        {
+            AgentRole = profile.Id,
+            Text = cardName,
+            AgentPlugs = slots.Count == 0 ? null
+                : new AgentCardPlugsState(card.AgentPlugs?.Expanded ?? true, [.. slots])
+        };
+        upserts.Insert(0, updatedCard);
+
+        if (!document.ApplyBatch(document.Revision, desktop, upserts)) return false;
+        foreach (var noteId in removedNotes) document.Delete(desktop, noteId);
+        ProfileChanged(cardId);
+        SaveAndReconcileAgentCards();
+        return true;
     }
 
     internal CanvasAnnotation? CreateAgentCardFromTemplate(

@@ -13,4 +13,7 @@ internal sealed record AgentProfile(
     string[] CandidateExecutables,
     string[] DefaultArgs,
     string AccentColorHex
-);
+)
+{
+    public bool IsLocalStrata => Id is "strata-opencode" or "strata-developer" or "strata-full";
+}

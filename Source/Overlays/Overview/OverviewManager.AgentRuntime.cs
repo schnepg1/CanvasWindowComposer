@@ -106,8 +106,12 @@ internal sealed partial class OverviewManager
     {
         if (_annotationDocument == null) return;
         foreach (var card in RuntimeCards())
-            _agentRuntime.Observe(card.Id, _missionStatus.TerminalFor(card.Id),
-                AgentPromptContext.Resolve(_annotationDocument, card, ResolveRuntimeSkills(card)), connected);
+        {
+            var terminal = _missionStatus.TerminalFor(card.Id);
+            bool matches = terminal?.SessionKey?.Matches(HerdrSessions.FindAgent(card.AgentRole)) ?? true;
+            _agentRuntime.Observe(card.Id, terminal,
+                AgentPromptContext.Resolve(_annotationDocument, card, ResolveRuntimeSkills(card)), connected && matches);
+        }
         UpdateAgentRuntimeViews();
         if (_missionWindows.TerminalCard is { } id)
             _missionWindows.Window?.UpdateObservedTerminal(_missionStatus.TerminalFor(id), connected);
@@ -153,11 +157,12 @@ internal sealed partial class OverviewManager
         });
 
     private Task<AgentRuntimeResult> ResendAgentContextAsync(Guid card, CancellationToken cancellation = default) =>
-        RunAgentCardCommand(card, cancellation, (_, context) =>
+        RunAgentCardCommand(card, cancellation, (current, context) =>
         {
             if (!_agentRuntimeViews.TryGetValue(card, out var view) || view.Action != AgentContextAction.Pending)
                 return Task.FromResult(new AgentRuntimeResult(new(AgentDeliveryStatus.SessionUnavailable)));
-            return _agentRuntime.ResendContextAsync(card, context, ConfirmAgentRetry(card), cancellation);
+            return _agentRuntime.ResendContextAsync(card, context, ConfirmAgentRetry(card), cancellation,
+                HerdrSessions.FindAgent(current.AgentRole));
         });
 
     internal Func<string, bool>? ConfirmAgentRetryOverride { get; set; }

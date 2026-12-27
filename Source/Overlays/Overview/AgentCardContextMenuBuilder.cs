@@ -250,7 +250,7 @@ internal static class AgentCardContextMenuBuilder
 
         if (onCreateFromTemplate != null)
         {
-            var newFromTemplate = new ToolStripMenuItem("New Card from Template");
+            var newFromTemplate = new ToolStripMenuItem("Apply Template");
             if (templates is { Count: > 0 })
             {
                 foreach (var template in templates)

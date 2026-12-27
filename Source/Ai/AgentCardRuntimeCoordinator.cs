@@ -64,6 +64,7 @@ internal sealed class AgentCardRuntimeCoordinator(
     private readonly Dictionary<Guid, Operation> _operations = [];
     private readonly Dictionary<Guid, AgentCardTranscriptSummary> _summaries = [];
     private bool _disposed;
+    public bool IsBusy(Guid card) => _operations.ContainsKey(card);
     public long Generation { get; private set; }
     public event Action? Changed;
 
@@ -148,6 +149,8 @@ internal sealed class AgentCardRuntimeCoordinator(
                 return Failure(AgentDeliveryStatus.SessionUnavailable, "Herdr could not verify the linked agent terminal.");
             if (terminal?.SessionKey is not { } key || !terminal.IsLive)
                 return await Start(manager, request, token);
+            if (!key.Matches(request.Profile))
+                return Failure(AgentDeliveryStatus.SessionUnavailable, "Stop the linked terminal before switching agent profiles.");
             operation.Expected = key;
             Observe(request.CardId, terminal, request.Context, true);
             string text = AgentPromptAssembler.AssembleTask(request.Context, request.Task);
@@ -156,10 +159,10 @@ internal sealed class AgentCardRuntimeCoordinator(
         });
 
     public Task<AgentRuntimeResult> ResendContextAsync(Guid card, AgentPromptContext current, bool confirmedRetry = false,
-        CancellationToken cancellation = default)
+        CancellationToken cancellation = default, AgentProfile? profile = null)
     {
         if (!_observations.TryGetValue(card, out var state) || !state.Reachable || state.Key is not { } key
-            || state.Reference == current)
+            || state.Reference == current || (profile != null && !key.Matches(profile)))
             return Task.FromResult(Failure(AgentDeliveryStatus.SessionUnavailable));
 
         return Run(card, current, OperationKind.Context, confirmedRetry, cancellation, async (manager, operation) =>

@@ -26,6 +26,10 @@ internal sealed partial class HerdrSessions(
         new("gemini", "Gemini CLI", "Google Gemini CLI / Antigravity", ["gemini.cmd", "gemini.exe", "gemini.bat", "agy.cmd", "agy.exe", "agy.bat"], ["--yolo"], "#2563EB"),
         new("aider", "Aider", "Aider AI Pair Programming", ["aider.exe", "aider.cmd", "aider.bat"], ["--yes"], "#7C3AED"),
         new("opencode", "OpenCode", "OpenCode Autonomous Agent", ["opencode.cmd", "opencode.exe", "opencode.bat"], ["--auto"], "#DB2777"),
+        new("strata-opencode", "Qwen4 · OpenCode", "Local OpenCode", [], ["--profile", "opencode"], "#0891B2"),
+        new("strata-developer", "Qwen4 · Jcode Developer", "Local Jcode Developer", [], ["--profile", "developer"], "#0D9488"),
+        new("strata-full", "Qwen4 · Jcode Full", "Local Jcode Full", [], ["--profile", "full"], "#0284C7"),
+        new("command-code", "Command Code", "Command Code CLI (cmdc)", ["cmdc.cmd", "cmdc.exe", "cmdc.bat", "command-code.cmd", "command-code.exe", "command-code.bat"], ["--yolo", "--trust"], "#EAB308"),
     ];
 
     IReadOnlyList<AgentProfile> IAgentSessionManager.SupportedAgents => SupportedAgents;
@@ -121,7 +125,7 @@ internal sealed partial class HerdrSessions(
                 args.Add("--prompt-interactive");
                 args.Add(prompt);
             }
-            else if (string.Equals(agent.Id, "opencode", StringComparison.OrdinalIgnoreCase))
+            else if (agent.IsLocalStrata || string.Equals(agent.Id, "opencode", StringComparison.OrdinalIgnoreCase))
             {
                 args.Add("--prompt");
                 args.Add(prompt);
@@ -135,16 +139,35 @@ internal sealed partial class HerdrSessions(
         return args;
     }
 
+    internal static string? ResolveExecutable(AgentProfile profile, string? userProfile = null)
+    {
+        if (!profile.IsLocalStrata) return FindCandidateOnPath(profile.CandidateExecutables);
+        userProfile ??= Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!Path.IsPathFullyQualified(userProfile)) return null;
+        var path = Path.Combine(userProfile, ".local", "bin", "strata-canvas.exe");
+        return File.Exists(path) ? path : null;
+    }
+
+    private static Dictionary<string, string> LaunchLabels(AgentProfile agent, Guid card)
+    {
+        var labels = new Dictionary<string, string>
+        {
+            ["canvas_managed"] = "1", [AgentLabel] = card.ToString("N"), ["agent_type"] = agent.Id
+        };
+        if (agent.IsLocalStrata) labels["local_strata"] = "1";
+        return labels;
+    }
+
     internal static string[] BuildRunArgs(AgentProfile agent, string executable, string folder, Guid card, string? prompt = null)
     {
         var args = new List<string>
         {
             "run", "--json", "--bg", "--no-parent", "--cwd", folder,
-            "--name", card.ToString("N"), "--label", "canvas_managed=1",
-            "--label", $"{AgentLabel}={card:N}",
-            "--label", $"agent_type={agent.Id}",
-            "--", executable
+            "--name", card.ToString("N")
         };
+        foreach (var label in LaunchLabels(agent, card))
+            args.AddRange(["--label", $"{label.Key}={label.Value}"]);
+        args.AddRange(["--", executable]);
         args.AddRange(BuildAgentArgs(agent, executable, prompt));
         return [.. args];
     }
@@ -161,8 +184,10 @@ internal sealed partial class HerdrSessions(
             throw new HerdrException("Choose an existing local working folder.");
         if (prompt is { Length: > 0 } && !FitsSend(prompt, "t" + new string('0', 20), requireIdle: true))
             throw new AgentPayloadTooLargeException();
-        var executable = (resolveExecutable ?? (profile => FindCandidateOnPath(profile.CandidateExecutables)))(agent)
-            ?? throw new HerdrException("The selected agent executable was not found on PATH.");
+        var executable = (resolveExecutable == null ? ResolveExecutable(agent) : resolveExecutable(agent))
+            ?? throw new HerdrException(agent.IsLocalStrata
+                ? @"Install %USERPROFILE%\.local\bin\strata-canvas.exe to use this local profile."
+                : "The selected agent executable was not found on PATH.");
         if (DisableProcessExecution && openRpc == null)
             return new("t0", "live", "idle", folder);
 
@@ -199,17 +224,18 @@ internal sealed partial class HerdrSessions(
             }
         }
         var argv = new[] { executable }.Concat(args).ToArray();
+        var labels = LaunchLabels(agent, card);
         object runParams = env is { Count: > 0 }
             ? new
             {
                 argv, cwd = folder, name = card.ToString("N"), no_parent = true, keep = false,
-                labels = new { canvas_managed = "1", canvas_agent = card.ToString("N"), agent_type = agent.Id },
+                labels,
                 env
             }
             : new
             {
                 argv, cwd = folder, name = card.ToString("N"), no_parent = true, keep = false,
-                labels = new { canvas_managed = "1", canvas_agent = card.ToString("N"), agent_type = agent.Id }
+                labels
             };
         var record = await rpc.Call("terminal.run", runParams, launchTimeout.Token).ConfigureAwait(false);
         var terminal = ReadObservation(record, hello.CoreId, card);
@@ -221,7 +247,7 @@ internal sealed partial class HerdrSessions(
         }
         terminal = terminal with { OutputCaptureWarning = outputWarning };
         if (string.IsNullOrEmpty(prompt)) return terminal;
-        if (terminal.SessionKey is not { } key)
+        if (terminal.SessionKey is not { } key || !key.Matches(agent))
             return terminal with { InitialDelivery = NotReady };
 
         try
@@ -418,7 +444,7 @@ internal sealed partial class HerdrSessions(
             || ReadString(labels, AgentLabel) != card.ToString("N") || ReadString(labels, "canvas_managed") != "1"
             || string.IsNullOrWhiteSpace(core) || !ReadUnsigned(record, "created_ms", out ulong created))
             return terminal with { IsUncertain = true };
-        return terminal with { SessionKey = new(card, core, address, created) };
+        return terminal with { SessionKey = new(card, core, address, created, ReadString(labels, "agent_type")) };
     }
 
     private static bool IsTrue(JsonElement record, string key) =>

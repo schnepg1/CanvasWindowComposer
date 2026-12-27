@@ -10,7 +10,11 @@ namespace CanvasDesktop.Agent;
 /// </summary>
 internal class HerdrException(string message, Exception? inner = null) : InvalidOperationException(message, inner);
 
-internal readonly record struct AgentSessionKey(Guid CardId, string CoreId, string Address, ulong CreatedMilliseconds);
+internal readonly record struct AgentSessionKey(Guid CardId, string CoreId, string Address, ulong CreatedMilliseconds, string? ProfileId = null)
+{
+    public bool Matches(AgentProfile profile) => ProfileId == null ? !profile.IsLocalStrata
+        : string.Equals(ProfileId, profile.Id, StringComparison.OrdinalIgnoreCase);
+}
 
 internal enum AgentDeliveryStatus { Accepted, Rejected, SessionUnavailable, Unconfirmed, TooLarge, Cancelled, Busy, ConfirmationRequired }
 

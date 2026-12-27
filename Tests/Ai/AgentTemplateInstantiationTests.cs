@@ -121,7 +121,7 @@ public sealed class AgentTemplateInstantiationTests
     }
 
     [Fact]
-    public void AgentCardContextMenuBuilder_ExposesSaveAsTemplateAndNewFromTemplate()
+    public void AgentCardContextMenuBuilder_ExposesSaveAsTemplateAndApplyTemplate()
     {
         var card = new CanvasAnnotation(
             Guid.NewGuid(),
@@ -166,12 +166,49 @@ public sealed class AgentTemplateInstantiationTests
         saveItem!.PerformClick();
         Assert.True(saveClicked);
 
-        var newFromItem = menu.Items.OfType<ToolStripMenuItem>().FirstOrDefault(i => i.Text == "New Card from Template");
+        var newFromItem = menu.Items.OfType<ToolStripMenuItem>().FirstOrDefault(i => i.Text == "Apply Template");
         Assert.NotNull(newFromItem);
         var templateSubItem = Assert.Single(newFromItem!.DropDownItems.OfType<ToolStripMenuItem>());
         Assert.Equal("Saved Worker", templateSubItem.Text);
         templateSubItem.PerformClick();
         Assert.Equal(template, createdFrom);
+    }
+
+    [Fact]
+    public void ApplyTemplateToCard_UpdatesExistingCardInsteadOfCreatingAnother()
+    {
+        WorkspaceViewTests.OnSta(() =>
+        {
+            using var host = new AgentPlugTrayTestHost();
+            var card = new CanvasAnnotation(Guid.NewGuid(), host.Desktop, AnnotationKind.Text,
+                new(100, 100), new(380, 240), Text: "Original Agent", AgentTaskId: "task-1", AgentRole: "codex");
+            host.Document.Put(card);
+            var template = new AgentTemplate(
+                Guid.NewGuid(),
+                "Qwen4 · Jcode Full",
+                "strata-full",
+                "Act as the template role.",
+                "Follow the template rules.",
+                ["skill-alpha"],
+                IgnoreProjectSkills: false,
+                IgnoreTeamSkills: true,
+                DateTimeOffset.UtcNow,
+                DateTimeOffset.UtcNow);
+
+            Assert.True(host.Overview.ApplyTemplateToCard(card.Id, template));
+
+            var updated = Assert.Single(host.Document.Items, item => item.IsAgentCard());
+            Assert.Equal(card.Id, updated.Id);
+            Assert.Equal("Qwen4 · Jcode Full", updated.Text);
+            Assert.Equal("strata-full", updated.AgentRole);
+            Assert.Equal(card.Bounds, updated.Bounds);
+            var context = AgentPromptContext.Resolve(host.Document, updated);
+            Assert.Equal("Act as the template role.", context.Role?.Text);
+            Assert.Equal("Follow the template rules.", context.Rules?.Text);
+            var skillsSlot = Assert.Single(updated.AgentPlugs!.Slots!.Value, slot => slot.Kind == AgentPlugKind.Skills);
+            Assert.Equal(["skill-alpha"], skillsSlot.SelectedSkillIds!.Value.ToArray());
+            Assert.True(skillsSlot.IgnoreTeamSkills);
+        });
     }
 
     [Fact]

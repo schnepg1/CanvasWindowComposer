@@ -73,6 +73,15 @@ internal sealed class MissionControlWindow : FluentWindow
     internal event Action? ExternalTerminalOpened;
     internal bool HasExpandedTerminal => _terminalPane != null;
 
+    internal void SelectProfile(string id)
+    {
+        if (_agentSelector is not { } selector) return;
+        var saved = _herdr.FindAgent(id);
+        selector.SelectedItem = selector.Items.OfType<ComboBoxItem>()
+            .FirstOrDefault(item => item.Tag is AgentProfile profile && profile.Id == saved.Id);
+        if (selector.SelectedIndex < 0) selector.SelectedIndex = 0;
+    }
+
     internal ComboBox? AgentSelector => _agentSelector;
     internal Button? LaunchButton => _launchButton;
     internal Button? ResendContextButton => _resendContext;

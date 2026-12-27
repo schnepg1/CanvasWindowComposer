@@ -139,6 +139,7 @@ public partial class HerdrSessionsTests
         Assert.Contains(HerdrSessions.SupportedAgents, a => a.Id == "gemini" && a.DisplayName == "Gemini CLI");
         Assert.Contains(HerdrSessions.SupportedAgents, a => a.Id == "aider" && a.DisplayName == "Aider");
         Assert.Contains(HerdrSessions.SupportedAgents, a => a.Id == "opencode" && a.DisplayName == "OpenCode");
+        Assert.Contains(HerdrSessions.SupportedAgents, a => a.Id == "command-code" && a.DisplayName == "Command Code");
 
         Assert.Equal("codex", HerdrSessions.DefaultAgent.Id);
         Assert.Equal("claude", HerdrSessions.FindAgent("claude").Id);

@@ -106,7 +106,7 @@ public class AgentCardTests
         });
 
     [Fact]
-    public void AgentCardContextMenu_HasAllRequiredItemsAndFiveProfiles()
+    public void AgentCardContextMenu_HasAllRequiredItemsAndAllProfiles()
     {
         var desktop = Guid.NewGuid();
         var cardAnnotation = new CanvasAnnotation(Guid.NewGuid(), desktop, AnnotationKind.Text,
@@ -125,10 +125,13 @@ public class AgentCardTests
 
         var items = menu.Items.OfType<ToolStripMenuItem>().ToArray();
 
-        // 1. Agent Profile menu with 5 submenus
+        // 1. Agent Profile menu with all profiles
         var profileMenu = Assert.Single(items, i => i.Text == "Agent Profile");
         var subItems = profileMenu.DropDownItems.OfType<ToolStripMenuItem>().ToArray();
-        Assert.Equal(5, subItems.Length);
+        Assert.Equal(HerdrSessions.SupportedAgents.Count, subItems.Length);
+        Assert.Equal("Qwen4 · OpenCode", subItems[5].Text);
+        Assert.Equal("Qwen4 · Jcode Developer", subItems[6].Text);
+        Assert.Equal("Qwen4 · Jcode Full", subItems[7].Text);
 
         Assert.Equal("OpenAI Codex", subItems[0].Text);
         Assert.True(subItems[0].Checked);
