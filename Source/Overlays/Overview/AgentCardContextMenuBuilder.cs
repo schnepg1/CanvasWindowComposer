@@ -40,7 +40,8 @@ internal static class AgentCardContextMenuBuilder
         Action<AgentConsoleMode>? onSetConsoleMode = null,
         string? conversationFolder = null,
         Action<string?>? onOpenConversation = null,
-        Action? onProjectHistory = null)
+        Action? onProjectHistory = null,
+        Action? onSendWorkerHome = null)
     {
         var menu = new ContextMenuStrip();
         var activeProfile = HerdrSessions.FindAgent(note.AgentRole);
@@ -277,6 +278,15 @@ internal static class AgentCardContextMenuBuilder
         var putInBackpack = new ToolStripMenuItem("Put in backpack");
         putInBackpack.Click += (_, _) => onPutInBackpack();
         menu.Items.Add(putInBackpack);
+
+        // Send worker home: stop the session and optionally clean its linked worktree/branch.
+        // All safety planning/execution lives in the headless WorkerHomeService; this only raises the owner flow.
+        if (onSendWorkerHome != null)
+        {
+            var sendWorkerHome = new ToolStripMenuItem("Send worker home…");
+            sendWorkerHome.Click += (_, _) => onSendWorkerHome();
+            menu.Items.Add(sendWorkerHome);
+        }
 
         // Delete agent card
         var deleteCard = new ToolStripMenuItem("Delete agent card");

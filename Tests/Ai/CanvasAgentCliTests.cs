@@ -303,6 +303,123 @@ public sealed class CanvasAgentCliTests : IDisposable
         Assert.Equal(1, missingServerExit);
     }
 
+    [Fact]
+    public void TryParseCliArgs_ParsesKanbanCommandsAndForceFlag()
+    {
+        Assert.True(CanvasAgentCliDispatcher.TryParseCliArgs(
+            ["kanban", "claim", "--task", "t1", "--project", "p1", "--card", "Reviewer", "--role", "programmer", "--worktree", "C:\\wt", "--branch", "agent/x"],
+            out CliCommandRequest? claimReq, out string? err1, out bool help1));
+        Assert.Null(err1);
+        Assert.False(help1);
+        Assert.Equal("kanban claim", claimReq!.Command);
+        Assert.Equal("t1", claimReq.Args.GetProperty("task").GetString());
+        Assert.Equal("p1", claimReq.Args.GetProperty("project").GetString());
+        Assert.Equal("Reviewer", claimReq.Args.GetProperty("card").GetString());
+        Assert.Equal("programmer", claimReq.Args.GetProperty("role").GetString());
+        Assert.Equal("C:\\wt", claimReq.Args.GetProperty("worktree").GetString());
+        Assert.Equal("agent/x", claimReq.Args.GetProperty("branch").GetString());
+
+        Assert.True(CanvasAgentCliDispatcher.TryParseCliArgs(
+            ["kanban", "move", "--task", "t1", "--status", "review", "--note", "handoff"],
+            out CliCommandRequest? moveReq, out _, out _));
+        Assert.Equal("kanban move", moveReq!.Command);
+        Assert.Equal("review", moveReq.Args.GetProperty("status").GetString());
+        Assert.Equal("handoff", moveReq.Args.GetProperty("note").GetString());
+
+        Assert.True(CanvasAgentCliDispatcher.TryParseCliArgs(
+            ["kanban", "send-home", "--card", "c1", "--cleanup", "all", "--force", "false"],
+            out CliCommandRequest? homeReq, out _, out _));
+        Assert.Equal("kanban send-home", homeReq!.Command);
+        Assert.Equal("all", homeReq.Args.GetProperty("cleanup").GetString());
+        Assert.False(homeReq.Args.GetProperty("force").GetBoolean());
+
+        Assert.True(CanvasAgentCliDispatcher.TryParseCliArgs(
+            ["kanban", "send-home", "--card", "c1", "--force"],
+            out CliCommandRequest? bareForceReq, out _, out _));
+        Assert.True(bareForceReq!.Args.GetProperty("force").GetBoolean());
+    }
+
+    [Fact]
+    public async Task IpcServer_RoundTrip_KanbanVerbsRouteToHost()
+    {
+        string libraryRoot = Path.Combine(_tempDir, "skills-kanban");
+        using var library = new SkillLibraryService(libraryRoot, enableWatcher: false);
+        var templates = new AgentTemplateStore(Path.Combine(_tempDir, "agent-templates-kanban.json"));
+        var host = new InMemoryCliHost(library, templates);
+        var dispatcher = new CanvasAgentCliDispatcher(host);
+
+        string pipeName = "CanvasDesktop.AgentCli.Kanban." + Guid.NewGuid().ToString("N");
+        using var server = new CanvasAgentIpcServer(dispatcher, pipeName);
+        server.Start();
+
+        var projectId = Guid.NewGuid();
+        var taskId = Guid.NewGuid();
+        var cardId = Guid.NewGuid();
+
+        async Task<CliCommandResponse> SendAsync(string command, object args) =>
+            await CanvasAgentCliClient.SendAsync(
+                new CliCommandRequest(command, JsonSerializer.SerializeToElement(args)), pipeName);
+
+        CliCommandResponse boards = await SendAsync("kanban boards", new { });
+        Assert.True(boards.Ok, boards.Error);
+
+        CliCommandResponse list = await SendAsync("kanban list", new { project = projectId, status = "ready" });
+        Assert.True(list.Ok, list.Error);
+
+        CliCommandResponse claim = await SendAsync("kanban claim", new
+        {
+            task = taskId,
+            project = projectId,
+            card = cardId,
+            role = "programmer",
+            worktree = "C:\\wt",
+            branch = "agent/x"
+        });
+        Assert.True(claim.Ok, claim.Error);
+        Assert.Single(host.ClaimCalls);
+        Assert.Equal(taskId.ToString(), host.ClaimCalls[0].TaskId);
+        Assert.Equal("programmer", host.ClaimCalls[0].Role);
+        Assert.Equal("agent/x", host.ClaimCalls[0].Branch);
+
+        CliCommandResponse move = await SendAsync("kanban move", new { task = taskId, status = "review", note = "handoff" });
+        Assert.True(move.Ok, move.Error);
+        Assert.Single(host.MoveCalls);
+        Assert.Equal("review", host.MoveCalls[0].Status);
+        Assert.Equal("handoff", host.MoveCalls[0].Note);
+
+        CliCommandResponse link = await SendAsync("kanban link", new { task = taskId, role = "reviewer", status = "review" });
+        Assert.True(link.Ok, link.Error);
+        Assert.Single(host.LinkCalls);
+        Assert.Equal("reviewer", host.LinkCalls[0].Role);
+
+        CliCommandResponse home = await SendAsync("kanban send-home", new { card = cardId });
+        Assert.True(home.Ok, home.Error);
+        Assert.Single(host.SendHomeCalls);
+        Assert.Equal(cardId.ToString(), host.SendHomeCalls[0].CardId);
+        JsonElement keepData = Assert.IsType<JsonElement>(home.Data);
+        Assert.Equal("keep", keepData.GetProperty("cleanup").GetString());
+        Assert.False(keepData.GetProperty("confirmationRequired").GetBoolean());
+        Assert.False(keepData.GetProperty("worktreeRemoved").GetBoolean());
+
+        CliCommandResponse homeAll = await SendAsync("kanban send-home", new { card = cardId, cleanup = "all", force = true });
+        Assert.True(homeAll.Ok, homeAll.Error);
+        Assert.Equal(2, host.SendHomeCalls.Count);
+        Assert.Equal("all", host.SendHomeCalls[1].Cleanup);
+        JsonElement allData = Assert.IsType<JsonElement>(homeAll.Data);
+        Assert.True(allData.GetProperty("confirmationRequired").GetBoolean());
+        Assert.False(allData.GetProperty("worktreeRemoved").GetBoolean());
+        Assert.False(allData.GetProperty("branchDeleted").GetBoolean());
+        Assert.NotEmpty(allData.GetProperty("warnings").EnumerateArray());
+
+        CliCommandResponse missingTask = await SendAsync("kanban claim", new { project = projectId });
+        Assert.False(missingTask.Ok);
+        Assert.Contains("task", missingTask.Error, StringComparison.OrdinalIgnoreCase);
+
+        CliCommandResponse unknown = await SendAsync("kanban frobnicate", new { });
+        Assert.False(unknown.Ok);
+        Assert.Contains("Unknown command", unknown.Error, StringComparison.OrdinalIgnoreCase);
+    }
+
     private sealed class InMemoryCliHost(SkillLibraryService library, AgentTemplateStore templates) : ICanvasAgentCliHost
     {
         private readonly Guid _desktopId = Guid.NewGuid();
@@ -398,6 +515,69 @@ public sealed class CanvasAgentCliTests : IDisposable
                 Guid.NewGuid(), name, taskId, skillIds ?? [], ignoreProjectSkills, count);
             Teams.Add(team);
             return Task.FromResult(team);
+        }
+
+        public List<CliKanbanClaimArgs> ClaimCalls { get; } = [];
+        public List<CliKanbanMoveArgs> MoveCalls { get; } = [];
+        public List<CliKanbanLinkArgs> LinkCalls { get; } = [];
+        public List<CliKanbanSendHomeArgs> SendHomeCalls { get; } = [];
+        public List<CliKanbanBoardSummary> Boards { get; } = [];
+
+        public Task<IReadOnlyList<CliKanbanBoardSummary>> KanbanBoardsAsync(CancellationToken cancellation) =>
+            Task.FromResult<IReadOnlyList<CliKanbanBoardSummary>>(Boards);
+
+        public Task<CliKanbanListResult> KanbanListAsync(string? project, string? statusFilter, CancellationToken cancellation)
+        {
+            Guid projectId = Guid.TryParse(project, out Guid p) ? p : Guid.NewGuid();
+            return Task.FromResult(new CliKanbanListResult(projectId, null, []));
+        }
+
+        public Task<CliKanbanClaimResult> KanbanClaimAsync(CliKanbanClaimArgs args, CancellationToken cancellation)
+        {
+            ClaimCalls.Add(args);
+            Guid taskId = Guid.TryParse(args.TaskId, out Guid t) ? t : Guid.Empty;
+            Guid? cardId = Guid.TryParse(args.CardId, out Guid c) ? c : null;
+            var link = new CliKanbanLink(
+                taskId, Guid.NewGuid(), cardId, null,
+                args.Worktree, args.Branch, null, args.Role, "Running", args.Note, DateTimeOffset.UtcNow);
+            return Task.FromResult(new CliKanbanClaimResult(taskId, "Running", link, true, null));
+        }
+
+        public Task<CliKanbanMoveResult> KanbanMoveAsync(CliKanbanMoveArgs args, CancellationToken cancellation)
+        {
+            MoveCalls.Add(args);
+            Guid taskId = Guid.TryParse(args.TaskId, out Guid t) ? t : Guid.Empty;
+            string to = string.IsNullOrWhiteSpace(args.Status) ? "review" : args.Status;
+            return Task.FromResult(new CliKanbanMoveResult(taskId, "Running", to, true, null, null));
+        }
+
+        public Task<CliKanbanLink?> KanbanLinkAsync(CliKanbanLinkArgs args, CancellationToken cancellation)
+        {
+            LinkCalls.Add(args);
+            Guid taskId = Guid.TryParse(args.TaskId, out Guid t) ? t : Guid.Empty;
+            Guid? cardId = Guid.TryParse(args.CardId, out Guid c) ? c : null;
+            var link = new CliKanbanLink(
+                taskId, Guid.NewGuid(), cardId, null,
+                args.Worktree, args.Branch, null, args.Role, args.Status, args.Note, DateTimeOffset.UtcNow);
+            return Task.FromResult<CliKanbanLink?>(link);
+        }
+
+        public Task<CliKanbanSendHomeResult> KanbanSendHomeAsync(CliKanbanSendHomeArgs args, CancellationToken cancellation)
+        {
+            SendHomeCalls.Add(args);
+            Guid cardId = Guid.TryParse(args.CardId, out Guid c) ? c : Guid.Empty;
+            string cleanup = string.IsNullOrWhiteSpace(args.Cleanup) ? "keep" : args.Cleanup.Trim().ToLowerInvariant();
+            var warnings = new List<string>();
+            bool confirmationRequired = false;
+            if (cleanup != "keep")
+            {
+                confirmationRequired = true;
+                warnings.Add("Worktree/branch cleanup is not available in this build (arrives in a later phase). No worktree or branch was removed.");
+            }
+            var result = new CliKanbanSendHomeResult(
+                cardId, true, false, cleanup, false, false, null, null,
+                confirmationRequired, warnings);
+            return Task.FromResult(result);
         }
     }
 }

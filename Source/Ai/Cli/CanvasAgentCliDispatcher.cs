@@ -96,6 +96,12 @@ internal sealed class CanvasAgentCliDispatcher(ICanvasAgentCliHost host)
           card create --template <name-or-id> [--x <num>] [--y <num>] [--task <task-id>]
           card set-skills --card <id-or-name> --skills <a,b> [--ignore-project-skills <true|false>] [--ignore-team-skills <true|false>]
           team create --name <name> [--templates <a,b>] [--x <num>] [--y <num>] [--skills <a,b>] [--ignore-project-skills]
+          kanban boards
+          kanban list --project <zone-id|main-repo-folder> [--status <backlog|ready|running|review|done|blocked|archived>]
+          kanban claim --task <id> --project <zone-id|folder> [--card <id-or-name>] [--worktree <path>] [--branch <name>] [--template <id>] [--role <programmer|reviewer|merger>] [--note <text>]
+          kanban move --task <id> --status <review|blocked|ready|done|running> [--project <zone-id|folder>] [--card <id-or-name>] [--note <text>]
+          kanban link (--task <id> | --card <id-or-name>) [--worktree <path>] [--branch <name>] [--template <id>] [--role <text>] [--status <text>] [--note <text>]
+          kanban send-home --card <id-or-name> [--cleanup <keep|worktree|all>] [--force]
         """;
 
     public async Task<CliCommandResponse> DispatchAsync(CliCommandRequest request, CancellationToken cancellation = default)
@@ -118,6 +124,12 @@ internal sealed class CanvasAgentCliDispatcher(ICanvasAgentCliHost host)
                 "card create" => await HandleCardCreateAsync(args, cancellation).ConfigureAwait(false),
                 "card set-skills" => await HandleCardSetSkillsAsync(args, cancellation).ConfigureAwait(false),
                 "team create" => await HandleTeamCreateAsync(args, cancellation).ConfigureAwait(false),
+                "kanban boards" => await HandleKanbanBoardsAsync(args, cancellation).ConfigureAwait(false),
+                "kanban list" => await HandleKanbanListAsync(args, cancellation).ConfigureAwait(false),
+                "kanban claim" => await HandleKanbanClaimAsync(args, cancellation).ConfigureAwait(false),
+                "kanban move" => await HandleKanbanMoveAsync(args, cancellation).ConfigureAwait(false),
+                "kanban link" => await HandleKanbanLinkAsync(args, cancellation).ConfigureAwait(false),
+                "kanban send-home" => await HandleKanbanSendHomeAsync(args, cancellation).ConfigureAwait(false),
                 _ => new CliCommandResponse(false, Error: $"Unknown command '{request.Command}'.")
             };
         }
@@ -207,6 +219,77 @@ internal sealed class CanvasAgentCliDispatcher(ICanvasAgentCliHost host)
         return new CliCommandResponse(true, created);
     }
 
+    private async Task<CliCommandResponse> HandleKanbanBoardsAsync(JsonElement args, CancellationToken cancellation)
+    {
+        IReadOnlyList<CliKanbanBoardSummary> boards = await _host.KanbanBoardsAsync(cancellation).ConfigureAwait(false);
+        return new CliCommandResponse(true, boards);
+    }
+
+    private async Task<CliCommandResponse> HandleKanbanListAsync(JsonElement args, CancellationToken cancellation)
+    {
+        string project = GetRequiredString(args, "project");
+        string? statusFilter = GetOptionalString(args, "status");
+        CliKanbanListResult result = await _host.KanbanListAsync(project, statusFilter, cancellation).ConfigureAwait(false);
+        return new CliCommandResponse(true, result);
+    }
+
+    private async Task<CliCommandResponse> HandleKanbanClaimAsync(JsonElement args, CancellationToken cancellation)
+    {
+        var claimArgs = new CliKanbanClaimArgs(
+            GetOptionalString(args, "project"),
+            GetRequiredString(args, "task"),
+            GetOptionalString(args, "card"),
+            GetOptionalString(args, "worktree"),
+            GetOptionalString(args, "branch"),
+            GetOptionalString(args, "template"),
+            GetOptionalString(args, "role"),
+            GetOptionalString(args, "note"));
+        CliKanbanClaimResult result = await _host.KanbanClaimAsync(claimArgs, cancellation).ConfigureAwait(false);
+        return new CliCommandResponse(true, result);
+    }
+
+    private async Task<CliCommandResponse> HandleKanbanMoveAsync(JsonElement args, CancellationToken cancellation)
+    {
+        var moveArgs = new CliKanbanMoveArgs(
+            GetOptionalString(args, "project"),
+            GetRequiredString(args, "task"),
+            GetRequiredString(args, "status"),
+            GetOptionalString(args, "card"),
+            GetOptionalString(args, "note"));
+        CliKanbanMoveResult result = await _host.KanbanMoveAsync(moveArgs, cancellation).ConfigureAwait(false);
+        return new CliCommandResponse(true, result);
+    }
+
+    private async Task<CliCommandResponse> HandleKanbanLinkAsync(JsonElement args, CancellationToken cancellation)
+    {
+        string? taskId = GetOptionalString(args, "task");
+        string? cardId = GetOptionalString(args, "card");
+        if (string.IsNullOrWhiteSpace(taskId) && string.IsNullOrWhiteSpace(cardId))
+            throw new ArgumentException("Missing required argument '--task' or '--card'.");
+
+        var linkArgs = new CliKanbanLinkArgs(
+            taskId,
+            cardId,
+            GetOptionalString(args, "worktree"),
+            GetOptionalString(args, "branch"),
+            GetOptionalString(args, "template"),
+            GetOptionalString(args, "role"),
+            GetOptionalString(args, "status"),
+            GetOptionalString(args, "note"));
+        CliKanbanLink? result = await _host.KanbanLinkAsync(linkArgs, cancellation).ConfigureAwait(false);
+        return new CliCommandResponse(true, result);
+    }
+
+    private async Task<CliCommandResponse> HandleKanbanSendHomeAsync(JsonElement args, CancellationToken cancellation)
+    {
+        var sendHomeArgs = new CliKanbanSendHomeArgs(
+            GetRequiredString(args, "card"),
+            GetOptionalString(args, "cleanup"),
+            GetOptionalBool(args, "force"));
+        CliKanbanSendHomeResult result = await _host.KanbanSendHomeAsync(sendHomeArgs, cancellation).ConfigureAwait(false);
+        return new CliCommandResponse(true, result);
+    }
+
     private static string NormalizeKey(string kebabOrCamel) => kebabOrCamel.ToLowerInvariant() switch
     {
         "ignore-project-skills" => "ignoreProjectSkills",
@@ -216,7 +299,8 @@ internal sealed class CanvasAgentCliDispatcher(ICanvasAgentCliHost host)
 
     private static bool IsBooleanFlag(string key) =>
         key.Equals("ignoreProjectSkills", StringComparison.OrdinalIgnoreCase)
-        || key.Equals("ignoreTeamSkills", StringComparison.OrdinalIgnoreCase);
+        || key.Equals("ignoreTeamSkills", StringComparison.OrdinalIgnoreCase)
+        || key.Equals("force", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsNumericFlag(string key) =>
         key.Equals("x", StringComparison.OrdinalIgnoreCase)

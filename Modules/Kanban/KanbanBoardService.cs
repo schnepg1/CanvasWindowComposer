@@ -169,6 +169,50 @@ public sealed class KanbanBoardService
         return result;
     }
 
+    /// <summary>
+    /// Privileged agent-execution transition. This is the only path that enters or leaves
+    /// <see cref="KanbanTaskStatus.Running"/>: Ready→Running (claim), Running→Review/Blocked
+    /// (handoff/failure), Review→Running (re-claim after changes requested). The manual matrix
+    /// and its ExecutionControlled locks are intentionally untouched.
+    /// </summary>
+    public KanbanResult TransitionExecution(Guid taskId, KanbanTaskStatus targetStatus, DateTimeOffset utcNow)
+    {
+        if (!ValidAggregate(out var failure)) return failure;
+        var task = _board.Tasks.FirstOrDefault(t => t.Id == taskId);
+        if (task is null)
+            return KanbanResult.Failed(KanbanError.TaskNotFound, "The selected task no longer exists.");
+
+        if (!KanbanRules.IsExecutionTransition(task.Status, targetStatus))
+            return KanbanResult.Failed(KanbanError.InvalidTransition,
+                $"Execution cannot move a task from {task.Status} to {targetStatus}.");
+
+        // Claim / re-claim entering Running: every prerequisite must currently be Done. A Done
+        // prerequisite can reopen after the dependent became Ready, so this is re-checked at claim.
+        if (targetStatus == KanbanTaskStatus.Running && KanbanRules.UnmetDependencies(_board, task).Count > 0)
+            return KanbanResult.Failed(KanbanError.DependenciesNotReady,
+                "Every prerequisite must be Done before an agent can claim this task.");
+
+        if (!TryNormalizeMutationTime(utcNow, out var timestamp, out failure)) return failure!;
+
+        var candidate = KanbanRules.Clone(_board);
+        var replacement = candidate.Tasks.First(t => t.Id == taskId);
+        replacement.Status = targetStatus;
+        replacement.UpdatedAtUtc = timestamp;
+        if (!KanbanRules.TryValidate(candidate, out var error))
+            return KanbanResult.Failed(KanbanError.InvalidInput, error);
+
+        // Commit to the live aggregate. On ordered boards a status change appends to the column,
+        // matching the manual UpdateTask commit rule.
+        if (task.Status != targetStatus && _board.SchemaVersion == KanbanRules.OrderedBoardSchemaVersion)
+        {
+            _board.Tasks.Remove(task);
+            _board.Tasks.Add(task);
+        }
+        task.Status = targetStatus;
+        task.UpdatedAtUtc = timestamp;
+        return KanbanResult.Succeeded();
+    }
+
     private static KanbanResult Place(KanbanBoard candidate, KanbanTask task, int index, out bool reordered)
     {
         reordered = false;

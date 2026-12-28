@@ -266,6 +266,10 @@ internal sealed partial class OverviewManager
                         onProjectHistory: () => pass.BeginInvoke(() =>
                         {
                             if (!_disposed && conversationFolder != null) ShowProjectHistory(note, conversationFolder);
+                        }),
+                        onSendWorkerHome: () => pass.BeginInvoke(() =>
+                        {
+                            if (!_disposed) _ = SendWorkerHomeFromMenuAsync(card);
                         }));
                 }
                 else

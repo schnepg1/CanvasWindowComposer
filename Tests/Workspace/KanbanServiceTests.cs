@@ -288,6 +288,131 @@ public class KanbanServiceTests
         Assert.Equal(2, harness.Service.Revision);
     }
 
+    [Fact]
+    public void ExecutionTransition_ClaimPersistsAndRaisesChanged()
+    {
+        using var harness = new Harness();
+        var project = harness.AddProject();
+        var prereq = KanbanTestData.Task("Prereq", KanbanTaskStatus.Done);
+        var worker = KanbanTestData.Task("Worker", KanbanTaskStatus.Ready, dependencies: [prereq.Id]);
+        var board = KanbanTestData.Board(worker, prereq);
+        board.ProjectId = project.Id;
+        harness.Document.KanbanBoards.Add(board);
+
+        int saves = harness.Saves;
+        int changes = harness.Changes;
+
+        var result = harness.Service.ExecutionTransition(project.Id, worker.Id, KanbanTaskStatus.Running);
+
+        Assert.True(result.Success, result.Message);
+        Assert.Equal(KanbanTaskStatus.Running, worker.Status);
+        Assert.True(harness.Saves > saves);
+        Assert.True(harness.Changes > changes);
+        Assert.Equal(KanbanTaskStatus.Running,
+            harness.Service.GetBoard(project.Id)!.Tasks.Single(t => t.Id == worker.Id).Status);
+    }
+
+    [Fact]
+    public void ExecutionTransition_RejectsMissionTemporaryOtherDesktopAndMissingProjects()
+    {
+        using var harness = new Harness();
+        var temporary = harness.AddProject(); temporary.IsTemporaryArea = true;
+        var mission = harness.AddProject(); mission.AgentTaskId = "mission";
+        var otherDesktop = harness.AddProject(); otherDesktop.DesktopId = Guid.NewGuid();
+
+        foreach (var id in new[] { temporary.Id, mission.Id, otherDesktop.Id, Guid.NewGuid() })
+        {
+            var result = harness.Service.ExecutionTransition(id, Guid.NewGuid(), KanbanTaskStatus.Running);
+            Assert.Equal(KanbanError.ProjectNotFound, result.Error);
+        }
+
+        Assert.Empty(harness.Document.KanbanBoards);
+        Assert.Equal(0, harness.Saves);
+        Assert.Equal(0, harness.Changes);
+    }
+
+    [Fact]
+    public void ExecutionTransition_SaveFailureKeepsInMemoryMoveRevisionAndChanged()
+    {
+        using var harness = new Harness();
+        var project = harness.AddProject();
+        var worker = KanbanTestData.Task("Worker", KanbanTaskStatus.Ready);
+        var board = KanbanTestData.Board(worker);
+        board.ProjectId = project.Id;
+        harness.Document.KanbanBoards.Add(board);
+
+        harness.SaveResult = false;
+        var result = harness.Service.ExecutionTransition(project.Id, worker.Id, KanbanTaskStatus.Running);
+
+        Assert.Equal(KanbanError.PersistenceFailed, result.Error);
+        Assert.Contains("in memory; not saved", result.Message);
+        // Persist mutates in memory, advances Revision and raises Changed before reporting the failed save.
+        Assert.Equal(KanbanTaskStatus.Running, worker.Status);
+        Assert.Equal(1, harness.Saves);
+        Assert.Equal(1, harness.Changes);
+        Assert.Equal(1, harness.Service.Revision);
+    }
+
+    [Fact]
+    public void ResolveProject_MatchesZoneIdOrCanonicalFolderAndExcludesMissions()
+    {
+        using var harness = new Harness();
+        var project = harness.AddProject();
+        string folder = Path.Combine(Path.GetTempPath(), "kanban-resolve-" + Guid.NewGuid().ToString("N"));
+        project.ProjectFolderPath = folder;
+
+        var mission = harness.AddProject();
+        mission.AgentTaskId = "mission";
+        mission.ProjectFolderPath = folder + "-mission";
+
+        Assert.Equal(project.Id, harness.Service.ResolveProject(project.Id.ToString()));
+        Assert.Equal(project.Id, harness.Service.ResolveProject(folder));
+        Assert.Equal(project.Id, harness.Service.ResolveProject(folder + Path.DirectorySeparatorChar));
+        Assert.Equal(project.Id, harness.Service.ResolveProject(folder.ToUpperInvariant()));
+
+        Assert.Null(harness.Service.ResolveProject(mission.Id.ToString()));
+        Assert.Null(harness.Service.ResolveProject(mission.ProjectFolderPath));
+
+        Assert.Null(harness.Service.ResolveProject(null));
+        Assert.Null(harness.Service.ResolveProject("not-a-guid-and-not-a-rooted-path"));
+    }
+
+    [Fact]
+    public void ListProjects_CountsStatusesAndExcludesTemporaryAndMissionZones()
+    {
+        using var harness = new Harness();
+        var first = harness.AddProject();
+        var second = harness.AddProject();
+        var temporary = harness.AddProject(); temporary.IsTemporaryArea = true;
+        var mission = harness.AddProject(); mission.AgentTaskId = "mission";
+
+        var board = new KanbanBoard { Id = Guid.NewGuid(), ProjectId = first.Id };
+        board.Tasks.Add(KanbanTestData.Task("Ready", KanbanTaskStatus.Ready));
+        board.Tasks.Add(KanbanTestData.Task("Running", KanbanTaskStatus.Running));
+        board.Tasks.Add(KanbanTestData.Task("Done1", KanbanTaskStatus.Done));
+        board.Tasks.Add(KanbanTestData.Task("Done2", KanbanTaskStatus.Done));
+        board.Tasks.Add(KanbanTestData.Task("Blocked", KanbanTaskStatus.Blocked));
+        harness.Document.KanbanBoards.Add(board);
+
+        var projects = ((IKanbanExecutionCommands)harness.Service).ListProjects();
+
+        Assert.Equal(2, projects.Count);
+        Assert.DoesNotContain(projects, p => p.ProjectId == temporary.Id || p.ProjectId == mission.Id);
+
+        var firstInfo = projects.Single(p => p.ProjectId == first.Id);
+        Assert.Equal(board.Id, firstInfo.BoardId);
+        Assert.Equal(5, firstInfo.Total);
+        Assert.Equal(1, firstInfo.Ready);
+        Assert.Equal(1, firstInfo.Running);
+        Assert.Equal(0, firstInfo.Review);
+        Assert.Equal(2, firstInfo.Done);
+        Assert.Equal(1, firstInfo.Blocked);
+
+        var secondInfo = projects.Single(p => p.ProjectId == second.Id);
+        Assert.Null(secondInfo.BoardId);
+        Assert.Equal(0, secondInfo.Total);
+    }
+
     private static KanbanTaskDraft Draft(string title) => new(title, "Description", Array.Empty<Guid>());
 
     private sealed class Harness : IDisposable

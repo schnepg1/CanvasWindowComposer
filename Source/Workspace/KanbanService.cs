@@ -1,10 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace CanvasDesktop.Workspace;
 
 /// <summary>Scopes detached Kanban commands to regular projects on the active desktop.</summary>
-internal sealed class KanbanService : IKanbanCommands
+internal sealed class KanbanService : IKanbanCommands, IKanbanExecutionCommands
 {
     private readonly WorkspaceDocument _document;
     private readonly Func<Guid> _activeDesktop;
@@ -83,6 +84,15 @@ internal sealed class KanbanService : IKanbanCommands
         return Persist(result);
     }
 
+    public KanbanResult ExecutionTransition(Guid projectId, Guid taskId, KanbanTaskStatus targetStatus)
+    {
+        if (FindProject(projectId) == null) return ProjectNotFound();
+        var board = FindBoard(projectId);
+        if (board == null) return KanbanResult.Failed(KanbanError.TaskNotFound, "The selected task no longer exists.");
+        var result = new KanbanBoardService(board).TransitionExecution(taskId, targetStatus, _utcNow());
+        return Persist(result);
+    }
+
     private KanbanResult Persist(KanbanResult result)
     {
         if (!result.Success) return result;
@@ -98,6 +108,69 @@ internal sealed class KanbanService : IKanbanCommands
 
     private KanbanBoard? FindBoard(Guid projectId)
         => _document.KanbanBoards.FirstOrDefault(board => board.ProjectId == projectId);
+
+    public IReadOnlyList<KanbanProjectInfo> ListProjects()
+    {
+        Guid desktop = _activeDesktop();
+        var zones = _document.Zones
+            .Where(zone => zone.DesktopId == desktop && !zone.IsTemporaryArea && !zone.IsMission)
+            .OrderBy(zone => zone.Name, StringComparer.Ordinal)
+            .ToList();
+
+        var projects = new List<KanbanProjectInfo>(zones.Count);
+        foreach (var zone in zones)
+        {
+            var board = FindBoard(zone.Id);
+            var view = KanbanRules.ToView(board);
+            int total = 0, ready = 0, running = 0, review = 0, done = 0, blocked = 0;
+            if (view is not null)
+            {
+                foreach (var task in view.Tasks)
+                {
+                    total++;
+                    switch (task.Status)
+                    {
+                        case KanbanTaskStatus.Ready: ready++; break;
+                        case KanbanTaskStatus.Running: running++; break;
+                        case KanbanTaskStatus.Review: review++; break;
+                        case KanbanTaskStatus.Done: done++; break;
+                        case KanbanTaskStatus.Blocked: blocked++; break;
+                    }
+                }
+            }
+
+            projects.Add(new KanbanProjectInfo(
+                zone.Id, zone.Name, zone.ProjectFolderPath, board?.Id,
+                total, ready, running, review, done, blocked));
+        }
+
+        return projects;
+    }
+
+    public Guid? ResolveProject(string? zoneIdOrFolder)
+    {
+        if (string.IsNullOrWhiteSpace(zoneIdOrFolder)) return null;
+        string query = zoneIdOrFolder.Trim();
+
+        if (Guid.TryParse(query, out Guid id))
+            return FindProject(id)?.Id;
+
+        // A regular project zone is also addressable by its canonical main-repo folder. The
+        // per-task linked worktree (agent/<task>) is sidecar metadata and is NOT a project id.
+        string? normalized = ZoneProjectFolder.NormalizeOrNull(query);
+        if (normalized is null) return null;
+
+        Guid desktop = _activeDesktop();
+        foreach (var zone in _document.Zones)
+        {
+            if (zone.DesktopId != desktop || zone.IsTemporaryArea || zone.IsMission) continue;
+            string? zoneFolder = ZoneProjectFolder.NormalizeOrNull(zone.ProjectFolderPath);
+            if (zoneFolder is not null && string.Equals(zoneFolder, normalized, StringComparison.OrdinalIgnoreCase))
+                return zone.Id;
+        }
+
+        return null;
+    }
 
     private static KanbanResult ProjectNotFound() => KanbanResult.Failed(KanbanError.ProjectNotFound,
         "The project is unavailable on this desktop. Reopen its board and try again.");

@@ -32,6 +32,110 @@ internal sealed record CliCreatedTeamResult(
     bool IgnoreProjectSkills,
     int CardCount);
 
+internal sealed record CliKanbanBoardSummary(
+    Guid ProjectId,
+    string Name,
+    string? Folder,
+    Guid? BoardId,
+    int Total,
+    int Ready,
+    int Running,
+    int Review,
+    int Done,
+    int Blocked);
+
+internal sealed record CliKanbanSession(
+    string? CoreId,
+    string? Address,
+    ulong? CreatedMilliseconds,
+    string? ProfileId);
+
+internal sealed record CliKanbanLink(
+    Guid TaskId,
+    Guid ProjectId,
+    Guid? AgentCardId,
+    CliKanbanSession? Session,
+    string? WorktreePath,
+    string? Branch,
+    Guid? TemplateId,
+    string? Role,
+    string? Status,
+    string? LastNote,
+    DateTimeOffset UpdatedAtUtc);
+
+internal sealed record CliKanbanTask(
+    Guid Id,
+    string Title,
+    string Status,
+    IReadOnlyList<Guid> DependencyIds,
+    IReadOnlyList<Guid> UnmetDependencyIds,
+    DateTimeOffset UpdatedAtUtc,
+    CliKanbanLink? Link);
+
+internal sealed record CliKanbanListResult(
+    Guid ProjectId,
+    Guid? BoardId,
+    IReadOnlyList<CliKanbanTask> Tasks);
+
+internal sealed record CliKanbanClaimResult(
+    Guid TaskId,
+    string Status,
+    CliKanbanLink? Link,
+    bool LinkSaved,
+    string? Warning);
+
+internal sealed record CliKanbanMoveResult(
+    Guid TaskId,
+    string FromStatus,
+    string ToStatus,
+    bool Changed,
+    CliKanbanLink? Link,
+    string? Warning);
+
+internal sealed record CliKanbanSendHomeResult(
+    Guid CardId,
+    bool SessionStopped,
+    bool SessionDeleted,
+    string Cleanup,
+    bool WorktreeRemoved,
+    bool BranchDeleted,
+    string? WorktreePath,
+    string? Branch,
+    bool ConfirmationRequired,
+    IReadOnlyList<string> Warnings);
+
+internal sealed record CliKanbanClaimArgs(
+    string? Project,
+    string? TaskId,
+    string? CardId,
+    string? Worktree,
+    string? Branch,
+    string? TemplateId,
+    string? Role,
+    string? Note);
+
+internal sealed record CliKanbanMoveArgs(
+    string? Project,
+    string? TaskId,
+    string? Status,
+    string? CardId,
+    string? Note);
+
+internal sealed record CliKanbanLinkArgs(
+    string? TaskId,
+    string? CardId,
+    string? Worktree,
+    string? Branch,
+    string? TemplateId,
+    string? Role,
+    string? Status,
+    string? Note);
+
+internal sealed record CliKanbanSendHomeArgs(
+    string? CardId,
+    string? Cleanup,
+    bool? Force);
+
 internal interface ICanvasAgentCliHost
 {
     Task<IReadOnlyList<SkillManifest>> ListSkillsAsync(CancellationToken cancellation);
@@ -81,4 +185,16 @@ internal interface ICanvasAgentCliHost
         IReadOnlyList<string>? skillIds,
         bool ignoreProjectSkills,
         CancellationToken cancellation);
+
+    Task<IReadOnlyList<CliKanbanBoardSummary>> KanbanBoardsAsync(CancellationToken cancellation);
+
+    Task<CliKanbanListResult> KanbanListAsync(string? project, string? statusFilter, CancellationToken cancellation);
+
+    Task<CliKanbanClaimResult> KanbanClaimAsync(CliKanbanClaimArgs args, CancellationToken cancellation);
+
+    Task<CliKanbanMoveResult> KanbanMoveAsync(CliKanbanMoveArgs args, CancellationToken cancellation);
+
+    Task<CliKanbanLink?> KanbanLinkAsync(CliKanbanLinkArgs args, CancellationToken cancellation);
+
+    Task<CliKanbanSendHomeResult> KanbanSendHomeAsync(CliKanbanSendHomeArgs args, CancellationToken cancellation);
 }
